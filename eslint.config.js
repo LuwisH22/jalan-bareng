@@ -15,7 +15,7 @@ const appsScriptServices = Object.fromEntries(
 );
 
 export default tseslint.config(
-  { ignores: ['dist', 'dev-dist', 'node_modules', '.superpowers'] },
+  { ignores: ['dist', 'dist-offline-test', 'dev-dist', 'node_modules', '.superpowers'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

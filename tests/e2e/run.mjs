@@ -4,12 +4,14 @@ import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
+import { useEmulatorEnv } from './emulator-env.mjs';
 
 const PORT = 5174;
 const BASE = `http://localhost:${PORT}`;
 const PASSWORD = 'jalan-bareng-123';
 const results = [];
 
+useEmulatorEnv();
 execFileSync(process.execPath, ['scripts/seed.mjs'], { stdio: 'inherit' });
 const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
 await server.listen();

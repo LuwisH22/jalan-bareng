@@ -51,10 +51,10 @@ In emulator mode, email verification links appear in the emulator UI at http://l
 | `npm run test:rules` | Firestore Rules tests in the emulator |
 | `npm run test:worker` | The whole Apps Script worker run against the Firestore emulator, with FCM and MailApp faked |
 | `npm run test:e2e` | Two signed-in browsers (owner and member) checking live sync end to end |
-| `npm run test:offline` | Production build with its service worker: offline reading on a trusted device, and the not-saved screen on an untrusted one |
+| `npm run test:offline` | Builds its own production copy (into `dist-offline-test/`, so `dist/` is untouched) and checks the service worker: offline reading on a trusted device, and the not-saved screen on an untrusted one |
 | `npm run icons` | Re-renders the PNG icons from `scripts/icon.html` |
 
-The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to use Chrome instead. `test:rules`, `test:worker`, `test:e2e` and `test:offline` start their own emulators, so stop `npm run emulators` first.
+The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to use Chrome instead. `test:e2e` and `test:offline` always run against the emulators with the demo project settings, even when `.env.local` holds your live config. `test:rules`, `test:worker`, `test:e2e` and `test:offline` start their own emulators, so stop `npm run emulators` first.
 
 ## What was done here and what needs your accounts
 
