@@ -77,12 +77,15 @@ export type DeletionProgress = { done: number; total: number };
  * `deleting: true`: the Rules only allow the broad list and delete while that marker is set. Reads
  * the ids from the server, never the cache, so nothing is missed. Safe to run again after a failure:
  * the marker stays until the trip doc goes in the last batch, and a rerun lists what is left.
+ * Before that last batch the trip is listed again: a member's write that landed during the walk (an
+ * offline-queued expense, an activity entry) goes first, since nobody could remove it once the trip is gone.
+ * `onProgress` is awaited when it returns a promise.
  */
 export async function runTripDeletion(
   db: Firestore,
   tripId: string,
   uid: string,
-  opts: { batchSize?: number; onProgress?: (p: DeletionProgress) => void } = {},
+  opts: { batchSize?: number; onProgress?: (p: DeletionProgress) => unknown } = {},
 ): Promise<void> {
   const tripRef = doc(db, 'trips', tripId);
   // A server read first, so an offline start fails at once instead of queueing the marker.
@@ -92,14 +95,23 @@ export async function runTripDeletion(
   const list: ListIds = async (path) => (await getDocsFromServer(collection(db, path))).docs.map((d) => d.id);
   const paths = await collectTripDocPaths(tripId, list);
   const batches = planDeletionBatches(paths, tripId, uid, opts.batchSize);
-  const total = batches.reduce((n, b) => n + b.length, 0);
+  const last = batches.pop()!;
+  let total = batches.reduce((n, b) => n + b.length, 0) + last.length;
   let done = 0;
-  opts.onProgress?.({ done, total });
-  for (const ops of batches) {
+  const commit = async (ops: string[]) => {
     const batch = writeBatch(db);
     for (const p of ops) batch.delete(doc(db, p));
     await batch.commit();
     done += ops.length;
-    opts.onProgress?.({ done, total });
-  }
+    await opts.onProgress?.({ done, total });
+  };
+  await opts.onProgress?.({ done, total });
+  for (const ops of batches) await commit(ops);
+  // Anything the second walk finds that the first did not was written in the meantime.
+  const seen = new Set(paths);
+  const late = (await collectTripDocPaths(tripId, list)).filter((p) => !seen.has(p));
+  total += late.length;
+  const size = opts.batchSize ?? DELETE_BATCH;
+  for (let i = 0; i < late.length; i += size) await commit(late.slice(i, i + size));
+  await commit(last);
 }

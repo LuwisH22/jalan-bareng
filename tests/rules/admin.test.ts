@@ -303,9 +303,32 @@ describe('trip deletion', () => {
     expect(await remaining(allTripPaths())).toEqual([]);
   });
 
-  it('a full batch stays within the per-request document access limit', async () => {
+  it('docs written while the deletion walks the trip are deleted before the trip doc goes', async () => {
+    // A member's offline-queued expense with its account, and an activity entry, land after the ids
+    // were collected. Once the trip doc is gone no client could remove them.
+    const late = ['trips/t1/expenses/late1', 'trips/t1/expenses/late1/private/pay', 'trips/t1/activity/late2'];
+    let added = false;
+    const addLate = async () => {
+      if (added) return;
+      added = true;
+      await seed(async (d) => {
+        const b = writeBatch(d);
+        b.set(doc(d, late[0]), { title: 'Bensin', payerUid: 'm', createdBy: 'm', participants: ['m'], version: 1, amountMinor: 1000 });
+        b.set(doc(d, late[1]), { account: '0099887766' });
+        b.set(doc(d, late[2]), { uid: 'm', itemId: 'i1' });
+        await b.commit();
+      });
+    };
+    await assertSucceeds(runTripDeletion(db('o'), 't1', 'o', { batchSize: 5, onProgress: addLate }));
+    expect(added).toBe(true);
+    expect(await remaining([...allTripPaths(), ...late])).toEqual([]);
+  });
+
+  it('a full batch of private docs and votes deletes in one go (the access ordering is not enforced here)', async () => {
     // Each private doc and each of the owner's own votes has a rule that reads its own parent; during
-    // a deletion canDeleteTrip answers first, so one batch touches only the trip, admins and members docs.
+    // a deletion canDeleteTrip answers first, so in production one batch touches only the trip, admins
+    // and members docs. The emulator does not enforce the per-request access limit, so this cannot fail
+    // on that limit: it checks that such a batch is allowed, removes everything and is planned as expected.
     await seed(async (d) => {
       const b = writeBatch(d);
       for (let i = 0; i < 40; i++) {
