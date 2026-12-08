@@ -25,11 +25,17 @@ Open http://localhost:5173 and sign in with a seed account. Every seed account's
 
 | Email | Role |
 | --- | --- |
-| raka@contoh.test | Trip owner, and the only organizer (can create trips) |
-| dewi@contoh.test | Member (can't create trips) |
-| luar@contoh.test | Not in the trip (to check the no-access screen) |
+| raka@contoh.test | Owner of both trips, and the only organizer (can create trips) |
+| dewi@contoh.test | Member of both trips (can't create trips) |
+| admin@contoh.test | Sari, a plain member of the Lombok trip, for trying "Admin trip" |
+| luar@contoh.test | Not in any trip (to check the no-access screen) |
 
-`npm run seed` wipes the emulator first, then creates one trip (Jakarta meetup, Bangkok trip) with dates relative to today. Flags:
+`npm run seed` wipes the emulator first, then creates two trips with dates relative to today:
+
+- `demo-bangkok` ("Bangkok bareng") is a legacy-style trip: Jakarta meetup, Bangkok itinerary, no Persiapan.
+- `demo-lombok` ("Lombok bareng") is a new-style trip with `prepRequired`. It has one required booking (Villa Senggigi, paid by Raka, Rp 1.250.000 each for Raka and Dewi) and Dewi hasn't paid, so Home stays closed for everyone until she is marked paid.
+
+Flags (they only shape `demo-bangkok`):
 
 - `--phase=sebelum` (default): meetup in a few days.
 - `--phase=imminent`: meetup in under an hour.
@@ -51,10 +57,53 @@ In emulator mode, email verification links appear in the emulator UI at http://l
 | `npm run test:rules` | Firestore Rules tests in the emulator |
 | `npm run test:worker` | The whole Apps Script worker run against the Firestore emulator, with FCM and MailApp faked |
 | `npm run test:e2e` | Two signed-in browsers (owner and member) checking live sync end to end |
+| `npm run test:redesign` | Raka, Dewi and Sari on three phone-sized browsers: onboarding states, Persiapan gating and paying, trip admins, photos, receipts and bank accounts. Prints one PASS/FAIL line per step and saves screenshots to `docs/screenshots/redesign/` |
 | `npm run test:offline` | Builds its own production copy (into `dist-offline-test/`, so `dist/` is untouched) and checks the service worker: offline reading on a trusted device, and the not-saved screen on an untrusted one |
 | `npm run icons` | Re-renders the PNG icons from `scripts/icon.html` |
 
-The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to use Chrome instead. `test:e2e` and `test:offline` always run against the emulators with the demo project settings, even when `.env.local` holds your live config. `test:rules`, `test:worker`, `test:e2e` and `test:offline` start their own emulators, so stop `npm run emulators` first.
+The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to use Chrome instead. `test:e2e` and `test:offline` always run against the emulators with the demo project settings, even when `.env.local` holds your live config. `test:rules`, `test:worker`, `test:e2e`, `test:offline` and `test:redesign` start their own emulators, so stop `npm run emulators` first.
+
+## How the app behaves now
+
+### Setting up a phone (/mulai)
+
+After sign-in and email verification, every account on every browser or installed app goes through "Siapkan HP ini" once. Three steps, and "Lanjut" unlocks only when all three have actually completed:
+
+1. **Pengingat** set to Push.
+2. **Aktifkan di perangkat ini**: asks for notification permission and registers the device for push.
+3. **Simpan data trip di perangkat**: turns on the offline cache for this account.
+
+Nothing is stored as "done". The state is derived on each load from the profile, this browser's storage and the device record, so a second account or a wiped browser starts again. If permission is denied or the browser can't do push, the screen explains how to recover. On iPhone, "Tambah ke Layar Utama" has to come first (iOS 16.4 or newer).
+
+### Persiapan and trip admins
+
+- A new trip has `prepRequired` set. It opens on **Persiapan** until at least one required booking exists and everyone who owes money is marked **lunas**. Home and its direct URL are gated until then ("Buka Home" appears when it clears).
+- Legacy trips (no `prepRequired`) aren't gated unless the owner or an admin turns on "Pakai alur persiapan". Only the owner can turn it off.
+- The owner grants or revokes **Admin trip** in Orang. The owner and admins manage bookings and mark people paid ("Kelola persiapan").
+- Members see what they owe and the payer's payment detail for their own share only.
+- Booking payments don't create Patungan debts.
+
+### Booking
+
+Booking is a read-only viewer for every role. Tickets stay as restricted Drive links ("Buka tiket").
+
+### Photos stay on Spark
+
+The trip cover ("Foto trip") and the expense receipt ("Foto struk") are re-encoded in the browser (metadata stripped, compressed) and stored as private Firestore documents of at most 350 KiB (358400 bytes) each. No Cloud Storage is involved, so the project stays on Spark.
+
+- The cover is readable only by trip members (`trips/<id>/media/cover`).
+- A receipt is readable only by the expense's payer, creator and participants, and by trip managers.
+- HEIC: iPhone Safari converts HEIC to JPEG on upload. Other browsers that can't decode a format show the decode message.
+
+### Bank accounts
+
+"Nomor rekening" on an expense can be set only by that expense's payer. It sits in a private document and is visible only to the people involved in the expense and to trip managers.
+
+### Removed from the UI
+
+Barang bawaan (packing) and the ideas inbox are gone from the screens. Their data is kept in Firestore.
+
+Screenshots from the redesign run: [Home](docs/screenshots/redesign/390-home.png), [Persiapan, manager](docs/screenshots/redesign/390-persiapan-manager.png), [Persiapan, member](docs/screenshots/redesign/390-persiapan-member.png), [Siapkan HP ini](docs/screenshots/redesign/390-onboarding.png), [Patungan](docs/screenshots/redesign/390-patungan.png).
 
 ## What was done here and what needs your accounts
 
@@ -80,6 +129,7 @@ These need real accounts and devices, so nobody has checked them yet:
 - Installing the PWA on a real Android phone and a real iPhone.
 - A real Apps Script run: OAuth consent, the trigger, MailApp and FCM sends.
 - Drive links opened by a member who wasn't given access in Drive.
+- The reminder worker was not touched in this redesign. Its H-1 push text, "Cek jadwal dan barang bawaan." (`apps-script/Core.js`), still mentions packing, which the UI no longer has. Changing it needs a `clasp push` by the owner.
 
 ## Live setup
 
@@ -89,9 +139,11 @@ These need real accounts and devices, so nobody has checked them yet:
 2. **Authentication** → Get started → enable **Email/Password**. Leave email link sign-in off. `<project-id>.web.app` and `<project-id>.firebaseapp.com` are already authorized domains.
 3. **Firestore Database** → Create database in production mode. Pick a region close to you (for example `asia-southeast2`, Jakarta). The region can't be changed later.
 4. **Project settings** → Your apps → add a **Web** app. Copy the config values into `.env.local` and set `VITE_USE_EMULATORS=false` (see `.env.example`).
-5. **Project settings** → **Cloud Messaging** → Web configuration → **Generate key pair**. Put the public key in `.env.local` as `VITE_FCM_VAPID_KEY`. Without it the app works, but push stays off and says so in Pengaturan.
+5. **Project settings** → **Cloud Messaging** → Web configuration → **Generate key pair**. Put the public key in `.env.local` as `VITE_FCM_VAPID_KEY`. Without it the app works, but push stays off and says so in Pengaturan. It also blocks onboarding (see Deploy).
 
 ### 2. Deploy
+
+Before building, check that `.env.production.local` (or the environment of the build) sets `VITE_FCM_VAPID_KEY`. Vite bakes it in at build time. Without it, push reports "not configured" and every user is stuck on "Siapkan HP ini", because Lanjut needs the push step to complete.
 
 ```powershell
 npx firebase login
