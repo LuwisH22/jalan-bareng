@@ -1,0 +1,145 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  increment,
+  serverTimestamp,
+  Timestamp,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import type { User } from 'firebase/auth';
+import { getDb } from '../firebase/app';
+import { normalizeEmail } from '../lib/email';
+import { zonedToInstant } from '../lib/time';
+import type { Checkin, ExtraCountdown, Role, Rsvp, Target, TargetKind, Trip } from './types';
+
+export type TargetInput = {
+  kind: TargetKind;
+  date: string;
+  time: string;
+  tz: string;
+  label: string;
+  place: string;
+  mapsUrl: string;
+};
+
+export type TripInput = {
+  name: string;
+  destination: string;
+  tz: string;
+  startDate: string;
+  endDate: string;
+  target: TargetInput;
+  cover: Trip['cover'];
+};
+
+export function displayNameFor(user: User): string {
+  return user.displayName?.trim() || (user.email ?? 'Teman').split('@')[0];
+}
+
+function targetFields(t: TargetInput) {
+  return {
+    kind: t.kind,
+    at: Timestamp.fromDate(zonedToInstant(t.date, t.time, t.tz)),
+    tz: t.tz,
+    label: t.label.trim(),
+    place: t.place.trim(),
+    mapsUrl: t.mapsUrl.trim(),
+  };
+}
+
+/** Trip and the creator's owner membership land together, as the Rules require. */
+export async function createTrip(input: TripInput, user: User): Promise<string> {
+  const db = getDb();
+  const tripRef = doc(collection(db, 'trips'));
+  const target: Target = { ...targetFields(input.target), version: 1 };
+  const batch = writeBatch(db);
+  batch.set(tripRef, {
+    name: input.name.trim(),
+    destination: input.destination.trim(),
+    tz: input.tz,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    ownerUid: user.uid,
+    archived: false,
+    cover: input.cover,
+    target,
+    extraCountdowns: [],
+    fxRates: {},
+    createdAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'trips', tripRef.id, 'members', user.uid), {
+    uid: user.uid,
+    email: normalizeEmail(user.email ?? ''),
+    displayName: displayNameFor(user),
+    role: 'owner',
+    rsvp: 'ikut',
+    checkin: null,
+    checkinAt: null,
+    joinedAt: serverTimestamp(),
+    inviteId: null,
+  });
+  await batch.commit();
+  return tripRef.id;
+}
+
+/** Field-level update so a concurrent edit to other trip fields is not overwritten. */
+export function updateTarget(tripId: string, t: TargetInput) {
+  const f = targetFields(t);
+  return updateDoc(doc(getDb(), 'trips', tripId), {
+    'target.kind': f.kind,
+    'target.at': f.at,
+    'target.tz': f.tz,
+    'target.label': f.label,
+    'target.place': f.place,
+    'target.mapsUrl': f.mapsUrl,
+    'target.version': increment(1),
+  });
+}
+
+export function updateTripInfo(
+  tripId: string,
+  info: Pick<Trip, 'name' | 'destination' | 'tz' | 'startDate' | 'endDate'>,
+) {
+  return updateDoc(doc(getDb(), 'trips', tripId), { ...info, name: info.name.trim(), destination: info.destination.trim() });
+}
+
+export function updateCover(tripId: string, cover: Trip['cover']) {
+  return updateDoc(doc(getDb(), 'trips', tripId), { cover });
+}
+
+export function setExtraCountdowns(tripId: string, list: ExtraCountdown[]) {
+  return updateDoc(doc(getDb(), 'trips', tripId), { extraCountdowns: list });
+}
+
+export function setFxRate(tripId: string, currency: string, rate: string | null) {
+  return updateDoc(doc(getDb(), 'trips', tripId), { [`fxRates.${currency}`]: rate ?? '' });
+}
+
+export function setArchived(tripId: string, archived: boolean) {
+  return updateDoc(doc(getDb(), 'trips', tripId), { archived });
+}
+
+export function setRsvp(tripId: string, uid: string, rsvp: Rsvp) {
+  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), { rsvp });
+}
+
+export function setCheckin(tripId: string, uid: string, checkin: Checkin | null) {
+  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), {
+    checkin,
+    checkinAt: checkin ? serverTimestamp() : null,
+  });
+}
+
+export function setMemberName(tripId: string, uid: string, displayName: string) {
+  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), { displayName: displayName.trim() });
+}
+
+export function setRole(tripId: string, uid: string, role: Exclude<Role, 'owner'>) {
+  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), { role });
+}
+
+export function removeMember(tripId: string, uid: string) {
+  return deleteDoc(doc(getDb(), 'trips', tripId, 'members', uid));
+}

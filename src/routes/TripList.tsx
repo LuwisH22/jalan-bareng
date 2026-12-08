@@ -1,0 +1,107 @@
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import type { User } from 'firebase/auth';
+import { useMyMemberships, usePendingInvites, useTrip } from '../data/hooks';
+import { tripIdFromPath, type Member, type WithId } from '../data/types';
+import { normalizeEmail } from '../lib/email';
+import { formatDateShort } from '../lib/time';
+import { StateBlock } from '../ui/feedback';
+import { AccountMenu } from './TripShell';
+
+const ROLE_LABEL = { owner: 'Pemilik', editor: 'Editor', member: 'Anggota' } as const;
+
+function TripRow({ m }: { m: WithId<Member> }) {
+  const tripId = tripIdFromPath(m.path);
+  const trip = useTrip(tripId);
+  if (!trip.data) return null;
+  const t = trip.data;
+  return (
+    <li>
+      <Link to={`/t/${tripId}`} className="row-main" style={{ color: 'inherit', textDecoration: 'none' }}>
+        <span className="grow">
+          <span style={{ display: 'block', fontWeight: 700, fontSize: 19 }}>{t.name}</span>
+          <span className="small muted">
+            {t.destination} · {formatDateShort(t.startDate)} sampai {formatDateShort(t.endDate)} · {ROLE_LABEL[m.role]}
+          </span>
+        </span>
+        <span aria-hidden="true">›</span>
+      </Link>
+    </li>
+  );
+}
+
+function ArchivedFilter({ m, archived }: { m: WithId<Member>; archived: boolean }) {
+  const trip = useTrip(tripIdFromPath(m.path));
+  if (!trip.data || trip.data.archived !== archived) return null;
+  return <TripRow m={m} />;
+}
+
+export function TripList({ user }: { user: User }) {
+  const [params] = useSearchParams();
+  const memberships = useMyMemberships(user.uid);
+  const invites = usePendingInvites(normalizeEmail(user.email ?? ''));
+  const last = localStorage.getItem('jb.lastTrip');
+
+  if (!params.get('pilih') && last && memberships.data?.some((m) => tripIdFromPath(m.path) === last)) {
+    return <Navigate to={`/t/${last}`} replace />;
+  }
+
+  const pending = (invites.data ?? []).filter((i) => i.expiresAt.toMillis() > Date.now());
+  const list = memberships.data ?? [];
+
+  return (
+    <>
+      <header className="topbar">
+        <span className="wordmark" style={{ paddingLeft: 8 }}>Jalan Bareng</span>
+        <div className="spacer" />
+        <AccountMenu user={user} />
+      </header>
+      <main className="app-main" style={{ paddingBottom: 48 }}>
+        <div className="page-head">
+          <h1>Trip kamu</h1>
+          <Link className="btn btn-primary" to="/trip-baru">Buat trip</Link>
+        </div>
+
+        {pending.length > 0 && (
+          <section className="section" style={{ marginTop: 0, marginBottom: 32 }} aria-labelledby="undangan-h">
+            <h2 id="undangan-h">Undangan untukmu</h2>
+            <ul className="rows" style={{ marginTop: 12 }}>
+              {pending.map((i) => (
+                <li key={i.id}>
+                  <div className="row-main">
+                    <span className="grow">
+                      <strong>{i.tripName}</strong>
+                      <span className="small muted" style={{ display: 'block' }}>
+                        Berlaku sampai {i.expiresAt.toDate().toLocaleDateString('id-ID', { day: 'numeric', month: 'long' })}
+                      </span>
+                    </span>
+                    <Link className="btn btn-sm" to={`/undangan/${tripIdFromPath(i.path)}/${i.id}`}>Lihat</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <StateBlock
+          status={memberships.status}
+          empty={list.length === 0}
+          emptyText="Kamu belum ikut trip apa pun. Buat trip sendiri, atau minta temanmu mengundang email ini."
+        >
+          <ul className="rows">
+            {list.map((m) => (
+              <ArchivedFilter key={m.id + m.path} m={m} archived={false} />
+            ))}
+          </ul>
+          <details className="section">
+            <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontWeight: 700 }}>Trip yang sudah diarsipkan</summary>
+            <ul className="rows">
+              {list.map((m) => (
+                <ArchivedFilter key={m.path} m={m} archived />
+              ))}
+            </ul>
+          </details>
+        </StateBlock>
+      </main>
+    </>
+  );
+}

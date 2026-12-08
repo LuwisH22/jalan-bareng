@@ -1,0 +1,178 @@
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
+import type { User } from 'firebase/auth';
+import { useMembers, useTrip } from '../data/hooks';
+import type { Member, Trip, WithId } from '../data/types';
+import type { Actor } from '../data/items';
+import { switchAccount, signOutClean } from '../firebase/session';
+import { Icon } from '../ui/Icon';
+import { NetworkLine } from '../ui/NetworkLine';
+
+export type TripCtx = {
+  tripId: string;
+  trip: WithId<Trip>;
+  members: WithId<Member>[];
+  membersStatus: string;
+  me: WithId<Member>;
+  user: User;
+  actor: Actor;
+  isOwner: boolean;
+  canEdit: boolean;
+  nameOf: (uid: string | null | undefined) => string;
+};
+
+const Ctx = createContext<TripCtx | null>(null);
+
+export function useTripCtx(): TripCtx {
+  const c = useContext(Ctx);
+  if (!c) throw new Error('useTripCtx outside TripShell');
+  return c;
+}
+
+export function AccountMenu({ user, extra }: { user: User; extra?: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const location = useLocation();
+
+  useEffect(() => setOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onClick = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
+    };
+  }, [open]);
+
+  const name = user.displayName || user.email || '';
+  return (
+    <div ref={ref} style={{ position: 'static' }}>
+      <button
+        className="account-btn"
+        aria-expanded={open}
+        aria-haspopup="true"
+        onClick={() => setOpen((o) => !o)}
+        aria-label={`Akun: ${user.email}`}
+      >
+        <span className="initial" aria-hidden="true">{name.slice(0, 1)}</span>
+        <span className="who">{user.email}</span>
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          <div className="menu-head">
+            <div style={{ fontWeight: 700 }}>{user.displayName || 'Tanpa nama'}</div>
+            <div className="small muted">Masuk sebagai {user.email}</div>
+          </div>
+          {extra}
+          <Link role="menuitem" to="/pengaturan">Pengaturan & notifikasi</Link>
+          <Link role="menuitem" to="/?pilih=1">Semua trip</Link>
+          <button role="menuitem" onClick={() => switchAccount()}>Ganti akun</button>
+          <button role="menuitem" onClick={() => signOutClean()}>Keluar</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const NAV = [
+  { to: '', label: 'Home', icon: 'home' as const, end: true },
+  { to: 'jadwal', label: 'Jadwal', icon: 'jadwal' as const },
+  { to: 'booking', label: 'Booking', icon: 'booking' as const },
+  { to: 'patungan', label: 'Patungan', icon: 'patungan' as const },
+];
+
+export function TripShell({ user }: { user: User }) {
+  const { tripId = '' } = useParams();
+  const trip = useTrip(tripId);
+  const members = useMembers(tripId);
+
+  useEffect(() => {
+    if (trip.data) localStorage.setItem('jb.lastTrip', tripId);
+  }, [trip.data, tripId]);
+
+  if (trip.status === 'denied' || members.status === 'denied' || (trip.status !== 'loading' && trip.data === null)) {
+    if (localStorage.getItem('jb.lastTrip') === tripId) localStorage.removeItem('jb.lastTrip');
+    return <NoAccess user={user} />;
+  }
+  if (!trip.data || !members.data) {
+    return (
+      <main className="auth-page">
+        <p className="loading-line">Memuat trip…</p>
+      </main>
+    );
+  }
+  const me = members.data.find((m) => m.uid === user.uid);
+  if (!me) return <NoAccess user={user} />;
+
+  const byUid = new Map(members.data.map((m) => [m.uid, m]));
+  const ctx: TripCtx = {
+    tripId,
+    trip: trip.data,
+    members: members.data,
+    membersStatus: members.status,
+    me,
+    user,
+    actor: { uid: user.uid, name: me.displayName },
+    isOwner: me.role === 'owner',
+    canEdit: me.role === 'owner' || me.role === 'editor',
+    nameOf: (uid) => (uid ? byUid.get(uid)?.displayName ?? 'Mantan anggota' : 'Belum ada'),
+  };
+
+  return (
+    <Ctx.Provider value={ctx}>
+      <div className="with-rail">
+        <header className="topbar">
+          <Link className="trip-switch" to="/?pilih=1" aria-label={`Trip aktif: ${trip.data.name}. Ganti trip`}>
+            <span>{trip.data.name}</span>
+            <Icon name="chevronDown" size={20} />
+          </Link>
+          <div className="spacer" />
+          <AccountMenu
+            user={user}
+            extra={
+              <>
+                <Link role="menuitem" to={`/t/${tripId}/orang`}>Orang & undangan</Link>
+                <Link role="menuitem" to={`/t/${tripId}/daftar`}>Persiapan & voting</Link>
+                <Link role="menuitem" to={`/t/${tripId}/album`}>Album & rekap</Link>
+                {ctx.canEdit && <Link role="menuitem" to={`/t/${tripId}/atur`}>Atur trip</Link>}
+              </>
+            }
+          />
+        </header>
+        <NetworkLine status={trip.status} />
+        <Outlet />
+        <nav className="bottom-nav" aria-label="Menu utama">
+          {NAV.map((n) => (
+            <NavLink key={n.label} to={n.to ? `/t/${tripId}/${n.to}` : `/t/${tripId}`} end={n.end}>
+              <Icon name={n.icon} />
+              <span>{n.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </div>
+    </Ctx.Provider>
+  );
+}
+
+function NoAccess({ user }: { user: User }) {
+  return (
+    <main className="auth-page">
+      <div className="auth-inner">
+        <h1>Kamu sudah tidak punya akses ke trip ini</h1>
+        <p className="muted">
+          Kamu masuk sebagai <strong>{user.email}</strong>. Mungkin pemilik trip mengeluarkan akun ini, atau trip ini memang
+          untuk akun lain.
+        </p>
+        <div className="form">
+          <Link className="btn btn-primary" to="/?pilih=1">Lihat trip saya</Link>
+          <button className="btn" onClick={() => switchAccount()}>Ganti akun</button>
+        </div>
+      </div>
+    </main>
+  );
+}

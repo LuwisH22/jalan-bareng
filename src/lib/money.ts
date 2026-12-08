@@ -35,7 +35,7 @@ export function parseAmount(input: string, currency: string): number | null {
   const raw = input.replace(/rp|[a-z]{3}|\s/gi, '');
   if (!raw || !/^[0-9.,]+$/.test(raw)) return null;
 
-  let intPart = raw;
+  let intPart: string;
   let fracPart = '';
   if (exp === 0) {
     intPart = raw.replace(/[.,]/g, '');
