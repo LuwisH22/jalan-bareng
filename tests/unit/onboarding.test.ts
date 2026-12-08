@@ -10,6 +10,8 @@ const fresh: OnboardingInput = {
   deviceRegistered: false,
   trustedUid: null,
   persistentCacheOn: false,
+  platform: 'desktop',
+  standalone: false,
 };
 const ready: OnboardingInput = {
   ...fresh,
@@ -64,7 +66,7 @@ describe('onboardingState', () => {
 
   it('already set up: done true', () => {
     const s = onboardingState(ready);
-    expect(s).toEqual({ channel: true, push: true, offline: true, done: true, blocker: null });
+    expect(s).toEqual({ install: true, channel: true, push: true, offline: true, done: true, step: 'done', blocker: null });
   });
 
   it('channel step is done for Push or Keduanya, not for Email or Nonaktif', () => {
@@ -73,6 +75,43 @@ describe('onboardingState', () => {
     expect(onboardingState({ ...ready, channel: 'email' })).toMatchObject({ channel: false, done: false });
     expect(onboardingState({ ...ready, channel: 'off' })).toMatchObject({ channel: false, done: false });
     expect(onboardingState({ ...ready, channel: undefined }).channel).toBe(false);
+  });
+});
+
+describe('install step on phones', () => {
+  it('phone tab without standalone is on install step', () => {
+    for (const platform of ['ios', 'android'] as const) {
+      const s = onboardingState({ ...fresh, platform, standalone: false });
+      expect(s).toMatchObject({ install: false, step: 'install', done: false });
+    }
+  });
+
+  it('tab stays on install even when push and offline are done', () => {
+    const s = onboardingState({ ...ready, platform: 'android', standalone: false });
+    expect(s).toMatchObject({ install: false, channel: true, push: true, offline: true, step: 'install', done: false });
+  });
+
+  it('desktop skips install', () => {
+    expect(onboardingState({ ...fresh, platform: 'desktop', standalone: false })).toMatchObject({ install: true, step: 'channel' });
+    expect(onboardingState({ ...ready, platform: 'desktop', standalone: false })).toMatchObject({ install: true, step: 'done', done: true });
+  });
+
+  it('installed phone proceeds to channel', () => {
+    const s = onboardingState({ ...fresh, platform: 'ios', standalone: true });
+    expect(s).toMatchObject({ install: true, step: 'channel', done: false });
+  });
+
+  it('step order install → channel → push → offline → done', () => {
+    const phone = { ...fresh, platform: 'android' as const };
+    expect(onboardingState(phone).step).toBe('install');
+    const installed = { ...phone, standalone: true };
+    expect(onboardingState(installed).step).toBe('channel');
+    const channel = { ...installed, channel: 'push' as const };
+    expect(onboardingState(channel).step).toBe('push');
+    const push = { ...channel, permission: 'granted' as const, pushUid: 'u1', deviceRegistered: true };
+    expect(onboardingState(push).step).toBe('offline');
+    const offline = { ...push, trustedUid: 'u1', persistentCacheOn: true };
+    expect(onboardingState(offline)).toMatchObject({ step: 'done', done: true });
   });
 });
 

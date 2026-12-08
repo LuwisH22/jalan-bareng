@@ -1,9 +1,12 @@
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { deleteToken, getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging';
 import { app, getDb, usingEmulators } from '../firebase/app';
+import { isStandaloneNow } from '../lib/install';
 import { classifyPush, isIosUa, type PushSupport } from './support';
 
 export type { PushSupport };
+/** Kept here for existing callers; the helper lives with the install step now. */
+export { isStandaloneNow };
 
 const VAPID: string | undefined = import.meta.env.VITE_FCM_VAPID_KEY;
 const DEVICE_KEY = 'jb.deviceId';
@@ -13,15 +16,11 @@ function isIos(): boolean {
   return isIosUa(navigator.userAgent, navigator.maxTouchPoints);
 }
 
-function isStandalone(): boolean {
-  return matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-}
-
 /** What this browser can do; the decision itself lives in support.ts so it can be tested. */
 export async function pushSupport(): Promise<PushSupport> {
   // Local emulator runs have no FCM: only the browser pieces are checked and enablePush writes a stand-in token.
   if (usingEmulators) {
-    if (isIos() && !isStandalone()) return 'ios-needs-install';
+    if (isIos() && !isStandaloneNow()) return 'ios-needs-install';
     return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window ? 'ok' : 'unsupported';
   }
   const configured = !usingEmulators && Boolean(VAPID);
@@ -29,7 +28,7 @@ export async function pushSupport(): Promise<PushSupport> {
     configured,
     ua: navigator.userAgent,
     maxTouchPoints: navigator.maxTouchPoints,
-    standalone: isStandalone(),
+    standalone: isStandaloneNow(),
     hasServiceWorker: 'serviceWorker' in navigator,
     hasPushManager: 'PushManager' in window,
     hasNotification: 'Notification' in window,

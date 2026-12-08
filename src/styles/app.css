@@ -1447,7 +1447,7 @@ select { max-width: 100%; }
   gap: var(--s2);
 }
 
-/* Onboarding (/mulai): three inline steps, each with one action. */
+/* Onboarding (/mulai): computers list three inline steps; phones show one step at a time, install first. */
 .onb { display: grid; gap: var(--s4); align-content: start; padding-bottom: calc(var(--safe-bottom) + var(--s6)); }
 .onb-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
 .onb-step {
@@ -1472,6 +1472,7 @@ select { max-width: 100%; }
 .onb-state { font-weight: 700; color: var(--ink-soft); }
 .onb-step[data-done] .onb-state { color: var(--green); }
 .onb-step[data-done] .onb-num { background: var(--green); color: var(--on-green); }
+.onb-list { display: grid; gap: var(--s2); margin: 0; padding-left: 22px; }
 
 /* Persiapan -------------------------------------------------------------- */
 
