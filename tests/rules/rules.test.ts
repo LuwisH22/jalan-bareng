@@ -116,11 +116,28 @@ describe('trip creation', () => {
     b.set(doc(d, 'trips/t2/members/outsider'), member('outsider', 'owner', 'luar@contoh.test'));
     await assertSucceeds(b.commit());
   });
+  it('an unverified account cannot create a trip', async () => {
+    const d = db('temanUnverified');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t4'), { name: 'Baru', ownerUid: 'teman2', archived: false });
+    b.set(doc(d, 'trips/t4/members/teman2'), member('teman2', 'owner', 'teman@gmail.com'));
+    await assertFails(b.commit());
+  });
   it('cannot claim ownership of an existing trip', async () => {
     const d = db('outsider');
     const b = writeBatch(d);
     b.update(doc(d, 'trips/t1'), { ownerUid: 'outsider' });
     b.set(doc(d, 'trips/t1/members/outsider'), member('outsider', 'owner', 'luar@contoh.test'));
+    await assertFails(b.commit());
+  });
+  it('ownership cannot be handed to another account, not even by the owner', async () => {
+    await assertFails(updateDoc(doc(db('owner'), 'trips/t1'), { ownerUid: 'mem' }));
+  });
+  it('the owner membership carries the verified sign-in email', async () => {
+    const d = db('outsider');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t5'), { name: 'Baru', ownerUid: 'outsider', archived: false });
+    b.set(doc(d, 'trips/t5/members/outsider'), member('outsider', 'owner', 'korban@contoh.test'));
     await assertFails(b.commit());
   });
   it('cannot create a membership for someone else', async () => {
@@ -164,6 +181,16 @@ describe('invites', () => {
   it('member creation without flipping the invite is refused', async () => {
     const d = db('teman');
     await assertFails(setDoc(doc(d, 'trips/t1/members/teman'), { ...member('teman', 'member', 'teman@gmail.com'), inviteId: 'inv1' }));
+  });
+  it('an invite address must be one plausible lowercase email', async () => {
+    const d = db('owner');
+    await assertFails(setDoc(doc(d, 'trips/t1/invites/many'), invite('a@contoh.test,b@contoh.test')));
+    await assertFails(setDoc(doc(d, 'trips/t1/invites/semi'), invite('a@contoh.test;b@contoh.test')));
+    await assertFails(setDoc(doc(d, 'trips/t1/invites/space'), invite('a@contoh.test b@contoh.test')));
+    await assertFails(setDoc(doc(d, 'trips/t1/invites/angle'), invite('Teman <a@contoh.test>')));
+    await assertFails(setDoc(doc(d, 'trips/t1/invites/nodot'), invite('a@localhost')));
+    await assertFails(setDoc(doc(d, 'trips/t1/invites/upper'), invite('A@contoh.test')));
+    await assertSucceeds(setDoc(doc(d, 'trips/t1/invites/ok'), invite('a.b+trip@contoh.co.id')));
   });
   it('only the owner creates and revokes invites', async () => {
     await assertFails(setDoc(doc(db('ed'), 'trips/t1/invites/x'), invite('baru@contoh.test', { createdBy: 'ed' })));
@@ -252,6 +279,17 @@ describe('member contributions', () => {
     });
     await assertSucceeds(setDoc(doc(db('mem'), 'trips/t1/polls/p1/votes/mem'), { uid: 'mem', optionIds: ['a'] }));
     await assertFails(setDoc(doc(db('mem'), 'trips/t1/polls/p1/votes/ed'), { uid: 'ed', optionIds: ['a'] }));
+  });
+});
+
+describe('notices', () => {
+  const n = (createdBy: string) => ({ kind: 'schedule_change', itemId: 'i1', version: 2, summary: 'x', createdBy, createdAt: serverTimestamp() });
+  it('an editor leaves a notice only in their own name', async () => {
+    await assertSucceeds(setDoc(doc(db('ed'), 'trips/t1/notices/n1'), n('ed')));
+    await assertFails(setDoc(doc(db('ed'), 'trips/t1/notices/n2'), n('owner')));
+  });
+  it('a member cannot leave one', async () => {
+    await assertFails(setDoc(doc(db('mem'), 'trips/t1/notices/n3'), n('mem')));
   });
 });
 

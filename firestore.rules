@@ -11,6 +11,10 @@ service cloud.firestore {
       return signedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
     }
     function myEmail() { return request.auth.token.email.lower(); }
+    // One address only: the worker mails this field, so a list or a display-name form must not get through.
+    function plainEmail(s) {
+      return s is string && s == s.lower() && s.matches('^[^@\\s,;<>]+@[^@\\s,;<>]+\\.[^@\\s,;<>]+$');
+    }
 
     function tripPath(t) { return /databases/$(database)/documents/trips/$(t); }
     function memberPath(t, uid) { return /databases/$(database)/documents/trips/$(t)/members/$(uid); }
@@ -51,17 +55,20 @@ service cloud.firestore {
 
     match /trips/{tripId} {
       allow get: if isMember(tripId);
-      allow create: if signedIn()
+      allow create: if verified()
         && willBeMine('ownerUid')
         && incoming().archived == false
         && getAfter(memberPath(tripId, me())).data.role == 'owner';
-      allow update: if isOwner(tripId)
-        || (canEdit(tripId) && unchanged('ownerUid') && unchanged('archived'));
+      // ownerUid never changes: the reminder worker trusts it to pick which trips it may mail for.
+      allow update: if unchanged('ownerUid')
+        && (isOwner(tripId) || (canEdit(tripId) && unchanged('archived')));
 
       function ownerBootstrap(d) {
-        return !exists(tripPath(tripId))
+        return verified()
+          && !exists(tripPath(tripId))
           && getAfter(tripPath(tripId)).data.ownerUid == me()
-          && d.role == 'owner';
+          && d.role == 'owner'
+          && d.email == myEmail();
       }
       function acceptsInvite(d) {
         let inv = get(invitePath(tripId, d.inviteId)).data;
@@ -106,8 +113,7 @@ service cloud.firestore {
           && willBeMine('createdBy')
           && incoming().status == 'pending'
           && incoming().role in ['editor', 'member']
-          && incoming().emailLower is string
-          && incoming().emailLower == incoming().emailLower.lower()
+          && plainEmail(incoming().emailLower)
           && incoming().expiresAt > request.time;
         allow update: if (isOwner(tripId)
             && existing().status == 'pending'
@@ -140,7 +146,7 @@ service cloud.firestore {
       }
       match /notices/{id} {
         allow read: if isMember(tripId);
-        allow create: if canEdit(tripId);
+        allow create: if canEdit(tripId) && willBeMine('createdBy');
       }
       match /polls/{pollId} {
         allow read: if isMember(tripId);
