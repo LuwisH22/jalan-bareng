@@ -193,7 +193,7 @@ export function TripNew({ user }: { user: User }) {
 }
 
 export function TripSettings() {
-  const { trip, tripId, isOwner } = useTripCtx();
+  const { trip, tripId, isOwner, actor } = useTripCtx();
   const toast = useToast();
   const navigate = useNavigate();
   const original: TripInput = {
@@ -218,7 +218,7 @@ export function TripSettings() {
     try {
       const infoKeys = ['name', 'destination', 'tz', 'startDate', 'endDate'] as const;
       if (infoKeys.some((k) => value[k] !== original[k])) await updateTripInfo(tripId, value);
-      if (JSON.stringify(value.target) !== JSON.stringify(original.target)) await updateTarget(tripId, value.target);
+      if (JSON.stringify(value.target) !== JSON.stringify(original.target)) await updateTarget(tripId, value.target, original.target, actor);
       if (JSON.stringify(normalizedCover(value.cover)) !== JSON.stringify(original.cover)) await updateCover(tripId, normalizedCover(value.cover));
       toast('Trip disimpan');
       navigate(`/t/${tripId}`);

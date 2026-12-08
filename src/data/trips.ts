@@ -11,7 +11,7 @@ import {
 import type { User } from 'firebase/auth';
 import { getDb } from '../firebase/app';
 import { normalizeEmail } from '../lib/email';
-import { zonedToInstant } from '../lib/time';
+import { formatStub, zonedToInstant } from '../lib/time';
 import type { Checkin, ExtraCountdown, Role, Rsvp, Target, TargetKind, Trip } from './types';
 
 export type TargetInput = {
@@ -84,10 +84,16 @@ export async function createTrip(input: TripInput, user: User): Promise<string> 
   return tripRef.id;
 }
 
-/** Field-level update so a concurrent edit to other trip fields is not overwritten. */
-export function updateTarget(tripId: string, t: TargetInput) {
+/**
+ * Field-level update so a concurrent edit to other trip fields is not overwritten.
+ * A changed time or place also leaves a notice for the reminder worker; the bumped
+ * version gives the H-1 and one-hour reminders new delivery keys.
+ */
+export async function updateTarget(tripId: string, t: TargetInput, before: TargetInput, actor: { uid: string; name: string }) {
   const f = targetFields(t);
-  return updateDoc(doc(getDb(), 'trips', tripId), {
+  const db = getDb();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'trips', tripId), {
     'target.kind': f.kind,
     'target.at': f.at,
     'target.tz': f.tz,
@@ -96,6 +102,17 @@ export function updateTarget(tripId: string, t: TargetInput) {
     'target.mapsUrl': f.mapsUrl,
     'target.version': increment(1),
   });
+  const moved = t.date !== before.date || t.time !== before.time || t.tz !== before.tz;
+  if (moved || f.place !== before.place.trim()) {
+    batch.set(doc(collection(db, 'trips', tripId, 'notices')), {
+      kind: 'meetup_change',
+      itemId: null,
+      summary: `${actor.name} mengubah titik kumpul: ${formatStub(f.at.toDate(), f.tz)}${f.place ? ` di ${f.place}` : ''}`,
+      createdBy: actor.uid,
+      createdAt: serverTimestamp(),
+    });
+  }
+  await batch.commit();
 }
 
 export function updateTripInfo(
