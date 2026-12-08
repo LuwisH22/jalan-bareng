@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
 import { doc, getDoc, getDocFromCache } from 'firebase/firestore';
@@ -9,12 +9,12 @@ import {
   canPromptInstall,
   devicePlatform,
   installedThisVisit,
-  isIosOtherBrowser,
   onInstallPromptChange,
+  openInsteadIn,
   promptInstall,
   type InstallPlatform,
 } from '../lib/install';
-import { attemptEnable, isOfflineFailure, onboardingState, safeNext, type OnboardingState } from '../onboarding/state';
+import { attemptEnable, isOfflineFailure, onboardingState, safeNext, type OnboardingState, type OnboardingStep } from '../onboarding/state';
 import type { PushSupport } from '../push/support';
 import { useAction, useToast } from '../ui/feedback';
 import { Progress } from '../ui/Progress';
@@ -136,13 +136,25 @@ export function useOnboarding(user: User, opts: { withSupport?: boolean } = {}):
   return { state, support, platform, standalone, checking, refresh };
 }
 
-function Step({ n, title, done, line, children }: { n: number; title: string; done: boolean; line?: string; children?: ReactNode }) {
+type StepProps = {
+  n: number;
+  title: string;
+  done: boolean;
+  line?: string;
+  /** Off in the one-step phone layout, where the card shown is always the open step. */
+  showState?: boolean;
+  /** Lets the phone layout move focus to this step's heading when it appears. */
+  headingRef?: Ref<HTMLHeadingElement>;
+  children?: ReactNode;
+};
+
+function Step({ n, title, done, line, showState = true, headingRef, children }: StepProps) {
   return (
     <li className="onb-step" data-done={done || undefined}>
       <div className="onb-head">
         <span className="onb-num" aria-hidden="true">{n}</span>
-        <h2>{title}</h2>
-        <span className="onb-state">{done ? 'Selesai' : 'Belum'}</span>
+        <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>
+        {showState && <span className="onb-state">{done ? 'Selesai' : 'Belum'}</span>}
       </div>
       {line && <p className="small muted">{line}</p>}
       {!done && children}
@@ -150,6 +162,7 @@ function Step({ n, title, done, line, children }: { n: number; title: string; do
   );
 }
 
+const PHONE_ORDER: OnboardingStep[] = ['install', 'channel', 'push', 'offline', 'done'];
 const OPEN_FROM_ICON = 'Buka Jalan Bareng dari ikonnya di layar utama.';
 
 /** How to add the app to this phone's Home Screen. Completing it is judged by standalone mode only. */
@@ -160,25 +173,26 @@ function InstallGuide({ platform, onCopyLink }: { platform: InstallPlatform; onC
   if (installed) {
     return <p className="notice">Sudah terpasang. {OPEN_FROM_ICON}</p>;
   }
-  if (platform === 'ios') {
-    const steps = (
-      <ol className="onb-list">
-        <li>Di Safari, ketuk Bagikan.</li>
-        <li>Pilih Tambah ke Layar Utama, lalu Tambah.</li>
-        <li>{OPEN_FROM_ICON}</li>
-      </ol>
-    );
+  const elsewhere = openInsteadIn(navigator.userAgent, platform);
+  if (elsewhere) {
     return (
       <>
-        {isIosOtherBrowser(navigator.userAgent) ? (
-          <>
-            <p className="small">Di iPhone, pasang lewat Safari. Salin tautan ini, lalu buka di Safari.</p>
-            <button className="btn btn-primary btn-wide" onClick={onCopyLink}>Salin tautan</button>
-            {steps}
-          </>
-        ) : (
-          steps
-        )}
+        <p className="small">
+          Browser ini tidak bisa memasang Jalan Bareng. Salin tautannya, lalu buka di {elsewhere === 'safari' ? 'Safari' : 'Chrome'}.
+        </p>
+        <button className="btn btn-primary btn-wide" onClick={onCopyLink}>Salin tautan</button>
+        <p className="small muted">Di sana, mungkin kamu perlu masuk lagi.</p>
+      </>
+    );
+  }
+  if (platform === 'ios') {
+    return (
+      <>
+        <ol className="onb-list">
+          <li>Di Safari, ketuk Bagikan.</li>
+          <li>Pilih Tambah ke Layar Utama, lalu Tambah.</li>
+          <li>{OPEN_FROM_ICON}</li>
+        </ol>
         <p className="small muted">Di aplikasinya, mungkin kamu perlu masuk lagi.</p>
       </>
     );
@@ -196,7 +210,7 @@ function InstallGuide({ platform, onCopyLink }: { platform: InstallPlatform; onC
   }
   return (
     <ol className="onb-list">
-      <li>Ketuk menu ⋮ di pojok kanan atas browser.</li>
+      <li>Buka menu browser (⋮ atau ≡).</li>
       <li>Pilih Instal aplikasi atau Tambahkan ke layar utama.</li>
       <li>{OPEN_FROM_ICON}</li>
     </ol>
@@ -271,7 +285,11 @@ export function Mulai({ user }: { user: User }) {
       )}
       {state.blocker === 'denied' && (
         <>
-          <p className="small">Izin notifikasi ditolak. Buka pengaturan situs di browser, izinkan Notifikasi, lalu ketuk Coba lagi.</p>
+          <p className="small">
+            {phone
+              ? 'Izin notifikasi ditolak. Di Pengaturan HP, buka Notifikasi dan izinkan Jalan Bareng. Setelah itu ketuk Coba lagi.'
+              : 'Izin notifikasi ditolak. Buka pengaturan situs di browser, izinkan Notifikasi, lalu ketuk Coba lagi.'}
+          </p>
           <button className="btn btn-wide" onClick={() => ob.refresh()}>Coba lagi</button>
         </>
       )}
@@ -292,13 +310,25 @@ export function Mulai({ user }: { user: User }) {
     </button>
   );
   const channelLine = 'Pengingat trip dikirim ke HP ini.';
-  const pushLine = 'Browser akan minta izin. Pilih Izinkan.';
+  const pushLine = phone ? 'HP akan minta izin. Pilih Izinkan.' : 'Browser akan minta izin. Pilih Izinkan.';
   const offlineLine = 'Nyalakan hanya di HP milikmu. Data dihapus saat kamu keluar.';
   const lanjut = () => navigate(safeNext(params.get('lanjut')), { replace: true });
 
   // A phone shows one step at a time, starting with the install; it waits for the profile so no step flashes by.
   const current = phone && state.install && ob.checking ? null : state.step;
-  const counted = phone ? [state.install, state.channel, state.push, state.offline] : [state.channel, state.push, state.offline];
+  // Steps run in order, so the phone counts the ones before the open step (a tab on Pasang reads 0/4).
+  const phoneDone = current === null ? 0 : PHONE_ORDER.indexOf(current);
+  const deskDone = [state.channel, state.push, state.offline].filter(Boolean).length;
+
+  // When a step completes and the next one mounts, take keyboard and screen-reader focus to its heading.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shownStep = useRef<OnboardingStep | null>(null);
+  useEffect(() => {
+    if (!phone || current === null) return;
+    const before = shownStep.current;
+    shownStep.current = current;
+    if (before !== null && before !== current) headingRef.current?.focus();
+  }, [phone, current]);
 
   return (
     <>
@@ -315,29 +345,33 @@ export function Mulai({ user }: { user: User }) {
         <div className="page-head">
           <h1>Siapkan HP ini</h1>
         </div>
-        <Progress value={counted.filter(Boolean).length} max={counted.length} label="Langkah selesai" />
+        {phone ? (
+          current !== null && <Progress value={phoneDone} max={4} label="Langkah selesai" />
+        ) : (
+          <Progress value={deskDone} max={3} label="Langkah selesai" />
+        )}
         {phone ? (
           <>
             {current === null && <p className="loading-line">Memuat…</p>}
             {current !== null && current !== 'done' && (
               <ol className="onb-steps">
                 {current === 'install' && (
-                  <Step n={1} title="Pasang Jalan Bareng" done={false} line="Pasang dulu, lalu lanjutkan dari aplikasinya.">
+                  <Step n={1} title="Pasang Jalan Bareng" done={false} showState={false} headingRef={headingRef} line="Pasang dulu, lalu lanjutkan dari aplikasinya.">
                     <InstallGuide platform={ob.platform} onCopyLink={() => void copyLink()} />
                   </Step>
                 )}
                 {current === 'channel' && (
-                  <Step n={2} title="Pengingat lewat Push" done={false} line={channelLine}>
+                  <Step n={2} title="Pengingat lewat Push" done={false} showState={false} headingRef={headingRef} line={channelLine}>
                     {channelBody}
                   </Step>
                 )}
                 {current === 'push' && (
-                  <Step n={3} title="Notifikasi di HP ini" done={false} line={pushLine}>
+                  <Step n={3} title="Notifikasi di HP ini" done={false} showState={false} headingRef={headingRef} line={pushLine}>
                     {pushBody}
                   </Step>
                 )}
                 {current === 'offline' && (
-                  <Step n={4} title="Bisa dibuka tanpa sinyal" done={false} line={offlineLine}>
+                  <Step n={4} title="Bisa dibuka tanpa sinyal" done={false} showState={false} headingRef={headingRef} line={offlineLine}>
                     {offlineBody}
                   </Step>
                 )}
@@ -345,7 +379,9 @@ export function Mulai({ user }: { user: User }) {
             )}
             {current === 'done' && (
               <>
-                <p>HP ini sudah siap.</p>
+                <h2 className="onb-ready" ref={headingRef} tabIndex={-1}>
+                  HP ini sudah siap.
+                </h2>
                 <button className="btn btn-primary btn-wide" onClick={lanjut}>
                   Lanjut
                 </button>

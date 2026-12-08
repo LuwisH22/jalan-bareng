@@ -1473,6 +1473,7 @@ select { max-width: 100%; }
 .onb-step[data-done] .onb-state { color: var(--green); }
 .onb-step[data-done] .onb-num { background: var(--green); color: var(--on-green); }
 .onb-list { display: grid; gap: var(--s2); margin: 0; padding-left: 22px; }
+.onb-ready { font-size: 18px; }
 
 /* Persiapan -------------------------------------------------------------- */
 

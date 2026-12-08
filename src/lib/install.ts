@@ -9,9 +9,20 @@ export function devicePlatform(ua: string, maxTouchPoints: number): InstallPlatf
   return 'desktop';
 }
 
-/** Chrome, Firefox, Edge and the like on iPhone: the guide sends them to Safari first. */
-export function isIosOtherBrowser(ua: string): boolean {
-  return /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
+/**
+ * Where to send the user when this browser cannot install the app: other browsers and in-app
+ * webviews (Instagram, Facebook, Line and the like) on iPhone go to Safari, Android webviews to Chrome.
+ */
+export function openInsteadIn(ua: string, platform: InstallPlatform): 'safari' | 'chrome' | null {
+  if (platform === 'ios') {
+    // Safari's UA ends in "Safari/<build>"; webviews usually drop it, other browsers name themselves.
+    const other = /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|FBIOS|Instagram|Line\/|Twitter|TikTok|musical_ly/.test(ua);
+    return other || !/Safari\//.test(ua) ? 'safari' : null;
+  }
+  if (platform === 'android') {
+    return /; wv\)|FBAN|FBAV|Instagram|Line\//.test(ua) ? 'chrome' : null;
+  }
+  return null;
 }
 
 /** True only while this page runs as the installed app; an install event alone never says so. */
