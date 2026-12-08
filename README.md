@@ -29,6 +29,7 @@ Open http://localhost:5173 and sign in with a seed account. Every seed account's
 | dewi@contoh.test | Member of both trips (can't create trips) |
 | admin@contoh.test | Sari, a plain member of the Lombok trip, for trying "Admin trip" |
 | luar@contoh.test | Not in any trip (to check the no-access screen) |
+| keduanya@contoh.test | Bima, not in any trip, reminders already on Keduanya (onboarding must keep it) |
 
 `npm run seed` wipes the emulator first, then creates two trips with dates relative to today:
 
@@ -174,7 +175,7 @@ The number message appears only when the expense is saved on the server, both fi
 - These are app-wide. The roles inside a trip (owner, Admin trip, editor, member) are separate and unchanged.
 - **Hapus trip** deletes a trip and everything in it for everyone, after typing the trip name. The app admin finds it on each trip in Admin aplikasi and in Atur trip; a trip's owner finds it in Atur trip. It runs in the browser in batches with a progress bar; if it stops halfway (for example the connection drops), Coba lagi finishes the rest.
 - A deletion first marks the trip as being deleted. Only then do the Rules let the owner or an app admin list and delete everything in it; outside a deletion they keep their usual rights. Members of a trip being deleted see "Trip ini sedang dihapus" and nothing else; the owner and app admins see "Lanjutkan hapus" to finish a deletion that stopped.
-- During a deletion an app admin can list the trip's contents to find what to delete, but can't read account numbers, receipt photos or item breakdowns: those are deleted by id without being read.
+- During a deletion the owner or app admin deleting the trip can list the trip's contents to find what to delete, but can't read account numbers, receipt photos or item breakdowns: those are deleted by id without being read. Members' packing lists are listed too, so the person deleting the trip can also see them during the deletion.
 - Each account writes its own name and email into `users/<uid>` when it signs in, which is where the Akun list comes from. The Rules only accept the account's own sign-in email there; when two accounts share a name, the email leads the row. An account that hasn't signed in since then shows its uid until it does.
 
 ### Removed from the UI
@@ -215,6 +216,8 @@ These need real accounts and devices, so nobody has checked them yet:
 - WhatsApp on a real phone: the share sheet, the account number arriving as its own second bubble, and a long press on it copying just the number. The tests only record what the app hands to the share sheet.
 - The camera in Foto struk, and how fast and how well the OCR reads on a mid-range phone. The tests used a clean receipt drawn on a canvas on a computer.
 - Thai receipts from real photos. Only text fixtures and a drawn receipt were read.
+- A first receipt scan served from the deployed Hosting: the content type and compression of the OCR files under `/ocr/` (with `X-Content-Type-Options: nosniff`), and that the worker keeps them. Locally they come from the Vite server.
+- A receipt save with many guests on the live project. The Rules test saves one with 20 guests in one batch on the emulator, but the expression limit there may not match production exactly.
 - Screen readers (TalkBack, VoiceOver) on the new chips, the person picker in Bagi menu and the new dialogs.
 - The reminder worker was not touched in this redesign. Its H-1 push text, "Cek jadwal dan barang bawaan." (`apps-script/Core.js`), still mentions packing, which the UI no longer has. Changing it needs a `clasp push` by the owner.
 

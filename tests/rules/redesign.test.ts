@@ -19,6 +19,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { MAX_GUESTS } from '../../src/lib/receiptPeople';
 
 let env: RulesTestEnvironment;
 
@@ -613,6 +614,52 @@ describe('expense guests and item breakdown', () => {
     await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/plain'), { version: 2, guests: { g_budi01: guest('Budi', 0) } }));
     await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g8'), withGuests({ createdBy: 'm', guests: {} })));
     await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g4'), withGuests({ createdBy: 'm', guests: { g_budi01: guest('B'.repeat(40), 0) } })));
+  });
+
+  it('a receipt save with the most guests commits as one batch, as createExpense writes it', async () => {
+    // Bagi menu with MAX_GUESTS guests: the expense, its item breakdown, the receipt photo and the
+    // payer's account in one batch. Each private doc reads the expense after the batch.
+    const d = db('m');
+    const people = ['o', 'a', 'e', 'm', 'n'];
+    const guestIds = Array.from({ length: MAX_GUESTS }, (_, i) => `g_tamu${String(i).padStart(2, '0')}`);
+    const lines = Array.from({ length: 100 }, (_, i) => ({ id: `l${i + 1}`, name: `Menu ${i + 1}`, qty: 1, amountMinor: 10000, flagged: false }));
+    const everyone = [...people, ...guestIds];
+    const assignments = lines.map((l, i) => ({ lineId: l.id, mode: 'units', portions: { [everyone[i % everyone.length]]: 1 } }));
+    const total = lines.length * 10000;
+    const shareOf = (id: string) => lines.filter((_, i) => everyone[i % everyone.length] === id).length * 10000;
+    const b = writeBatch(d);
+    const ref = doc(d, 'trips/t1/expenses/struk');
+    b.set(ref, {
+      title: 'Makan rombongan',
+      category: 'Makan',
+      amountMinor: total,
+      currency: 'IDR',
+      payerUid: 'm',
+      participants: people,
+      splitMode: 'items',
+      shares: Object.fromEntries(people.map((u) => [u, shareOf(u)])),
+      receiptUrl: '',
+      date: '2027-03-02',
+      guests: Object.fromEntries(guestIds.map((g, i) => [g, guest(`Tamu ${i + 1}`, shareOf(g))])),
+      hasReceipt: true,
+      receiptVersion: Date.now(),
+      hasAccount: true,
+      createdBy: 'm',
+      version: 1,
+      updatedAt: serverTimestamp(),
+    });
+    b.set(doc(d, 'trips/t1/expenses/struk/private/pay'), { account: '0012345678', bank: 'Bank Contoh' });
+    b.set(doc(d, 'trips/t1/expenses/struk/private/receipt'), media('m', 350 * 1024));
+    b.set(doc(d, 'trips/t1/expenses/struk/private/items'), {
+      lines,
+      adjustments: [
+        { id: 'a1', kind: 'tax', amountMinor: 0, mode: 'included' },
+        { id: 'a2', kind: 'discount', amountMinor: 0, mode: 'proportional' },
+      ],
+      assignments,
+      guests: Object.fromEntries(guestIds.map((g, i) => [g, `Tamu ${i + 1}`])),
+    });
+    await assertSucceeds(b.commit());
   });
 
   it('refuses a badly shaped guests map', async () => {
