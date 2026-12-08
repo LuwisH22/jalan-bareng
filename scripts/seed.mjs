@@ -27,7 +27,7 @@ async function put(path, data) {
   const res = await fetch(`${FS}/${path}`, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: fields(data) }) });
   if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
 }
-async function user(email, displayName) {
+async function user(email, displayName, notifyChannel = 'off') {
   const res = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -49,7 +49,7 @@ async function user(email, displayName) {
     body: JSON.stringify({ localId: body.localId, emailVerified: true }),
   });
   // The profile the app merges in on sign-in (displayName, emailLower), so Admin aplikasi lists every account.
-  await put(`users/${body.localId}`, { email, emailLower: email.toLowerCase(), displayName, notifyChannel: 'off' });
+  await put(`users/${body.localId}`, { email, emailLower: email.toLowerCase(), displayName, notifyChannel });
   return body.localId;
 }
 
@@ -93,6 +93,8 @@ const raka = await user('raka@contoh.test', 'Raka');
 const dewi = await user('dewi@contoh.test', 'Dewi');
 await user('luar@contoh.test', 'Orang Luar');
 const sari = await user('admin@contoh.test', 'Sari');
+// Already chose Keduanya (push and email): onboarding on a fresh phone must never narrow it to Push.
+await user('keduanya@contoh.test', 'Bima', 'both');
 
 const tripId = 'demo-bangkok';
 // Raka is the only organizer in the fixture; Dewi and Luar can join trips but not start one.
@@ -247,4 +249,4 @@ await put(`trips/${lombokId}/bookings/villa/private/pay`, { account: '0081234567
 
 console.log(`Seeded trip ${tripId} (${phase}). Start ${start}, end ${end}, meetup ${target.toISOString()}`);
 console.log(`Seeded trip ${lombokId} (Persiapan, Dewi unpaid). Start ${lombokStart}`);
-console.log(`Accounts (password ${PASSWORD}): raka@contoh.test (owner, app admin), dewi@contoh.test (member), admin@contoh.test (Sari, member of ${lombokId}), luar@contoh.test (not in any trip)`);
+console.log(`Accounts (password ${PASSWORD}): raka@contoh.test (owner, app admin), dewi@contoh.test (member), admin@contoh.test (Sari, member of ${lombokId}), luar@contoh.test (not in any trip), keduanya@contoh.test (Bima, reminders on Keduanya, not in any trip)`);

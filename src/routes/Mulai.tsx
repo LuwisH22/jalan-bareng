@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
-import { doc, getDoc, getDocFromCache } from 'firebase/firestore';
+import { doc, getDoc, getDocFromCache, getDocFromServer } from 'firebase/firestore';
 import { useProfile } from '../data/hooks';
 import { setNotifyChannel } from '../data/settings';
 import { getDb, isTrustedDevice, persistentCacheOn, setTrustedDevice, trustedUid } from '../firebase/app';
@@ -14,7 +14,16 @@ import {
   promptInstall,
   type InstallPlatform,
 } from '../lib/install';
-import { attemptEnable, isOfflineFailure, onboardingState, safeNext, type OnboardingState, type OnboardingStep } from '../onboarding/state';
+import {
+  attemptEnable,
+  channelToWrite,
+  isOfflineFailure,
+  onboardingChecking,
+  onboardingState,
+  safeNext,
+  type OnboardingState,
+  type OnboardingStep,
+} from '../onboarding/state';
 import type { PushSupport } from '../push/support';
 import { useAction, useToast } from '../ui/feedback';
 import { Progress } from '../ui/Progress';
@@ -33,7 +42,7 @@ export type Onboarding = {
   support: PushSupport | null;
   platform: InstallPlatform;
   standalone: boolean;
-  /** True until the profile and, when needed, this device's registration have been read. */
+  /** True until the profile has come from the server (or holds a channel) and, when needed, this device's registration has been read. */
   checking: boolean;
   /** Re-reads permission, storage and the device document. Pass true right after a successful registration. */
   refresh: (registeredNow?: boolean) => void;
@@ -132,7 +141,7 @@ export function useOnboarding(user: User, opts: { withSupport?: boolean } = {}):
     platform,
     standalone,
   });
-  const checking = profile.status === 'loading' || deviceRegistered === null;
+  const checking = onboardingChecking({ profileStatus: profile.status, channel: profile.data?.notifyChannel, deviceRegistered });
   return { state, support, platform, standalone, checking, refresh };
 }
 
@@ -226,10 +235,17 @@ export function Mulai({ user }: { user: User }) {
   const { state } = ob;
   const [asked, setAsked] = useState(false);
 
-  // Keduanya already counts, so only Email, Nonaktif or nothing yet is switched to Push.
+  // Keduanya already counts, so only Email, Nonaktif or nothing yet is switched to Push. The saved channel
+  // is read from the server first: a stale or local-only profile never narrows Keduanya. Offline the read
+  // fails, nothing is written and the error says so.
   const saveChannel = useAction(async () => {
-    if (!state.channel) await setNotifyChannel(uid, 'push');
-  }, 'Pengingat diatur ke Push');
+    if (state.channel) return;
+    const saved = await getDocFromServer(doc(getDb(), 'users', uid));
+    const channel = channelToWrite(saved.get('notifyChannel'), 'push');
+    if (!channel) return;
+    await setNotifyChannel(uid, channel);
+    toast('Pengingat diatur ke Push');
+  }, undefined, { waitForServer: true });
   const enable = useAction(async () => {
     const { enablePush, PushDenied } = await import('../push/push');
     const result = await attemptEnable(() => enablePush(uid), (e) => e instanceof PushDenied);
@@ -266,7 +282,7 @@ export function Mulai({ user }: { user: User }) {
 
   const channelBody = (
     <>
-      <button className={cls('channel')} onClick={() => saveChannel.run()} disabled={saveChannel.busy}>
+      <button className={cls('channel')} onClick={() => saveChannel.run()} disabled={saveChannel.busy || ob.checking}>
         Push
       </button>
       {saveChannel.error && <p className="error-text" role="alert">{saveChannel.error}</p>}

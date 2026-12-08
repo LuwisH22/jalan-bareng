@@ -1,3 +1,4 @@
+import type { SnapStatus } from '../data/store';
 import type { NotifyChannel } from '../data/types';
 import type { InstallPlatform } from '../lib/install';
 import type { PushSupport } from '../push/support';
@@ -56,6 +57,30 @@ export function onboardingState(i: OnboardingInput): OnboardingState {
   }
   const step: OnboardingStep = !install ? 'install' : !channel ? 'channel' : !push ? 'push' : !offline ? 'offline' : 'done';
   return { install, channel, push, offline, done: step === 'done', step, blocker };
+}
+
+/**
+ * Whether onboarding must still wait before showing a step. On a fresh cache (after signing out, or
+ * the iPhone Home Screen app with its own storage) the sign-in merge of name and email fires the
+ * profile listener at once, before the server answers: a snapshot that is only local ('pending' or
+ * 'cache') and has no channel says nothing about the saved channel, so it does not count yet.
+ */
+export function onboardingChecking(i: {
+  profileStatus: SnapStatus;
+  channel: NotifyChannel | undefined;
+  deviceRegistered: boolean | null;
+}): boolean {
+  const localOnly = (i.profileStatus === 'pending' || i.profileStatus === 'cache') && i.channel === undefined;
+  return i.profileStatus === 'loading' || localOnly || i.deviceRegistered === null;
+}
+
+/**
+ * The channel to write when the person picks `chosen`, given what the server holds now, or null to
+ * leave it. Push and Keduanya both count for onboarding, so picking Push never narrows Keduanya.
+ */
+export function channelToWrite(saved: NotifyChannel | undefined, chosen: 'push'): NotifyChannel | null {
+  if (saved === 'push' || saved === 'both') return null;
+  return chosen;
 }
 
 /** Only same-site paths are followed after onboarding; anything else (or /mulai itself) goes Home. */

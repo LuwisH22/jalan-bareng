@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { attemptEnable, isOfflineFailure, onboardingState, safeNext, type OnboardingInput } from '../../src/onboarding/state';
+import {
+  attemptEnable,
+  channelToWrite,
+  isOfflineFailure,
+  onboardingChecking,
+  onboardingState,
+  safeNext,
+  type OnboardingInput,
+} from '../../src/onboarding/state';
 
 const fresh: OnboardingInput = {
   uid: 'u1',
@@ -145,5 +153,47 @@ describe('isOfflineFailure', () => {
     expect(isOfflineFailure({ code: 'permission-denied' }, true)).toBe(false);
     expect(isOfflineFailure({ code: 'permission-denied' }, false)).toBe(true);
     expect(isOfflineFailure(new Error('x'), true)).toBe(false);
+  });
+});
+
+describe('onboardingChecking', () => {
+  it('waits while the profile is loading or the device doc is unread', () => {
+    expect(onboardingChecking({ profileStatus: 'loading', channel: undefined, deviceRegistered: false })).toBe(true);
+    expect(onboardingChecking({ profileStatus: 'live', channel: 'push', deviceRegistered: null })).toBe(true);
+  });
+
+  it('a local-only profile snapshot (the sign-in merge, not yet from the server) is still checking', () => {
+    // A fresh cache: the merge of name and email fires the listener before the server answers.
+    expect(onboardingChecking({ profileStatus: 'pending', channel: undefined, deviceRegistered: false })).toBe(true);
+    // Acknowledged but the listener has not heard from the server yet.
+    expect(onboardingChecking({ profileStatus: 'cache', channel: undefined, deviceRegistered: false })).toBe(true);
+  });
+
+  it('so a Keduanya account on a fresh phone never gets the channel step from that snapshot', () => {
+    const checking = onboardingChecking({ profileStatus: 'pending', channel: undefined, deviceRegistered: false });
+    const s = onboardingState({ ...fresh, platform: 'android', standalone: true, channel: undefined });
+    // The page shows no step while checking; once the server snapshot lands, Keduanya skips the channel.
+    expect(checking ? null : s.step).toBeNull();
+    expect(onboardingState({ ...fresh, platform: 'android', standalone: true, channel: 'both' }).step).not.toBe('channel');
+  });
+
+  it('decides once the server answered, or a local snapshot already holds a channel', () => {
+    expect(onboardingChecking({ profileStatus: 'live', channel: undefined, deviceRegistered: false })).toBe(false);
+    expect(onboardingChecking({ profileStatus: 'pending', channel: 'push', deviceRegistered: false })).toBe(false);
+    expect(onboardingChecking({ profileStatus: 'cache', channel: 'both', deviceRegistered: true })).toBe(false);
+    expect(onboardingChecking({ profileStatus: 'denied', channel: undefined, deviceRegistered: false })).toBe(false);
+  });
+});
+
+describe('channelToWrite', () => {
+  it('a first choice, Email or Nonaktif becomes Push', () => {
+    expect(channelToWrite(undefined, 'push')).toBe('push');
+    expect(channelToWrite('email', 'push')).toBe('push');
+    expect(channelToWrite('off', 'push')).toBe('push');
+  });
+
+  it('never narrows Keduanya to Push, and does not rewrite Push', () => {
+    expect(channelToWrite('both', 'push')).toBeNull();
+    expect(channelToWrite('push', 'push')).toBeNull();
   });
 });

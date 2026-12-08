@@ -416,7 +416,6 @@ try {
     const p = await newPhone({ width: 360, permissions: [], denied: true });
     await signIn(p.page, 'luar@contoh.test');
     // luar chose Push in the installed app above; the profile is shared, so this phone starts at the push step.
-    // (Known glitch: a fresh device first shows the channel step for a moment, see the report.)
     await p.page.locator('main.onb[data-step="push"]').waitFor();
     await p.page
       .getByText('Izin notifikasi ditolak. Di Pengaturan HP, buka Notifikasi dan izinkan Jalan Bareng. Setelah itu ketuk Coba lagi.')
@@ -426,6 +425,39 @@ try {
     await shot(p.page, '360-onboarding-denied');
     await p.page.goto(`${BASE}/`);
     await p.page.waitForURL(/\/mulai/);
+    await p.ctx.close();
+  });
+
+  await step('onboarding: a fresh installed app never shows the channel step to a Keduanya account and keeps Keduanya', async () => {
+    const p = await newPhone({ width: 360 });
+    // Every value data-step takes on the onboarding root, from the first frame and across the reload of
+    // Simpan data; a value replaced within the same task is caught through oldValue.
+    await p.ctx.addInitScript(() => {
+      const KEY = 'jb.e2e.steps';
+      const seen = JSON.parse(sessionStorage.getItem(KEY) ?? '[]');
+      const note = (v) => {
+        if (v && seen.at(-1) !== v) {
+          seen.push(v);
+          sessionStorage.setItem(KEY, JSON.stringify(seen));
+        }
+      };
+      new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.type === 'attributes' && r.target.matches?.('main.onb')) note(r.oldValue);
+        }
+        note(document.querySelector('main.onb')?.getAttribute('data-step'));
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-step'], attributeOldValue: true });
+    });
+    const uid = await docIdBy('users', 'emailLower', 'keduanya@contoh.test');
+    assert.equal((await adminGet(`users/${uid}`)).fields.notifyChannel.stringValue, 'both');
+    await signIn(p.page, 'keduanya@contoh.test');
+    await onboard(p.page);
+    await p.page.getByRole('heading', { name: 'Trip kamu' }).waitFor();
+    const steps = await p.page.evaluate(() => JSON.parse(sessionStorage.getItem('jb.e2e.steps') ?? '[]'));
+    report(`  data-step values: ${steps.join(' > ')}`);
+    assert.ok(steps.includes('push'), `never reached the push step: ${steps.join(', ')}`);
+    assert.ok(!steps.includes('channel'), `showed the channel step: ${steps.join(', ')}`);
+    assert.equal((await adminGet(`users/${uid}`)).fields.notifyChannel.stringValue, 'both');
     await p.ctx.close();
   });
 
@@ -1186,6 +1218,12 @@ try {
 } finally {
   await browser.close();
   await server.close();
+  // Put the demo data back even when a step failed halfway.
+  try {
+    execFileSync(process.execPath, ['scripts/seed.mjs'], { stdio: 'inherit' });
+  } catch (e) {
+    report(`FAIL reseed after the run: ${String(e?.message).split('\n')[0]}`);
+  }
 }
 const failed = results.some((r) => r.startsWith('FAIL') || r.startsWith('PAGE ERROR'));
 console.log(failed ? 'followup: FAILED' : `followup: all ${results.filter((r) => r.startsWith('PASS')).length} steps passed`);
