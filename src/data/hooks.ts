@@ -65,7 +65,8 @@ export function useBookings(tripId: string | undefined) {
 }
 
 export type PayDetailState = { status: 'idle' | 'loading' | 'ok' | 'missing' | 'denied' | 'error'; data: PayDetail | null };
-type OnceState<T> = { status: PayDetailState['status']; data: T | null };
+/** `pending`: the cached doc still has local writes the server has not confirmed. */
+type OnceState<T> = { status: PayDetailState['status']; data: T | null; pending?: boolean };
 
 /**
  * One getDoc of a private doc while `path` is set. No listener and no prefetch: account numbers
@@ -83,7 +84,7 @@ function useDocOnce<T>(path: string[] | null, present: (d: T) => boolean, rev?: 
       (s) => {
         if (!live) return;
         const d = s.data() as T | undefined;
-        setRes({ key, status: d && present(d) ? 'ok' : 'missing', data: d ?? null });
+        setRes({ key, status: d && present(d) ? 'ok' : 'missing', data: d ?? null, pending: s.metadata.hasPendingWrites });
       },
       (e: { code?: string }) => {
         if (live) setRes({ key, status: e.code === 'permission-denied' ? 'denied' : 'error', data: null });
@@ -97,7 +98,7 @@ function useDocOnce<T>(path: string[] | null, present: (d: T) => boolean, rev?: 
   }, [key]);
   if (!key) return { status: 'idle', data: null };
   if (!res || res.key !== key) return { status: 'loading', data: null };
-  return { status: res.status, data: res.data };
+  return { status: res.status, data: res.data, pending: res.pending };
 }
 
 /** trips/{t}/bookings/{b}/private/pay, read once while `enabled` (the sheet is open). */
@@ -108,7 +109,7 @@ export function usePayDetail(tripId: string, bookingId: string | null, enabled: 
   );
 }
 
-export type ExpensePayState = { status: PayDetailState['status']; account: string | null; bank: string | null };
+export type ExpensePayState = { status: PayDetailState['status']; account: string | null; bank: string | null; pending: boolean };
 
 /**
  * trips/{t}/expenses/{e}/private/pay, read once while `enabled` (someone asked to see or edit it).
@@ -120,7 +121,14 @@ export function useExpensePay(tripId: string, expenseId: string | null, enabled:
     (d) => Boolean(d.account),
     version,
   );
-  return { status: r.status, account: r.data?.account ?? null, bank: r.data?.bank ?? null };
+  return { status: r.status, account: r.data?.account ?? null, bank: r.data?.bank ?? null, pending: r.pending === true };
+}
+
+/** One expense, live. Its status is 'pending' while this device holds writes the server has not confirmed. */
+export function useExpense(tripId: string, expenseId: string | null) {
+  return useSnap<WithId<Expense> | null>(expenseId ? `expense:${tripId}/${expenseId}` : null, () =>
+    doc(getDb(), 'trips', tripId, 'expenses', expenseId!),
+  );
 }
 
 export function useExpenses(tripId: string | undefined) {

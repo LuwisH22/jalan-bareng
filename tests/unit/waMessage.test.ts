@@ -130,6 +130,13 @@ describe('expenseSummaryText', () => {
     expect(text).toContain('- Dewi : Rp150.000\n  · Nasi goreng\n  · Es teh\n- Rafi : Rp90.000');
   });
 
+  it('says PENGELUARAN DIUBAH for an edit and PENGELUARAN BARU by default', () => {
+    const rows = [{ name: 'Luwis', amountMinor: 240000 }];
+    expect(expenseSummaryText({ ...base, rows, edited: true }).split('\n')[0]).toBe('💸 *LESGOW · PENGELUARAN DIUBAH*');
+    expect(expenseSummaryText({ ...base, rows, edited: false }).split('\n')[0]).toBe('💸 *LESGOW · PENGELUARAN BARU*');
+    expect(expenseSummaryText({ ...base, rows }).split('\n')[0]).toBe('💸 *LESGOW · PENGELUARAN BARU*');
+  });
+
   it('adds the transfer line only when given, after a blank line', () => {
     const rows = [{ name: 'Luwis', amountMinor: 240000 }];
     const without = expenseSummaryText({ ...base, rows });
@@ -340,8 +347,8 @@ describe('expenseMessages', () => {
     hasAccount: true,
   };
   const saved = { account: '0012345678', bank: 'BCA' };
-  const build = (pay: { account: string | null; bank: string | null } | null, mayRead = true) =>
-    expenseMessages({ tripName: 'Lesgow', expense, nameOf, pay, mayRead });
+  const build = (pay: { account: string | null; bank: string | null } | null, mayRead = true, saved = true) =>
+    expenseMessages({ tripName: 'Lesgow', expense, nameOf, pay, mayRead, saved });
 
   it('with bank and account saved: the summary gets a transfer line and the number is its own message', () => {
     const m = build(saved);
@@ -384,21 +391,6 @@ describe('expenseMessages', () => {
     expect(writeText).toHaveBeenCalledWith('0012345678');
   });
 
-  it('the summary and the number go out as two separate share calls with different texts', async () => {
-    const share = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal('navigator', { share });
-    const m = build(saved);
-    await shareText(m.summary);
-    await shareText(m.account!);
-    expect(share).toHaveBeenCalledTimes(2);
-    const [first, second] = share.mock.calls.map(([d]) => d.text as string);
-    expect(first).toBe(m.summary);
-    expect(second).toBe('0012345678');
-    expect(first).not.toBe(second);
-    expect(first.includes(second)).toBe(false);
-    expect(second).not.toMatch(/\s|BCA|Dewi|\*/);
-  });
-
   it('an expense missing a bank name: no transfer line and no number message', () => {
     const m = build({ account: '0012345678', bank: null });
     expect(m.summary).not.toContain('Transfer');
@@ -409,6 +401,19 @@ describe('expenseMessages', () => {
     const m = build({ account: null, bank: 'BCA' });
     expect(m.summary).not.toContain('Transfer');
     expect(m.account).toBeNull();
+  });
+
+  it('an expense still waiting for the server: no transfer line and no number, whatever the cache says', () => {
+    const m = build(saved, true, false);
+    expect(m.summary).toBe(build(null).summary);
+    expect(m.account).toBeNull();
+  });
+
+  it('heads an edited expense PENGELUARAN DIUBAH', () => {
+    const m = expenseMessages({ tripName: 'Lesgow', expense, nameOf, pay: saved, mayRead: true, saved: true, edited: true });
+    expect(m.summary.split('\n')[0]).toBe('💸 *LESGOW · PENGELUARAN DIUBAH*');
+    expect(m.summary).toContain('Transfer ke Dewi · BCA');
+    expect(build(saved).summary.split('\n')[0]).toBe('💸 *LESGOW · PENGELUARAN BARU*');
   });
 
   it('a member who may not read the pay detail gets the summary only', () => {

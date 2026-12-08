@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { copyText, shareText } from '../../src/lib/share';
+import { copyText, shareStatusText, shareText } from '../../src/lib/share';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -42,5 +42,16 @@ describe('copyText', () => {
     expect(await copyText('halo')).toBe(false);
     vi.stubGlobal('navigator', {});
     expect(await copyText('halo')).toBe(false);
+  });
+});
+
+describe('shareStatusText', () => {
+  it('uses one wording for the message and the number', () => {
+    expect(shareStatusText('copied', 'pesan')).toBe('Tersalin');
+    expect(shareStatusText('copied', 'nomor')).toBe('Tersalin');
+    expect(shareStatusText('copy-failed', 'pesan')).toBe('Tidak bisa menyalin otomatis. Tekan lama pesannya untuk menyalin.');
+    expect(shareStatusText('copy-failed', 'nomor')).toBe('Tidak bisa menyalin otomatis. Tekan lama nomornya untuk menyalin.');
+    expect(shareStatusText('no-share', 'nomor')).toBe('Menu bagikan tidak terbuka. Salin nomornya, lalu tempel di grup.');
+    expect(shareStatusText(null, 'pesan')).toBe('');
   });
 });

@@ -1,15 +1,7 @@
-import { useState, type ReactNode } from 'react';
-import { copyText, shareText } from '../lib/share';
+import type { ReactNode } from 'react';
 import { normalizeWhatsappGroupUrl } from '../lib/waMessage';
+import { ShareStatusLine, useShareCopy } from './shareStatus';
 import { Sheet } from './Sheet';
-
-type Status = 'copied' | 'copy-failed' | 'no-share' | null;
-
-const STATUS_TEXT: Record<Exclude<Status, null>, string> = {
-  copied: 'Tersalin',
-  'copy-failed': 'Tidak bisa menyalin otomatis. Tekan lama pesannya untuk menyalin.',
-  'no-share': 'Menu bagikan tidak terbuka. Salin pesannya, lalu tempel di grup.',
-};
 
 /**
  * Manual WhatsApp delivery: the phone's share sheet first, then Salin pesan and Buka grup.
@@ -40,23 +32,13 @@ export function ShareSheet({
   pending?: boolean;
   children?: ReactNode;
 }) {
-  const [status, setStatus] = useState<Status>(null);
-  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const { status, canShare, reset, share, copy } = useShareCopy();
   const group = groupUrl ? normalizeWhatsappGroupUrl(groupUrl) : null;
 
   const close = () => {
-    setStatus(null);
+    reset();
     onClose();
   };
-
-  async function share() {
-    setStatus(null);
-    if ((await shareText(text)) === 'unsupported') setStatus('no-share');
-  }
-
-  async function copy() {
-    setStatus((await copyText(text)) ? 'copied' : 'copy-failed');
-  }
 
   return (
     <Sheet
@@ -66,12 +48,12 @@ export function ShareSheet({
       footer={
         <div className="share-actions">
           {canShare && (
-            <button type="button" className="btn btn-primary btn-wide" disabled={pending} onClick={() => void share()}>
+            <button type="button" className="btn btn-primary btn-wide" disabled={pending} onClick={() => void share(text)}>
               {shareLabel}
             </button>
           )}
           <div className="share-fallbacks">
-            <button type="button" className={canShare ? 'btn' : 'btn btn-primary'} disabled={pending} onClick={() => void copy()}>
+            <button type="button" className={canShare ? 'btn' : 'btn btn-primary'} disabled={pending} onClick={() => void copy(text)}>
               {copyLabel}
             </button>
             {group && (
@@ -80,9 +62,7 @@ export function ShareSheet({
               </a>
             )}
           </div>
-          <p className={status === 'copied' || status === null ? 'small' : 'error-text'} role="status">
-            {status ? STATUS_TEXT[status] : ''}
-          </p>
+          <ShareStatusLine status={status} noun="pesan" />
         </div>
       }
     >

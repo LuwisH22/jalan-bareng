@@ -166,14 +166,18 @@ export function accountToSend({
 }
 
 /**
- * One WhatsApp row per saved share, in the order the shares are stored, with the exact saved minor units.
- * Guest shares (none yet) would follow the members.
+ * One WhatsApp row per saved share with the exact saved minor units: members in the order the form
+ * saved them, then any other share holder by name. Guest shares (none yet) would follow the members.
  */
 export function summaryRows(
-  e: Pick<Expense, 'shares'>,
+  e: Pick<Expense, 'shares' | 'participants'>,
   nameOf: (uid: string | null | undefined) => string,
 ): { name: string; amountMinor: number }[] {
-  return Object.entries(e.shares).map(([uid, amountMinor]) => ({ name: nameOf(uid), amountMinor }));
+  const listed = e.participants.filter((uid) => e.shares[uid] !== undefined);
+  const rest = Object.keys(e.shares)
+    .filter((uid) => !e.participants.includes(uid))
+    .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'id'));
+  return [...new Set([...listed, ...rest])].map((uid) => ({ name: nameOf(uid), amountMinor: e.shares[uid] }));
 }
 
 /** Same people the Rules let read an expense's receipt and account. */

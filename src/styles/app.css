@@ -1802,6 +1802,6 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
 
 /* Expense WhatsApp sheet: the summary and the account number as two separate messages. */
 .wa-message { display: grid; gap: var(--s2); }
-.wa-message + .wa-message, .wa-message + .loading-line, .wa-message + .error-text { margin-top: var(--s5); }
+.wa-message + .wa-message, .wa-message + .loading-line, .wa-message + .error-text, .wa-message + .notice { margin-top: var(--s5); }
 /* The number's two actions stack on phones, so each label fits on one line. */
 .wa-message .share-fallbacks { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }

@@ -14,6 +14,7 @@ import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Progress } from '../ui/Progress';
 import { ShareSheet } from '../ui/ShareSheet';
+import { ShareStatusLine, useShareCopy } from '../ui/shareStatus';
 import { Sheet } from '../ui/Sheet';
 import { BOOKING_TYPE } from './Booking';
 import { InviteForm, ROLE_LABEL } from './Orang';
@@ -86,21 +87,12 @@ function BookingGroup({ b, list, onEdit }: { b: WithId<Booking>; list: Obligatio
 function PaySheet({ ob, payerUid, onClose }: { ob: Obligation | null; payerUid: string | null; onClose: () => void }) {
   const { tripId, nameOf } = useTripCtx();
   const pay = usePayDetail(tripId, ob?.bookingId ?? null, ob !== null);
-  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
+  const copier = useShareCopy();
   const payer = nameOf(payerUid);
   const close = () => {
-    setCopied(null);
+    copier.reset();
     onClose();
   };
-
-  async function copy(account: string) {
-    try {
-      await navigator.clipboard.writeText(account.replace(/\s/g, ''));
-      setCopied('ok');
-    } catch {
-      setCopied('fail');
-    }
-  }
 
   return (
     <Sheet open={ob !== null} title="Cara bayar" onClose={close}>
@@ -119,7 +111,7 @@ function PaySheet({ ob, payerUid, onClose }: { ob: Obligation | null; payerUid: 
                 <div className="field">
                   <span className="label">Nomor rekening</span>
                   <span className="pay-account nums">{pay.data.account}</span>
-                  <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={() => copy(pay.data!.account)}>
+                  <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={() => void copier.copy(pay.data!.account.replace(/\s/g, ''))}>
                     <Icon name="copy" size={18} /> Salin nomor
                   </button>
                 </div>
@@ -127,9 +119,7 @@ function PaySheet({ ob, payerUid, onClose }: { ob: Obligation | null; payerUid: 
               {pay.data.note && <p style={{ whiteSpace: 'pre-wrap' }}>{pay.data.note}</p>}
             </>
           )}
-          <p className={copied === 'fail' ? 'error-text' : 'small'} role="status">
-            {copied === 'ok' ? 'Nomor disalin.' : copied === 'fail' ? 'Tidak bisa menyalin otomatis. Tekan lama nomornya untuk menyalin.' : ''}
-          </p>
+          <ShareStatusLine status={copier.status} noun="nomor" />
         </div>
       )}
     </Sheet>

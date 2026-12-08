@@ -743,7 +743,7 @@ try {
     await share.getByRole('button', { name: 'Bagikan ringkasan' }).click();
     await number.getByRole('button', { name: 'Bagikan nomor rekening' }).click();
     await number.getByRole('button', { name: 'Salin nomor rekening' }).click();
-    await number.getByText('Nomor tersalin').waitFor();
+    await number.getByText('Tersalin', { exact: true }).waitFor();
     const calls = await o.evaluate(() => window.__wa);
     assert.deepEqual(calls.shared, [summaryText, '0012345678']);
     assert.deepEqual(calls.copied, ['0012345678']);
@@ -770,6 +770,36 @@ try {
     assert.ok(!outsideText.includes('Transfer') && !outsideText.includes('0012345678'));
     assert.equal(await outside.getByRole('region', { name: 'Nomor rekening' }).count(), 0);
     await outside.getByRole('button', { name: 'Tutup' }).click();
+
+    // After an edit the offer reads PENGELUARAN DIUBAH, with the bank just saved.
+    await o.locator('.expense-row', { hasText: 'Bensin motor' }).click();
+    await o.getByRole('dialog', { name: 'Bensin motor' }).getByRole('button', { name: 'Ubah' }).click();
+    const edit = o.getByRole('dialog', { name: 'Ubah pengeluaran' });
+    await edit.getByLabel('Bank').fill('Jago');
+    await edit.getByRole('button', { name: 'Simpan' }).click();
+    await edit.waitFor({ state: 'hidden' });
+    await o.locator('.share-offer').getByRole('button', { name: 'Bagikan ke WhatsApp' }).click();
+    const edited = o.getByRole('dialog', { name: 'Bagikan ke WhatsApp' });
+    await edited.getByRole('region', { name: 'Nomor rekening' }).getByText('0012345678').waitFor();
+    const editedText = await edited.locator('.wa-preview').first().textContent();
+    assert.match(editedText, /^💸 \*LOMBOK BARENG · PENGELUARAN DIUBAH\*\n\*Bensin motor\*/);
+    assert.match(editedText, /Transfer ke Raka · Jago$/);
+    await edited.getByRole('button', { name: 'Tutup' }).click();
+
+    // Saved offline, not yet on the server: no actions and no number until the server has it.
+    await org.ctx.setOffline(true);
+    await add(o, 'Parkir pantai', 'BCA', '0012345678');
+    const waiting = await openShare(o, 'Parkir pantai');
+    await waiting.getByText(/^Menunggu tersimpan/).waitFor();
+    assert.equal(await waiting.getByRole('button', { name: 'Bagikan ringkasan' }).isDisabled(), true);
+    assert.equal(await waiting.getByRole('button', { name: 'Salin ringkasan' }).isDisabled(), true);
+    assert.equal(await waiting.getByRole('region', { name: 'Nomor rekening' }).count(), 0);
+    assert.ok(!(await waiting.locator('.wa-preview').first().textContent()).includes('Transfer'));
+    await org.ctx.setOffline(false);
+    await waiting.getByRole('region', { name: 'Nomor rekening' }).getByText('0012345678').waitFor({ timeout: 30000 });
+    assert.equal(await waiting.getByRole('button', { name: 'Bagikan ringkasan' }).isDisabled(), false);
+    await waiting.getByText(/Transfer ke Raka · BCA/).waitFor();
+    await waiting.getByRole('button', { name: 'Tutup' }).click();
   });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);

@@ -254,12 +254,19 @@ describe('summaryRows', () => {
   const names: Record<string, string> = { a: 'Dewi', b: 'Luwis', c: 'Rafi' };
   const nameOf = (uid: string | null | undefined) => (uid ? names[uid] ?? 'Mantan member' : '');
 
-  it('lists every saved share in share order with display names', () => {
-    expect(summaryRows(exp('e1', { shares: { c: 30000, a: 30000, b: 30000 } }), nameOf)).toEqual([
+  it('lists the shares in the order the form saved the members, with display names', () => {
+    expect(summaryRows(exp('e1', { participants: ['c', 'a', 'b'], shares: { a: 30000, b: 30000, c: 30000 } }), nameOf)).toEqual([
       { name: 'Rafi', amountMinor: 30000 },
       { name: 'Dewi', amountMinor: 30000 },
       { name: 'Luwis', amountMinor: 30000 },
     ]);
+  });
+
+  it('puts shares of people missing from the member list last, sorted by name', () => {
+    const e = exp('e4', { participants: ['b'], shares: { z: 10000, b: 50000, a: 20000, c: 10000 } });
+    const names2: Record<string, string> = { ...names, z: 'Ani' };
+    const nameOf2 = (uid: string | null | undefined) => (uid ? names2[uid] ?? '' : '');
+    expect(summaryRows(e, nameOf2).map((r) => r.name)).toEqual(['Luwis', 'Ani', 'Dewi', 'Rafi']);
   });
 
   it('keeps custom and rounded shares exactly as saved, and skips members outside the split', () => {
@@ -269,6 +276,6 @@ describe('summaryRows', () => {
   });
 
   it('names a former member through nameOf and works without any guest data', () => {
-    expect(summaryRows(exp('e3', { shares: { gone: 90000 } }), nameOf)).toEqual([{ name: 'Mantan member', amountMinor: 90000 }]);
+    expect(summaryRows(exp('e3', { participants: ['gone'], shares: { gone: 90000 } }), nameOf)).toEqual([{ name: 'Mantan member', amountMinor: 90000 }]);
   });
 });

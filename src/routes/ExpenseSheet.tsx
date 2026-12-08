@@ -43,7 +43,7 @@ function ExpenseForm({
   setBusy: (b: boolean) => void;
   onConflict: (by: string) => void;
   onDone: () => void;
-  onSaved: (id: string) => void;
+  onSaved: (id: string, edited: boolean) => void;
 }) {
   const { tripId, trip, members, me, actor, nameOf, isManager } = useTripCtx();
   const people = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
@@ -155,7 +155,7 @@ function ExpenseForm({
         // A transaction needs the server, so this one waits for a real answer.
         await updateExpense(tripId, expense.id, expense.version, built.input, actor, { account, receipt: photo });
         toast('Pengeluaran disimpan');
-        onSaved(expense.id);
+        onSaved(expense.id, true);
       } else {
         const created = createExpense(tripId, built.input, actor, {
           // The creator typed it for themselves only if they are still the payer.
@@ -165,7 +165,7 @@ function ExpenseForm({
         // Offer the WhatsApp messages only once the server has the expense, never for a queued one.
         if ((await queued(created.write)) === 'saved') {
           toast('Pengeluaran disimpan');
-          onSaved(created.id);
+          onSaved(created.id, false);
         }
       }
       onDone();
@@ -368,8 +368,8 @@ export function ExpenseSheet({
   expense: WithId<Expense> | null;
   categories: string[];
   onClose: () => void;
-  /** Called with the expense id once the server has the save. */
-  onSaved: (id: string) => void;
+  /** Called with the expense id once the server has the save; `edited` for an existing expense. */
+  onSaved: (id: string, edited: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<string | null>(null);
