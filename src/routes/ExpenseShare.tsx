@@ -1,4 +1,4 @@
-import { useExpense, useExpensePay } from '../data/hooks';
+import { useExpense, useExpenseItems, useExpensePay } from '../data/hooks';
 import type { Expense, WithId } from '../data/types';
 import { canReadPrivate } from '../lib/expenseForm';
 import { expenseMessages } from '../lib/waMessage';
@@ -55,8 +55,11 @@ export function ExpenseShareSheet({
   const mayRead = expense !== null && canReadPrivate(expense, me.uid, isManager);
   const needPay = mayRead && expense.hasAccount === true;
   const pay = useExpensePay(tripId, expense?.id ?? null, needPay && saved, expense?.version);
-  const waiting = live.status === 'pending' || (needPay && pay.pending);
-  const loading = checking || (needPay && saved && pay.status === 'loading');
+  // An item split lists each person's items, from the saved breakdown, for those who may read it.
+  const needItems = mayRead && expense.splitMode === 'items';
+  const items = useExpenseItems(tripId, expense?.id ?? null, needItems && saved, expense?.version);
+  const waiting = live.status === 'pending' || (needPay && pay.pending) || (needItems && items.pending === true);
+  const loading = checking || (needPay && saved && pay.status === 'loading') || (needItems && saved && items.status === 'loading');
   const msg = expense
     ? expenseMessages({
         tripName: trip.name,
@@ -66,6 +69,7 @@ export function ExpenseShareSheet({
         mayRead,
         saved: saved && !waiting,
         edited,
+        items: items.status === 'ok' ? items.data : null,
       })
     : null;
 
@@ -89,7 +93,10 @@ export function ExpenseShareSheet({
       {needPay && saved && pay.status === 'error' && (
         <p className="error-text">Bank dan nomor rekening gagal dimuat, jadi belum ikut. Coba lagi saat online.</p>
       )}
-      {expense && msg?.account && <AccountMessage key={`${expense.id}:${expense.version}`} payload={msg.account} />}
+      {needItems && saved && items.status === 'error' && (
+        <p className="error-text">Rincian item gagal dimuat, jadi belum ikut. Coba lagi saat online.</p>
+      )}
+      {expense && !loading && msg?.account && <AccountMessage key={`${expense.id}:${expense.version}`} payload={msg.account} />}
     </ShareSheet>
   );
 }

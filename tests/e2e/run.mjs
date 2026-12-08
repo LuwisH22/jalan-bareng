@@ -178,6 +178,7 @@ try {
     const o = owner.page;
     await Promise.all([o.goto(`${BASE}/t/demo-bangkok/patungan`), dewi.page.goto(`${BASE}/t/demo-bangkok/patungan`)]);
     await o.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
+    await o.getByRole('dialog', { name: 'Tambah pengeluaran' }).getByRole('button', { name: /Isi manual/ }).click();
     const sheet = o.getByRole('dialog');
     await sheet.getByLabel('Nama pengeluaran').fill(`Grab ${stamp}`);
     await sheet.getByLabel('Jumlah').fill('100.000');

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { useBudget, useExpenses, useSettlements } from '../data/hooks';
 import { addBudget, confirmSettlement, deleteBudget, deleteSettlement, recordSettlement } from '../data/contrib';
 import { setFxRate } from '../data/trips';
@@ -12,7 +12,11 @@ import { Segmented } from '../ui/Segmented';
 import { AccountReveal, ExpenseDetail } from './ExpenseDetail';
 import { ExpenseShareSheet } from './ExpenseShare';
 import { ExpenseSheet } from './ExpenseSheet';
+import { AddExpenseSheet } from './receipt/AddExpenseSheet';
 import { useTripCtx } from './TripShell';
+
+// Foto struk loads only when someone opens it; its OCR code loads later still, after Pakai foto ini.
+const ReceiptFlow = lazy(() => import('./ReceiptFlow'));
 
 /** Bagianmu: my share of every expense, in IDR where the trip has a rate, the rest per currency. */
 function ShareHero({ expenses, loading }: { expenses: WithId<Expense>[]; loading: boolean }) {
@@ -282,6 +286,8 @@ export function Patungan() {
   const [detailId, setDetailId] = useState<string | null>(null);
   // A snapshot: the version the sheet opened with is what the edit checks against.
   const [editing, setEditing] = useState<WithId<Expense> | 'new' | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [scanning, setScanning] = useState(false);
   // After a save: offer the WhatsApp messages of that expense, read live from the saved records.
   type ShareTarget = { id: string; edited: boolean };
   const [offerFor, setOfferFor] = useState<ShareTarget | null>(null);
@@ -351,7 +357,7 @@ export function Patungan() {
       )}
 
       <div className="fab-bar">
-        <button className="btn btn-primary" aria-label="Tambah pengeluaran" onClick={() => setEditing('new')}>
+        <button className="btn btn-primary" aria-label="Tambah pengeluaran" aria-haspopup="dialog" onClick={() => setAdding(true)}>
           <Icon name="plus" size={20} /> Pengeluaran
         </button>
       </div>
@@ -375,6 +381,32 @@ export function Patungan() {
         onClose={() => setEditing(null)}
         onSaved={(id, edited) => setOfferFor({ id, edited })}
       />
+      <AddExpenseSheet
+        open={adding}
+        onClose={() => setAdding(false)}
+        onManual={() => {
+          setAdding(false);
+          setEditing('new');
+        }}
+        onPhoto={() => {
+          setAdding(false);
+          setScanning(true);
+        }}
+      />
+      {scanning && (
+        <Suspense fallback={null}>
+          <ReceiptFlow
+            categories={categories}
+            defaultCurrency={list[0]?.currency ?? 'IDR'}
+            onClose={() => setScanning(false)}
+            onSaved={(id) => setOfferFor({ id, edited: false })}
+            onShare={(id) => {
+              setScanning(false);
+              setSharingFor({ id, edited: false });
+            }}
+          />
+        </Suspense>
+      )}
       <ExpenseShareSheet expense={sharing} edited={sharingFor?.edited} onClose={() => setSharingFor(null)} />
     </main>
   );

@@ -26,6 +26,8 @@ export type ExpenseFormState = {
   locked?: {
     amountMinor: number;
     currency: string;
+    /** Kept as saved: an item split, or a whole-receipt equal split that has guests. */
+    splitMode: Expense['splitMode'];
     participants: string[];
     shares: Record<string, number>;
     guests?: Record<string, ExpenseGuest>;
@@ -60,6 +62,7 @@ export function formFromExpense(e: Expense): ExpenseFormState {
           locked: {
             amountMinor: e.amountMinor,
             currency: e.currency,
+            splitMode: e.splitMode,
             participants: [...e.participants],
             shares: { ...e.shares },
             ...(e.guests ? { guests: { ...e.guests } } : {}),
@@ -150,7 +153,7 @@ export function buildExpense(
         amountMinor: lock.amountMinor,
         currency: lock.currency,
         participants: [...lock.participants],
-        splitMode: 'items',
+        splitMode: lock.splitMode,
         shares: { ...lock.shares },
         ...(lock.guests ? { guests: { ...lock.guests } } : {}),
       },
@@ -222,18 +225,24 @@ export function guestRows(e: Pick<Expense, 'guests'>): { id: string; name: strin
 
 /**
  * One WhatsApp row per saved share with the exact saved minor units: members in the order the form
- * saved them, then any other share holder by name, then the guests (see guestRows).
+ * saved them, then any other share holder by name, then the guests (see guestRows). `itemsOf` (an item
+ * split the viewer may read) adds each person's item labels to their row.
  */
 export function summaryRows(
   e: Pick<Expense, 'shares' | 'participants' | 'guests'>,
   nameOf: (uid: string | null | undefined) => string,
-): { name: string; amountMinor: number }[] {
+  itemsOf?: (id: string) => string[],
+): { name: string; amountMinor: number; items?: string[] }[] {
   const listed = e.participants.filter((uid) => e.shares[uid] !== undefined);
   const rest = Object.keys(e.shares)
     .filter((uid) => !e.participants.includes(uid))
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'id'));
-  const members = [...new Set([...listed, ...rest])].map((uid) => ({ name: nameOf(uid), amountMinor: e.shares[uid] }));
-  return [...members, ...guestRows(e).map(({ name, amountMinor }) => ({ name, amountMinor }))];
+  const withItems = (id: string, row: { name: string; amountMinor: number }) => {
+    const items = itemsOf?.(id) ?? [];
+    return items.length > 0 ? { ...row, items } : row;
+  };
+  const members = [...new Set([...listed, ...rest])].map((uid) => withItems(uid, { name: nameOf(uid), amountMinor: e.shares[uid] }));
+  return [...members, ...guestRows(e).map(({ id, name, amountMinor }) => withItems(id, { name, amountMinor }))];
 }
 
 /**

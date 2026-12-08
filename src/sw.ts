@@ -3,14 +3,39 @@ import { initializeApp } from 'firebase/app';
 import { getMessaging } from 'firebase/messaging/sw';
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
+import { OCR_CACHE, OCR_CHUNK_PREFIX, OCR_DIR } from './ocr/paths';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
-// Only the app shell (built JS, CSS, fonts, icons, index.html) is cached here.
-// Firestore data, Drive files and tickets are never cached by this worker: there is no runtime caching route.
+// Only the app shell (built JS, CSS, fonts, icons, index.html) is precached here.
+// Firestore data, Drive files and tickets are never cached by this worker. The one runtime route is the
+// on-device OCR code and language data, ours and same-origin, kept after the first receipt scan.
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denylist: [/^\/__\//] }));
+
+const isOcrFile = (url: URL) =>
+  url.origin === self.location.origin &&
+  (url.pathname.startsWith(`/${OCR_DIR}`) || url.pathname.startsWith(`/assets/${OCR_CHUNK_PREFIX}`));
+
+registerRoute(
+  ({ url, request }) => request.method === 'GET' && isOcrFile(url),
+  async ({ request }) => {
+    const cache = await caches.open(OCR_CACHE);
+    const hit = await cache.match(request);
+    if (hit) return hit;
+    const res = await fetch(request);
+    if (res.ok && res.status === 200) await cache.put(request, res.clone());
+    return res;
+  },
+);
+
+self.addEventListener('activate', (event) => {
+  // Older OCR caches (a previous tesseract version) go once this worker takes over.
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('ocr-') && k !== OCR_CACHE).map((k) => caches.delete(k)))),
+  );
+});
 
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') void self.skipWaiting();

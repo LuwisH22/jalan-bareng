@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Timestamp } from 'firebase/firestore';
-import type { Booking, Expense, WithId } from '../../src/data/types';
+import type { Booking, Expense, ExpenseItemsDoc, WithId } from '../../src/data/types';
 import { copyText, shareText } from '../../src/lib/share';
 import {
   accountPayload,
@@ -384,6 +384,64 @@ describe('expenseMessages', () => {
     expect(sum).toBe(130000);
     expect(m.summary).not.toContain('0012345678');
     expect(m.summary).not.toContain('g_abc123');
+  });
+
+  describe('with a saved item breakdown', () => {
+    const itemExpense: Expense = {
+      ...expense,
+      amountMinor: 110000,
+      splitMode: 'items',
+      participants: ['dewi', 'luwis'],
+      shares: { dewi: 55000, luwis: 30000 },
+      guests: { g_abc123: { name: 'Budi', share: 25000 } },
+    };
+    const items: ExpenseItemsDoc = {
+      lines: [
+        { id: 'l1', name: 'Nasi Goreng', qty: 2, amountMinor: 50000, flagged: false },
+        { id: 'l2', name: 'Teko Teh', qty: null, amountMinor: 20000, flagged: false },
+        { id: 'l3', name: 'Ayam *Bakar*', qty: null, amountMinor: 40000, flagged: false },
+      ],
+      adjustments: [],
+      assignments: [
+        { lineId: 'l1', mode: 'units', portions: { dewi: 1, g_abc123: 1 } },
+        { lineId: 'l2', mode: 'equal', portions: { luwis: 1, dewi: 1 } },
+        { lineId: 'l3', mode: 'equal', portions: { luwis: 1, dewi: 1 } },
+      ],
+      guests: { g_abc123: 'Budi' },
+    };
+    const run = (o: { mayRead?: boolean; saved?: boolean; withItems?: boolean } = {}) =>
+      expenseMessages({
+        tripName: 'Lesgow',
+        expense: itemExpense,
+        nameOf,
+        pay: null,
+        mayRead: o.mayRead ?? true,
+        saved: o.saved ?? true,
+        items: o.withItems === false ? null : items,
+      }).summary;
+
+    it('lists each person their items under their row, guests marked (tamu)', () => {
+      expect(run().split('\n').slice(4)).toEqual([
+        '*Pembagian*',
+        '- Dewi : Rp55.000',
+        '  · 1× Nasi Goreng',
+        '  · Teko Teh (dibagi 2)',
+        '  · Ayam Bakar (dibagi 2)',
+        '- Luwis : Rp30.000',
+        '  · Teko Teh (dibagi 2)',
+        '  · Ayam Bakar (dibagi 2)',
+        '- Budi (tamu) : Rp25.000',
+        '  · 1× Nasi Goreng',
+      ]);
+    });
+
+    it('leaves the items out for a viewer without access, before the save is on the server, or without the doc', () => {
+      for (const summary of [run({ mayRead: false }), run({ saved: false }), run({ withItems: false })]) {
+        expect(summary).not.toContain('·  ');
+        expect(summary).not.toContain('Nasi');
+        expect(summary).toContain('- Budi (tamu) : Rp25.000');
+      }
+    });
   });
 
   it('never puts the account number in the summary', () => {

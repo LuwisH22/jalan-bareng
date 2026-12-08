@@ -1,5 +1,5 @@
-import type { Booking, Expense, WithId } from '../data/types';
-import { summaryRows } from './expenseForm';
+import type { Booking, Expense, ExpenseItemsDoc, WithId } from '../data/types';
+import { guestRows, itemsByPerson, summaryRows } from './expenseForm';
 import { formatAmount } from './money';
 import { obligations, requiredBookings } from './prep';
 import { formatDateShort } from './time';
@@ -136,10 +136,17 @@ export function expenseMessages(i: {
   mayRead: boolean;
   saved: boolean;
   edited?: boolean;
+  /** The saved private/items doc of an item split; used only when the viewer may read it. */
+  items?: ExpenseItemsDoc | null;
 }): { summary: string; account: string | null } {
   const e = i.expense;
   const payerName = i.nameOf(e.payerUid);
   const pay = i.mayRead && i.saved && i.pay?.account && i.pay.bank ? { account: i.pay.account, bank: i.pay.bank } : null;
+  // Same people order as the detail view, so each label sits under the share it belongs to.
+  const byPerson =
+    i.mayRead && i.saved && i.items && e.splitMode === 'items'
+      ? itemsByPerson(i.items, e.amountMinor, [...e.participants, ...guestRows(e).map((g) => g.id)])
+      : null;
   const summary = expenseSummaryText({
     tripName: i.tripName,
     title: e.title,
@@ -147,7 +154,7 @@ export function expenseMessages(i: {
     currency: e.currency,
     totalMinor: e.amountMinor,
     payerName,
-    rows: summaryRows(e, i.nameOf),
+    rows: summaryRows(e, i.nameOf, byPerson ? (id) => (byPerson[id] ?? []).map((x) => x.label) : undefined),
     transfer: pay ? { payerName, bank: pay.bank } : undefined,
     edited: i.edited,
   });

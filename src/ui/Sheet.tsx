@@ -13,14 +13,20 @@ export function Sheet({
   onClose,
   children,
   footer,
+  confirmClose,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** Asked before Tutup, Escape or a tap outside closes the sheet; false keeps it open. */
+  confirmClose?: () => boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const requestClose = () => {
+    if (!confirmClose || confirmClose()) onClose();
+  };
 
   useEffect(() => {
     const d = ref.current;
@@ -78,15 +84,18 @@ export function Sheet({
       className={footer ? 'sheet has-foot' : 'sheet'}
       aria-label={title}
       onClose={onClose}
+      onCancel={(e) => {
+        if (confirmClose && !confirmClose()) e.preventDefault();
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        if (e.target === ref.current) requestClose();
       }}
     >
       {open && (
         <>
           <div className="sheet-head">
             <h2>{title}</h2>
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="Tutup">
+            <button type="button" className="icon-btn" onClick={requestClose} aria-label="Tutup">
               <Icon name="close" />
             </button>
           </div>

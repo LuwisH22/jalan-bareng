@@ -268,7 +268,7 @@ describe('item expenses with guests in the sheet', () => {
 
   it('opens with the amount and split locked to what the receipt saved', () => {
     const f = formFromExpense(items);
-    expect(f.locked).toEqual({ amountMinor: 120000, currency: 'IDR', participants: ['a', 'b'], shares: { a: 50000, b: 40000 }, guests: { g_abc123: { name: 'Budi', share: 30000 } } });
+    expect(f.locked).toEqual({ amountMinor: 120000, currency: 'IDR', splitMode: 'items', participants: ['a', 'b'], shares: { a: 50000, b: 40000 }, guests: { g_abc123: { name: 'Budi', share: 30000 } } });
     // An ordinary expense is not locked.
     expect(formFromExpense(exp('plain')).locked).toBeUndefined();
   });
@@ -288,6 +288,12 @@ describe('item expenses with guests in the sheet', () => {
       shares: { a: 50000, b: 40000 },
       guests: { g_abc123: { name: 'Budi', share: 30000 } },
     });
+  });
+
+  it('a whole-receipt equal split with guests stays an equal split when edited', () => {
+    const eq = exp('eq1', { ...items, splitMode: 'equal', shares: { a: 40000, b: 40000 }, guests: { g_abc123: { name: 'Budi', share: 40000 } } });
+    const r = buildExpense({ ...formFromExpense(eq), title: 'Makan siang' }, TZ);
+    expect(r.ok && r.input.splitMode).toBe('equal');
   });
 
   it('a manual expense carries no guests key', () => {

@@ -552,6 +552,7 @@ try {
     await o.goto(`${lombok}/patungan`);
     await o.getByText('Belum ada pengeluaran.').waitFor();
     await o.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
+    await o.getByRole('dialog', { name: 'Tambah pengeluaran' }).getByRole('button', { name: /Isi manual/ }).click();
     const sheet = o.getByRole('dialog', { name: 'Catat pengeluaran' });
     await sheet.getByLabel('Nama pengeluaran').fill('Makan malam Taliwang');
     await sheet.getByLabel('Jumlah').fill('300.000');
@@ -581,6 +582,7 @@ try {
   await step('Patungan: a custom split must add up to the amount', async () => {
     const o = org.page;
     await o.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
+    await o.getByRole('dialog', { name: 'Tambah pengeluaran' }).getByRole('button', { name: /Isi manual/ }).click();
     const sheet = o.getByRole('dialog', { name: 'Catat pengeluaran' });
     await sheet.getByLabel('Nama pengeluaran').fill('Sewa motor');
     await sheet.getByLabel('Jumlah').fill('200.000');
@@ -705,6 +707,7 @@ try {
       });
     const add = async (page, title, bank, account) => {
       await page.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Tambah pengeluaran' }).getByRole('button', { name: /Isi manual/ }).click();
       const sheet = page.getByRole('dialog', { name: 'Catat pengeluaran' });
       await sheet.getByLabel('Nama pengeluaran').fill(title);
       await sheet.getByLabel('Jumlah').fill('100.000');
