@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { onboardingState, safeNext, type OnboardingInput } from '../../src/onboarding/state';
+import { attemptEnable, isOfflineFailure, onboardingState, safeNext, type OnboardingInput } from '../../src/onboarding/state';
 
 const fresh: OnboardingInput = {
   uid: 'u1',
@@ -81,5 +81,27 @@ describe('safeNext', () => {
     expect(safeNext('/\\evil.test')).toBe('/');
     expect(safeNext('/mulai?lanjut=%2F')).toBe('/');
     expect(safeNext(null)).toBe('/');
+  });
+});
+
+describe('attemptEnable', () => {
+  const denied = (e: unknown) => e instanceof Error && e.message === 'denied';
+  it('reports registered only when the registration resolved', async () => {
+    expect(await attemptEnable(async () => undefined, denied)).toBe('registered');
+  });
+  it('a refused or dismissed permission is not-granted, never registered', async () => {
+    expect(await attemptEnable(async () => { throw new Error('denied'); }, denied)).toBe('not-granted');
+  });
+  it('other failures are thrown, not reported as success', async () => {
+    await expect(attemptEnable(async () => { throw new Error('boom'); }, denied)).rejects.toThrow('boom');
+  });
+});
+
+describe('isOfflineFailure', () => {
+  it('only connectivity failures count', () => {
+    expect(isOfflineFailure({ code: 'unavailable' }, true)).toBe(true);
+    expect(isOfflineFailure({ code: 'permission-denied' }, true)).toBe(false);
+    expect(isOfflineFailure({ code: 'permission-denied' }, false)).toBe(true);
+    expect(isOfflineFailure(new Error('x'), true)).toBe(false);
   });
 });

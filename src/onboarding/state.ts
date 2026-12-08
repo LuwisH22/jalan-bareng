@@ -50,3 +50,22 @@ export function safeNext(raw: string | null): string {
   if (raw === '/mulai' || raw.startsWith('/mulai?') || raw.startsWith('/mulai/')) return '/';
   return raw;
 }
+
+/** Only a connectivity failure may fall back to "already set up"; denials and other errors must not. */
+export function isOfflineFailure(e: unknown, online: boolean): boolean {
+  return (e as { code?: string } | null)?.code === 'unavailable' || !online;
+}
+
+/**
+ * Runs the push registration and says what happened. Success is reported only when it resolved;
+ * a refused or dismissed permission is 'not-granted'; anything else is thrown to the caller.
+ */
+export async function attemptEnable(run: () => Promise<void>, isDenied: (e: unknown) => boolean): Promise<'registered' | 'not-granted'> {
+  try {
+    await run();
+    return 'registered';
+  } catch (e) {
+    if (isDenied(e)) return 'not-granted';
+    throw e;
+  }
+}

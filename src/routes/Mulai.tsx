@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocFromCache } from 'firebase/firestore';
 import { useProfile } from '../data/hooks';
 import { setNotifyChannel } from '../data/settings';
 import { getDb, isTrustedDevice, persistentCacheOn, setTrustedDevice, trustedUid } from '../firebase/app';
-import { onboardingState, safeNext, type OnboardingState } from '../onboarding/state';
+import { attemptEnable, isOfflineFailure, onboardingState, safeNext, type OnboardingState } from '../onboarding/state';
 import type { PushSupport } from '../push/support';
 import { useAction, useToast } from '../ui/feedback';
 import { Progress } from '../ui/Progress';
@@ -62,10 +62,25 @@ export function useOnboarding(user: User, opts: { withSupport?: boolean } = {}):
         live = false;
       };
     }
-    getDoc(doc(getDb(), 'users', uid, 'devices', id))
-      .then((s) => live && setRead(s.exists()))
-      // Offline and not in the cache: a phone that was already set up here still has to open.
-      .catch(() => live && setRead(isTrustedDevice(uid) && persistentCacheOn));
+    const ref = doc(getDb(), 'users', uid, 'devices', id);
+    const cached = isTrustedDevice(uid) && persistentCacheOn;
+    const fromServer = () =>
+      getDoc(ref)
+        .then((s) => live && setRead(s.exists()))
+        // Only a connectivity failure keeps an already set-up phone open; a denial or other error does not.
+        .catch((e) => live && setRead(cached && isOfflineFailure(e, navigator.onLine)));
+    if (cached) {
+      // A set-up phone decides from its own cache at once, then the server confirms in the background.
+      getDocFromCache(ref).then(
+        (s) => {
+          if (live && s.exists()) setRead(true);
+          void fromServer();
+        },
+        () => void fromServer(),
+      );
+    } else {
+      void fromServer();
+    }
     return () => {
       live = false;
     };
@@ -144,19 +159,16 @@ export function Mulai({ user }: { user: User }) {
   const saveChannel = useAction(() => setNotifyChannel(uid, 'push'), 'Pengingat diatur ke Push');
   const enable = useAction(async () => {
     const { enablePush, PushDenied } = await import('../push/push');
-    try {
-      await enablePush(uid);
+    const result = await attemptEnable(() => enablePush(uid), (e) => e instanceof PushDenied);
+    if (result === 'registered') {
       setAsked(false);
       ob.refresh(true);
-    } catch (e) {
-      if (e instanceof PushDenied) {
-        setAsked(true);
-        ob.refresh();
-        return;
-      }
-      throw e;
+      toast('Notifikasi aktif di perangkat ini');
+    } else {
+      setAsked(true);
+      ob.refresh();
     }
-  }, 'Notifikasi aktif di perangkat ini', { waitForServer: true });
+  }, undefined, { waitForServer: true });
 
   function saveOffline() {
     // The offline cache is chosen when the app starts, so apply by reloading.
@@ -166,7 +178,9 @@ export function Mulai({ user }: { user: User }) {
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(location.origin);
+      // Keep the target (an invite link, say) so the other browser finishes on the same page.
+      const target = safeNext(params.get('lanjut'));
+      await navigator.clipboard.writeText(target === '/' ? location.href : location.origin + target);
       toast('Tautan disalin');
     } catch {
       toast('Tautan tidak bisa disalin. Salin dari bilah alamat.');
