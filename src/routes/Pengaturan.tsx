@@ -11,11 +11,10 @@ import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { AccountMenu } from './TripShell';
 
+// Push is part of the setup on every phone, so Email-only and Nonaktif are no longer offered.
 const CHANNELS: { value: NotifyChannel; label: string }[] = [
   { value: 'push', label: 'Push' },
-  { value: 'email', label: 'Email' },
   { value: 'both', label: 'Keduanya' },
-  { value: 'off', label: 'Nonaktif' },
 ];
 
 function IosSteps() {
@@ -27,7 +26,7 @@ function IosSteps() {
         <li>Ketuk tombol Bagikan, lalu pilih <strong>Tambah ke Layar Utama</strong>.</li>
         <li>Buka Jalan Bareng dari ikon baru di Layar Utama, lalu kembali ke Pengaturan.</li>
       </ol>
-      <p className="small" style={{ marginTop: 8 }}>Sambil menunggu, pilih Email supaya pengingat tetap sampai.</p>
+      <p className="small" style={{ marginTop: 8 }}>Sambil menunggu, pilih Keduanya supaya pengingat tetap sampai lewat email.</p>
     </div>
   );
 }
@@ -66,9 +65,9 @@ function PushPanel({ uid, channel }: { uid: string; channel: NotifyChannel }) {
       <h3>Push di perangkat</h3>
       {support === null && <p className="small muted">Memeriksa browser ini…</p>}
       {support === 'not-configured' && (
-        <p className="small">Push belum disiapkan untuk aplikasi ini. Pilih Email dulu.</p>
+        <p className="small">Push belum disiapkan untuk aplikasi ini. Pilih Keduanya supaya pengingat tetap sampai lewat email.</p>
       )}
-      {support === 'unsupported' && <p className="small">Browser ini tidak mendukung notifikasi push. Pilih Email, atau buka dari Chrome, Edge, Firefox, atau Safari terbaru.</p>}
+      {support === 'unsupported' && <p className="small">Browser ini tidak mendukung notifikasi push. Pilih Keduanya, atau buka dari Chrome, Edge, Firefox, atau Safari terbaru.</p>}
       {support === 'ios-needs-install' && <IosSteps />}
       {support === 'ok' && denied && (
         <p className="small">
@@ -112,7 +111,7 @@ function PushPanel({ uid, channel }: { uid: string; channel: NotifyChannel }) {
       )}
       {wantsPush && devices.status === 'live' && list.length === 0 && (
         channel === 'push'
-          ? <p className="error-text">Push belum punya perangkat, jadi pengingat belum bisa sampai. Aktifkan di perangkat ini, atau pilih Email.</p>
+          ? <p className="error-text">Push belum punya perangkat, jadi pengingat belum bisa sampai. Aktifkan di perangkat ini, atau pilih Keduanya.</p>
           : <p className="small">Push belum punya perangkat, jadi untuk sementara pengingat hanya lewat email.</p>
       )}
     </div>
@@ -248,18 +247,21 @@ export function Pengaturan({ user }: { user: User }) {
 
             <section className="section" aria-labelledby="ntf-h">
               <h2 id="ntf-h">Pengingat</h2>
-              <div className="seg" role="group" aria-label="Kirim pengingat lewat" aria-describedby="ntf-hint" style={{ marginTop: 12 }}>
+              <div className="seg" role="group" aria-label="Kirim pengingat lewat" aria-describedby="ntf-push-hint ntf-hint" style={{ marginTop: 12 }}>
                 {CHANNELS.map((c) => (
                   <button key={c.value} type="button" aria-pressed={channel === c.value} disabled={save.busy || profile.status === 'loading'} onClick={() => save.run(c.value)}>
                     {c.label}
                   </button>
                 ))}
               </div>
-              <p id="ntf-hint" className="hint" style={{ marginTop: 8 }}>
+              <p id="ntf-push-hint" className="hint" style={{ marginTop: 8 }}>
+                Push wajib aktif di HP ini. Kalau mau sepi, bisukan notifikasinya di pengaturan HP.
+              </p>
+              <p id="ntf-hint" className="hint" style={{ marginTop: 4 }}>
                 H-1 dan sejam sebelum kumpul, H-1 sebelum agenda Fix, dan saat jadwal Fix berubah.
               </p>
               {save.error && <p className="error-text" role="alert">{save.error}</p>}
-              {(channel === 'email' || channel === 'both') && (
+              {channel === 'both' && (
                 <p className="small" style={{ marginTop: 12 }}>
                   Email dikirim ke alamat akunmu. Batasnya sekitar 100 email sehari untuk semua trip; kalau hampir habis, pengingat kumpul didahulukan.
                 </p>

@@ -29,7 +29,8 @@ export type OnboardingState = {
  * Nothing is stored as "done", so a refresh, another account or a wiped browser cannot fake it.
  */
 export function onboardingState(i: OnboardingInput): OnboardingState {
-  const channel = i.channel === 'push';
+  // Keduanya also sends push, so it counts; Email-only and Nonaktif do not.
+  const channel = i.channel === 'push' || i.channel === 'both';
   const push = i.permission === 'granted' && i.pushUid === i.uid && i.deviceRegistered === true;
   const offline = i.trustedUid === i.uid && i.persistentCacheOn;
 

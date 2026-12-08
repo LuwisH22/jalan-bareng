@@ -67,9 +67,12 @@ describe('onboardingState', () => {
     expect(s).toEqual({ channel: true, push: true, offline: true, done: true, blocker: null });
   });
 
-  it('channel must be push', () => {
-    expect(onboardingState({ ...ready, channel: 'both' }).channel).toBe(false);
-    expect(onboardingState({ ...ready, channel: 'off' }).done).toBe(false);
+  it('channel step is done for Push or Keduanya, not for Email or Nonaktif', () => {
+    expect(onboardingState({ ...ready, channel: 'push' }).channel).toBe(true);
+    expect(onboardingState({ ...ready, channel: 'both' })).toMatchObject({ channel: true, done: true });
+    expect(onboardingState({ ...ready, channel: 'email' })).toMatchObject({ channel: false, done: false });
+    expect(onboardingState({ ...ready, channel: 'off' })).toMatchObject({ channel: false, done: false });
+    expect(onboardingState({ ...ready, channel: undefined }).channel).toBe(false);
   });
 });
 

@@ -156,7 +156,10 @@ export function Mulai({ user }: { user: User }) {
   const { state } = ob;
   const [asked, setAsked] = useState(false);
 
-  const saveChannel = useAction(() => setNotifyChannel(uid, 'push'), 'Pengingat diatur ke Push');
+  // Keduanya already counts, so only Email, Nonaktif or nothing yet is switched to Push.
+  const saveChannel = useAction(async () => {
+    if (!state.channel) await setNotifyChannel(uid, 'push');
+  }, 'Pengingat diatur ke Push');
   const enable = useAction(async () => {
     const { enablePush, PushDenied } = await import('../push/push');
     const result = await attemptEnable(() => enablePush(uid), (e) => e instanceof PushDenied);
