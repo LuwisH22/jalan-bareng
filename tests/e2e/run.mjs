@@ -136,7 +136,9 @@ try {
     await p.getByLabel('Kata sandi').fill(PASSWORD);
     await p.getByRole('button', { name: 'Masuk', exact: true }).click();
     await p.getByRole('heading', { name: 'Trip kamu' }).waitFor();
-    await p.getByRole('button', { name: /Akun: dewi@contoh\.test/ }).waitFor();
+    await p.getByRole('button', { name: 'Akun dan pengaturan' }).click();
+    await p.getByRole('menu').getByText('Masuk sebagai dewi@contoh.test').waitFor();
+    await p.keyboard.press('Escape');
     assert.equal(await p.getByText(temanEmail).count(), 0);
     assert.equal(await p.evaluate(() => localStorage.getItem('jb.lastTrip')), null);
   });

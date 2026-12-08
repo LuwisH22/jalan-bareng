@@ -1,27 +1,53 @@
 /*
- * Jalan Bareng. Travel-journal direction: warm paper, ink, one terracotta accent.
- * Accent is reserved for the single primary action on a screen and the live countdown.
- * Light theme only: the app is read outdoors in daylight and the paper look is the identity.
+ * Jalan Bareng. Travel-ticket direction: cream paper, deep green panels, one lime accent.
+ * Used one-handed on a phone outdoors, so light theme only and big, plain type (Plus Jakarta Sans).
+ *
+ * One-accent rule: lime is only for the single primary action on a screen and the active nav pill,
+ * always with ink text. Deep green carries hero panels, selected segments, the countdown, links and
+ * the focus ring. Everything else is cream, ink and rules.
+ *
+ * Shadows only on sheets, the account menu and the floating primary action (.fab-bar).
+ * Radius: 12px cards, 14px buttons, 10px inputs, 999px for the nav pill and avatars.
+ *
+ * Contrast (antislop contrast-check.py, all text pairs need 4.5:1):
+ *   ink on paper 14.41, ink-soft on paper 6.80, ink-soft on paper-raised 7.54,
+ *   ink-soft on paper-sunk 6.14, on-green on green 8.91, on-green on green-press 11.42,
+ *   ink on lime 11.87, ink on lime-press 10.18, green on paper 8.91, green on paper-raised 9.89,
+ *   danger on paper 6.65, danger on paper-raised 7.37.
+ *   rule-strong on paper is 3.11: borders only, never text.
  */
 :root {
-  --paper: #f4eee3;
-  --paper-sunk: #eae2d3;
-  --paper-raised: #fbf8f2;
-  --ink: #1e1a16;
-  --ink-soft: #5e5348;
-  --rule: #d3c7b4;
-  --rule-strong: #8c7f70;
-  --accent: #a8441f;
-  --accent-press: #8a3517;
-  --danger: #9b1c1c;
+  --paper: #f5f1e6;
+  --paper-raised: #fffdf7;
+  --paper-sunk: #ebe6d6;
+  --ink: #15231e;
+  --ink-soft: #4a5650;
+  --rule: #d8d2c0;
+  --rule-strong: #8a8a78;
+  --green: #174a3f;
+  --green-press: #0f3830;
+  --on-green: #f5f1e6;
+  --lime: #d5e57c;
+  --lime-press: #c4d662;
+  --danger: #a1251f;
   --on-photo: #ffffff;
 
-  --font-display: 'Fraunces Variable', 'Iowan Old Style', Georgia, serif;
-  --font-ui: 'Source Sans 3', 'Segoe UI', system-ui, sans-serif;
+  /* Legacy names kept so older inline styles still resolve; new code uses --green. */
+  --accent: var(--green);
+  --accent-press: var(--green-press);
+
+  --font-display: 'Plus Jakarta Sans Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-ui: 'Plus Jakarta Sans Variable', 'Segoe UI', system-ui, sans-serif;
 
   --r-sm: 6px;
   --r-md: 10px;
   --r-lg: 16px;
+  --r-card: 12px;
+  --r-btn: 14px;
+  --r-input: 10px;
+  --r-pill: 999px;
+
+  --shadow-float: 0 10px 30px rgb(21 35 30 / 0.18);
 
   --s1: 4px;
   --s2: 8px;
@@ -32,7 +58,8 @@
   --s7: 48px;
   --s8: 72px;
 
-  --nav-h: 64px;
+  /* Bottom nav: 56px pills plus 6px above and below. */
+  --nav-h: 68px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -67,20 +94,19 @@ h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 800;
   line-height: 1.15;
   margin: 0;
-  font-variation-settings: 'opsz' 72;
 }
 
-h1 { font-size: clamp(30px, 7vw, 44px); letter-spacing: -0.01em; }
-h2 { font-size: 24px; }
-h3 { font-size: 19px; font-family: var(--font-ui); font-weight: 700; }
+h1 { font-size: clamp(30px, 7vw, 44px); letter-spacing: -0.02em; }
+h2 { font-size: 24px; letter-spacing: -0.01em; }
+h3 { font-size: 19px; font-weight: 700; }
 
 p { margin: 0; }
 
 a {
-  color: var(--accent-press);
+  color: var(--green);
   text-underline-offset: 3px;
 }
 
@@ -91,17 +117,25 @@ select,
 label[for],
 input[type='checkbox'],
 input[type='radio'],
-[role='tab'] {
+[role='tab'],
+[role='radio'],
+[role='menuitem'] {
   cursor: pointer;
 }
 
+/* Kept apart: a browser without :has() drops only this rule, not the one above. */
+label:has(> input[type='checkbox'], > input[type='radio']) { cursor: pointer; }
+
 button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled,
 [aria-disabled='true'] {
   cursor: not-allowed;
 }
 
 :focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--green);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -131,25 +165,28 @@ button:disabled,
   min-height: 44px;
   padding: 0 var(--s4);
   border: 1.5px solid var(--ink);
-  border-radius: var(--r-md);
+  border-radius: var(--r-btn);
   background: transparent;
   color: var(--ink);
   font: 600 16px/1.2 var(--font-ui);
   text-decoration: none;
-  transition: background-color 120ms ease, transform 80ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
 
 .btn:hover { background: var(--paper-sunk); }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: 0.5; }
 
+/* The one lime surface per screen: ink text on lime (11.87:1). */
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--lime);
+  border-color: var(--lime);
+  color: var(--ink);
+  font-weight: 700;
 }
 
-.btn-primary:hover { background: var(--accent-press); border-color: var(--accent-press); }
+.btn-primary:hover,
+.btn-primary:active { background: var(--lime-press); border-color: var(--lime-press); }
 
 .btn-quiet {
   border-color: transparent;
@@ -179,7 +216,7 @@ button:disabled,
   background: none;
   padding: 0;
   min-height: 44px;
-  color: var(--accent-press);
+  color: var(--green);
   font: inherit;
   font-weight: 600;
   text-decoration: underline;
@@ -215,20 +252,22 @@ textarea {
   min-height: 46px;
   padding: 10px 12px;
   border: 1.5px solid var(--rule-strong);
-  border-radius: var(--r-sm);
-  background: var(--paper-raised);
+  border-radius: var(--r-input);
+  background: var(--paper-sunk);
   color: var(--ink);
   font: 17px/1.3 var(--font-ui);
 }
+
+::placeholder { color: var(--ink-soft); opacity: 1; }
 
 textarea { min-height: 96px; resize: vertical; }
 
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 0;
-  border-color: var(--ink);
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+  border-color: var(--green);
 }
 
 .form {
@@ -261,32 +300,50 @@ textarea:focus-visible {
   width: 22px;
   height: 22px;
   margin: 11px 0 0;
-  accent-color: var(--ink);
+  accent-color: var(--green);
   flex: none;
 }
 
-/* Segmented choice (RSVP, check-in, split mode) */
-.seg {
+/*
+ * Segmented choice. .seg is the older pressed-button group (RSVP, check-in, split mode);
+ * .segmented is the radiogroup from src/ui/Segmented.tsx. Same look: a sunk track,
+ * the chosen option in deep green. No overflow clipping, so the focus ring stays whole.
+ */
+.seg,
+.segmented {
   display: inline-flex;
   flex-wrap: wrap;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--r-md);
-  overflow: hidden;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-btn);
+  background: var(--paper-sunk);
 }
 
-.seg button {
+.segmented { display: flex; flex-wrap: nowrap; }
+
+.seg button,
+.segmented button {
   min-height: 44px;
   padding: 0 var(--s4);
   border: 0;
-  border-right: 1.5px solid var(--ink);
+  border-radius: 11px;
   background: transparent;
   color: var(--ink);
-  font: 600 15px var(--font-ui);
+  font: 600 15px/1.2 var(--font-ui);
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.seg button:last-child { border-right: 0; }
-.seg button:hover { background: var(--paper-sunk); }
-.seg button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.segmented button { flex: 1 1 0; min-width: 0; padding: 0 var(--s2); }
+
+.seg button:hover,
+.segmented button:hover { background: var(--rule); }
+
+.seg button[aria-pressed='true'],
+.segmented button[aria-checked='true'] { background: var(--green); color: var(--on-green); }
+
+.seg button:disabled,
+.segmented button:disabled { opacity: 0.6; }
 
 /* Shell ------------------------------------------------------------------ */
 
@@ -312,7 +369,9 @@ textarea:focus-visible {
   border-radius: var(--r-md);
   color: var(--ink);
   text-decoration: none;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 .trip-switch span {
@@ -324,35 +383,38 @@ textarea:focus-visible {
 .trip-switch:hover { background: var(--paper-sunk); }
 .topbar .spacer { flex: 1; }
 
+/* Avatar only: no email in global navigation. */
 .account-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s2);
-  max-width: 55vw;
-  min-height: 44px;
-  padding: 0 var(--s2) 0 var(--s1);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   background: transparent;
   color: var(--ink);
-  font: 600 15px var(--font-ui);
 }
 
-.account-btn:hover { background: var(--paper-sunk); }
-.account-btn .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.initial {
+/* .initial is the older inline avatar; .avatar comes from src/ui/Avatar.tsx. */
+.initial,
+.avatar {
   display: inline-grid;
   place-items: center;
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--paper);
-  font: 700 14px var(--font-ui);
+  border-radius: var(--r-pill);
+  background: var(--green);
+  color: var(--on-green);
+  font: 700 14px/1 var(--font-ui);
   text-transform: uppercase;
+  user-select: none;
 }
+
+.account-btn:hover .avatar { background: var(--green-press); }
 
 .menu {
   position: absolute;
@@ -362,9 +424,9 @@ textarea:focus-visible {
   padding: var(--s2);
   background: var(--paper-raised);
   border: 1px solid var(--rule-strong);
-  border-radius: var(--r-md);
-  /* The only floating surface besides sheets: it must read as above the page. */
-  box-shadow: 0 10px 30px rgb(30 26 22 / 0.18);
+  border-radius: var(--r-card);
+  /* A floating surface like the sheets: it must read as above the page. */
+  box-shadow: var(--shadow-float);
 }
 
 .menu .menu-head { padding: var(--s2) var(--s3) var(--s3); border-bottom: 1px solid var(--rule); margin-bottom: var(--s2); }
@@ -401,10 +463,12 @@ textarea:focus-visible {
   inset: auto 0 0 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s1);
+  /* 6px + 56px pill + 6px = --nav-h, then the home indicator area. */
+  padding: 6px calc(var(--safe-right) + var(--s2)) calc(6px + var(--safe-bottom)) calc(var(--safe-left) + var(--s2));
   background: var(--paper-raised);
-  border-top: 1px solid var(--rule-strong);
+  border-top: 1px solid var(--rule);
 }
 
 .bottom-nav a {
@@ -412,15 +476,21 @@ textarea:focus-visible {
   justify-items: center;
   align-content: center;
   gap: 2px;
-  min-height: var(--nav-h);
+  min-width: 0;
+  min-height: 56px;
+  border-radius: var(--r-pill);
   color: var(--ink-soft);
-  font: 600 13px var(--font-ui);
+  font: 600 12px/1.2 var(--font-ui);
   text-decoration: none;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.bottom-nav a[aria-current='page'] { color: var(--ink); }
-.bottom-nav a[aria-current='page'] svg { color: var(--accent); }
-.bottom-nav a:hover { color: var(--ink); }
+.bottom-nav a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bottom-nav a:hover { color: var(--ink); background: var(--paper-sunk); }
+
+/* Active tab: the lime pill, ink text (11.87:1). */
+.bottom-nav a[aria-current='page'],
+.bottom-nav a[aria-current='page']:hover { background: var(--lime); color: var(--ink); }
 
 .statusline {
   display: flex;
@@ -452,12 +522,9 @@ textarea:focus-visible {
     justify-content: start;
     gap: var(--s3);
     min-height: 48px;
-    padding: 0 var(--s3);
-    border-radius: var(--r-md);
+    padding: 0 var(--s4);
     font-size: 16px;
   }
-
-  .bottom-nav a[aria-current='page'] { background: var(--paper-sunk); }
   .with-rail { padding-left: 200px; }
   .app-main { max-width: 1120px; padding-bottom: var(--s7); }
 }
@@ -502,7 +569,7 @@ textarea:focus-visible {
   padding: var(--s4) var(--s4) var(--s4);
   background: var(--paper-raised);
   border: 1px solid var(--rule);
-  border-radius: var(--r-md);
+  border-radius: var(--r-card);
 }
 
 .stub-perf {
@@ -606,17 +673,17 @@ textarea:focus-visible {
 
 .cd-num {
   font-family: var(--font-display);
-  font-weight: 500;
+  font-weight: 700;
   font-size: clamp(48px, 15vw, 96px);
   line-height: 0.95;
-  font-variation-settings: 'opsz' 144;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 
 /* Every digit gets the same slot so the numbers never shift as they tick. */
 .cd-digit {
   display: inline-block;
-  width: 0.62em;
+  width: 0.66em;
   text-align: center;
 }
 
@@ -707,7 +774,7 @@ textarea:focus-visible {
 }
 
 .days button .d-n { font-family: var(--font-display); font-size: 18px; }
-.days button[aria-selected='true'] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.days button[aria-selected='true'] { background: var(--green); color: var(--on-green); border-color: var(--green); }
 .days button .d-today { font-size: 12px; }
 
 .timeline {
@@ -747,7 +814,7 @@ textarea:focus-visible {
 .tl-open:hover .tl-title { text-decoration: underline; text-underline-offset: 3px; }
 .tl-meta { color: var(--ink-soft); font-size: 15px; }
 .tl-item.is-batal .tl-title { text-decoration: line-through; color: var(--ink-soft); }
-.tl-item.is-next { border-top: 2px solid var(--accent); }
+.tl-item.is-next { border-top: 2px solid var(--green); }
 
 .tl-tools {
   display: flex;
@@ -762,39 +829,72 @@ textarea:focus-visible {
 
 /* Sheet (dialog) ----------------------------------------------------------- */
 
+/*
+ * Head and footer stay put, only the body scrolls. --kb is the height the on-screen keyboard
+ * covers (set by Sheet.tsx from visualViewport), so the sheet sits above it instead of under it.
+ */
 dialog.sheet {
   width: 100%;
   max-width: 100%;
-  max-height: 92dvh;
-  margin: auto 0 0;
+  max-height: calc(100dvh - var(--safe-top) - 24px - var(--kb, 0px));
+  margin: auto 0 var(--kb, 0px);
   padding: 0;
   border: 0;
   border-radius: var(--r-lg) var(--r-lg) 0 0;
-  background: var(--paper);
+  background: var(--paper-raised);
   color: var(--ink);
-  box-shadow: 0 -8px 40px rgb(30 26 22 / 0.25);
+  box-shadow: 0 -8px 40px rgb(21 35 30 / 0.25);
+  overflow: hidden;
 }
 
-dialog.sheet::backdrop { background: rgb(30 26 22 / 0.45); }
+dialog.sheet[open] {
+  display: flex;
+  flex-direction: column;
+  animation: sheet-in 200ms ease-out;
+}
+
+@keyframes sheet-in {
+  from { transform: translateY(32px); opacity: 0; }
+}
+
+dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
 
 .sheet-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s3);
   padding: var(--s3) var(--s3) var(--s3) var(--s4);
-  background: var(--paper);
+  background: var(--paper-raised);
   border-bottom: 1px solid var(--rule);
 }
 
 .sheet-head h2 { font-size: 21px; }
 
 .sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--s4) var(--s4) calc(var(--s5) + var(--safe-bottom));
 }
+
+.sheet.has-foot .sheet-body { padding-bottom: var(--s4); }
+
+/* Footer slot for the save button: always visible, never scrolled away. */
+.sheet-foot {
+  flex: none;
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4) calc(var(--s3) + var(--safe-bottom));
+  background: var(--paper-raised);
+  border-top: 1px solid var(--rule);
+}
+
+/* With the keyboard up the home indicator is covered anyway; drop its padding. */
+.sheet[data-kb-open] .sheet-body,
+.sheet[data-kb-open] .sheet-foot { padding-bottom: var(--s3); }
 
 @media (min-width: 720px) {
   dialog.sheet {
@@ -802,6 +902,10 @@ dialog.sheet::backdrop { background: rgb(30 26 22 / 0.45); }
     margin: auto;
     border-radius: var(--r-lg);
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet[open] { animation: none; }
 }
 
 /* Notices and states --------------------------------------------------------- */
@@ -898,8 +1002,157 @@ dialog.sheet::backdrop { background: rgb(30 26 22 / 0.45); }
 .progress > span {
   display: block;
   height: 100%;
-  background: var(--ink);
+  background: var(--green);
 }
+
+/* Shared mobile parts ------------------------------------------------------ */
+
+.card {
+  padding: var(--s4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+}
+
+/* Deep green panel for the one headline number of a screen (countdown, Bagianmu). */
+.hero {
+  padding: var(--s5) var(--s4);
+  background: var(--green);
+  color: var(--on-green);
+  border-radius: var(--r-card);
+}
+
+.hero a:not(.btn),
+.hero .link-btn,
+.hero .muted { color: var(--on-green); }
+.hero .btn:not(.btn-primary) { border-color: var(--on-green); color: var(--on-green); }
+.hero .btn:not(.btn-primary):hover { background: var(--green-press); }
+.hero :focus-visible { outline-color: var(--on-green); }
+
+/* Whole row is the target: link or button, 56px tall, chevron drawn at the end. */
+.row-tap {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--s2);
+  border: 0;
+  border-radius: var(--r-input);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  transition: background-color 150ms ease;
+}
+
+.row-tap > .grow { flex: 1; min-width: 0; }
+.row-tap:hover { background: var(--paper-sunk); }
+.row-tap:active { background: var(--rule); }
+
+.row-tap::after {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 6px 0 auto;
+  border-right: 2px solid var(--ink-soft);
+  border-bottom: 2px solid var(--ink-soft);
+  transform: rotate(-45deg);
+}
+
+/*
+ * Ticket: green stub on the left, perforated edge, body on the right.
+ * The perforation is a column of body-coloured dots straddling the seam, so they bite into the stub.
+ * Markup: .ticket > .ticket-stub (icon) + .ticket-body.
+ */
+.ticket {
+  --ticket-bg: var(--paper-raised);
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  background: var(--ticket-bg);
+  border: 1px solid var(--green);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+
+.ticket-stub {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: var(--s3) 0;
+  background: var(--green);
+  color: var(--on-green);
+}
+
+.ticket-stub::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -5px;
+  width: 10px;
+  background: radial-gradient(circle at 5px 7px, var(--ticket-bg) 3.5px, transparent 4px) 0 0 / 10px 14px repeat-y;
+}
+
+.ticket-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-width: 0;
+  padding: var(--s3) var(--s3) var(--s3) calc(var(--s4) + 2px);
+}
+
+.ticket-body > .grow { flex: 1 1 12ch; min-width: 0; }
+
+/* Sticky primary action: rides above the bottom nav (or the screen edge where there is none). */
+.fab-bar {
+  position: sticky;
+  bottom: calc(var(--safe-bottom) + var(--s3));
+  z-index: 10;
+  display: grid;
+  margin-top: var(--s5);
+}
+
+.with-rail .fab-bar { bottom: calc(var(--nav-h) + var(--safe-bottom) + var(--s3)); }
+
+.fab-bar .btn-primary {
+  min-height: 52px;
+  font-size: 17px;
+  box-shadow: var(--shadow-float);
+}
+
+@media (min-width: 960px) {
+  .with-rail .fab-bar { bottom: calc(var(--safe-bottom) + var(--s4)); }
+}
+
+/* Progress (src/ui/Progress.tsx): visible count beside a native <progress>. */
+.meter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+
+.meter-text { display: inline-flex; gap: var(--s2); font-weight: 700; }
+
+.meter-bar {
+  flex: 1 1 96px;
+  height: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--paper-sunk);
+  color: var(--green);
+  overflow: hidden;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.meter-bar::-webkit-progress-bar { background: var(--paper-sunk); }
+.meter-bar::-webkit-progress-value { background: var(--green); }
+.meter-bar::-moz-progress-bar { background: var(--green); }
 
 .chips {
   display: flex;
@@ -964,7 +1217,7 @@ details[open] > summary::before { transform: rotate(90deg); }
   margin-block: -10px;
 }
 
-/* Over the photo the accent ring sits near 3:1; white stays clear on any part of the scrim. */
+/* Over the photo the green ring disappears; white stays clear on any part of the scrim. */
 .cover :focus-visible { outline-color: #fff; }
 
 /* Fieldsets default to min-width: min-content, so a long option (time zone names) widens the whole form. */

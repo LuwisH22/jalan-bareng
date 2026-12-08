@@ -5,6 +5,7 @@ import { useMembers, useTrip } from '../data/hooks';
 import type { Member, Trip, WithId } from '../data/types';
 import type { Actor } from '../data/items';
 import { switchAccount, signOutClean } from '../firebase/session';
+import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
 import { NetworkLine } from '../ui/NetworkLine';
 
@@ -57,10 +58,9 @@ export function AccountMenu({ user, extra }: { user: User; extra?: React.ReactNo
         aria-expanded={open}
         aria-haspopup="true"
         onClick={() => setOpen((o) => !o)}
-        aria-label={`Akun: ${user.email}`}
+        aria-label="Akun dan pengaturan"
       >
-        <span className="initial" aria-hidden="true">{name.slice(0, 1)}</span>
-        <span className="who">{user.email}</span>
+        <Avatar name={name} size={36} />
       </button>
       {open && (
         <div className="menu" role="menu">
