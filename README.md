@@ -156,7 +156,7 @@ The worker mails from your Gmail, so it only reads trips whose owner is listed i
    | `FIREBASE_PROJECT_ID` | your project ID |
    | `APP_URL` | `https://<project-id>.web.app` |
    | `OWNER_UIDS` | required. Your own uid, from Firebase console → Authentication → Users (the User UID column of the account you signed up with in step 2). Use the same uid(s) as your `organizers` documents. Comma-separated if a friend also owns trips. Without it every run stops with an error. |
-   | `ONLY_SEND_TO` | your own email for now; comma-separated emails or uids |
+   | `ONLY_SEND_TO` | your own uid or email for now (comma-separated emails or uids). Either one lets your push and your email through and holds everything else, including invite emails to other people. |
    | `TEST_TRIP_ID`, `TEST_RECIPIENT_UID`, `TEST_CHANNEL` | only for `sendTestToConfiguredUser`; channel is `push`, `email` or `both` |
 
 5. Run `dryRun` from the editor and approve the permissions. It logs what it would send and changes nothing.

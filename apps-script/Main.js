@@ -7,7 +7,8 @@
  *   OWNER_UIDS           required, comma-separated Firebase Auth uids (Firebase console > Authentication > Users).
  *                        Only trips owned by these accounts are read. Anyone can sign up to the app and
  *                        create a trip, and this script mails from your Gmail, so strangers' trips must not count.
- *   ONLY_SEND_TO         optional, comma-separated emails or uids. When set, nobody else gets anything.
+ *   ONLY_SEND_TO         optional, comma-separated emails or uids. When set, nobody else gets anything;
+ *                        a listed uid or member email covers that person's push and email.
  *                        Use it while setting up so real friends are not messaged by a test.
  *   TEST_TRIP_ID, TEST_RECIPIENT_UID, TEST_CHANNEL (push|email|both)
  *                        used only by sendTestToConfiguredUser().
@@ -116,9 +117,23 @@ function loadPeople_(trip, users) {
 
 /* Delivering ---------------------------------------------------------------- */
 
-function allowed_(d, c) {
+/**
+ * ONLY_SEND_TO lists uids or emails. A push delivery has no address of its own, so an email also
+ * matches the member it belongs to, using the trip's member record (checked against the verified
+ * sign-in when they joined), never the profile email the person writes themselves.
+ */
+function allowed_(d, c, memberEmails) {
   if (!c.onlySendTo.length) return true;
-  return c.onlySendTo.indexOf(String(d.uid || '').toLowerCase()) >= 0 || c.onlySendTo.indexOf(String(d.email || '').toLowerCase()) >= 0;
+  var email = d.email || memberEmails[d.tripId + '/' + d.uid] || '';
+  return c.onlySendTo.indexOf(String(d.uid || '').toLowerCase()) >= 0 || c.onlySendTo.indexOf(String(email).toLowerCase()) >= 0;
+}
+
+function memberEmails_(trips) {
+  var out = {};
+  trips.forEach(function (t) {
+    (t.members || []).forEach(function (m) { if (m.email) out[t.id + '/' + m.uid] = m.email; });
+  });
+  return out;
 }
 
 /**
@@ -226,8 +241,9 @@ function runOnce_(nowMs, dryRun) {
   trips.forEach(function (t) { if (tripNeedsPeople(t, nowMs)) loadPeople_(t, users); });
   var planned = planDeliveries({ appUrl: c.appUrl, trips: trips, users: users }, nowMs, deps_());
   var outcomes = {};
+  var emails = memberEmails_(trips);
   var allowed = planned.filter(function (d) {
-    if (allowed_(d, c)) return true;
+    if (allowed_(d, c, emails)) return true;
     outcomes[d.key] = 'skipped';
     console.log('ONLY_SEND_TO aktif, dilewati: ' + d.kind + ' ke ' + (d.uid || d.email));
     return false;

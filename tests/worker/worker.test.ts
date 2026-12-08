@@ -144,6 +144,23 @@ describe('reminder worker against Firestore', () => {
     expect(w.mails.map((m) => m.to)).toEqual(['dewi@contoh.test']);
   });
 
+  it('an email in ONLY_SEND_TO also lets that person\'s push through', async () => {
+    // A first live rollout lists the owner's own email; their phone must still get push.
+    const w = makeWorker({ ...props, ONLY_SEND_TO: 'Raka@Contoh.test' });
+    w.runAt(MEET - 23 * H);
+    expect(w.pushes.map((p) => p.token)).toEqual(['tok-raka']);
+    expect(w.mails).toEqual([]);
+  });
+
+  it('a uid in ONLY_SEND_TO covers both channels of that person', async () => {
+    await put('users/dewi', { email: 'dewi@contoh.test', displayName: 'Dewi', notifyChannel: 'both' });
+    await put('users/dewi/devices/d2', { token: 'tok-dewi', label: 'iPhone' });
+    const w = makeWorker({ ...props, ONLY_SEND_TO: 'dewi' });
+    w.runAt(MEET - 23 * H);
+    expect(w.pushes.map((p) => p.token)).toEqual(['tok-dewi']);
+    expect(w.mails.map((m) => m.to)).toEqual(['dewi@contoh.test']);
+  });
+
   it('holds email when the daily quota is used up, without burning an attempt', async () => {
     const w = makeWorker(props);
     w.setQuota(0);
