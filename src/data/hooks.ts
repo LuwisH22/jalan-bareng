@@ -128,3 +128,22 @@ export function usePendingInvites(emailLower: string | null) {
 export function useProfile(uid: string | undefined) {
   return useSnap<WithId<UserProfile> | null>(uid ? `profile:${uid}` : null, () => doc(getDb(), 'users', uid!));
 }
+
+export type Device = { token: string; label: string; createdAt: import('firebase/firestore').Timestamp; updatedAt: import('firebase/firestore').Timestamp };
+export function useDevices(uid: string | undefined) {
+  return useSnap<WithId<Device>[]>(uid ? `devices:${uid}` : null, () => query(collection(getDb(), 'users', uid!, 'devices'), limit(20)));
+}
+
+export type TestSend = {
+  targetUid: string;
+  channel: 'push' | 'email' | 'both';
+  requestedBy: string;
+  createdAt: import('firebase/firestore').Timestamp;
+  status?: 'terkirim' | 'gagal';
+  detail?: string;
+};
+export function useTestSends(tripId: string | undefined, enabled: boolean) {
+  return useSnap<WithId<TestSend>[]>(tripId && enabled ? `testSends:${tripId}` : null, () =>
+    query(collection(getDb(), 'trips', tripId!, 'testSends'), orderBy('createdAt', 'desc'), limit(5)),
+  );
+}

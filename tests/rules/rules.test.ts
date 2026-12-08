@@ -254,3 +254,20 @@ describe('member contributions', () => {
     await assertFails(setDoc(doc(db('mem'), 'trips/t1/polls/p1/votes/ed'), { uid: 'ed', optionIds: ['a'] }));
   });
 });
+
+describe('test sends', () => {
+  const req = (targetUid: string, channel = 'push', requestedBy = 'owner') => ({ targetUid, channel, requestedBy, createdAt: serverTimestamp() });
+  it('the owner can request a test for a member of the trip', async () => {
+    await assertSucceeds(setDoc(doc(db('owner'), 'trips/t1/testSends/s1'), req('mem', 'both')));
+  });
+  it('a non-owner cannot request one', async () => {
+    await assertFails(setDoc(doc(db('ed'), 'trips/t1/testSends/s2'), req('mem', 'push', 'ed')));
+  });
+  it('the target must be a member of this trip', async () => {
+    await assertFails(setDoc(doc(db('owner'), 'trips/t1/testSends/s3'), req('outsider')));
+  });
+  it('only known channels and fields are accepted', async () => {
+    await assertFails(setDoc(doc(db('owner'), 'trips/t1/testSends/s4'), req('mem', 'sms')));
+    await assertFails(setDoc(doc(db('owner'), 'trips/t1/testSends/s5'), { ...req('mem'), email: 'someone@else.test' }));
+  });
+});

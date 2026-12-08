@@ -230,6 +230,9 @@ service cloud.firestore {
         allow read: if isOwner(tripId);
         allow create: if isOwner(tripId)
           && willBeMine('requestedBy')
+          && incoming().keys().hasOnly(['targetUid', 'channel', 'requestedBy', 'createdAt'])
+          && incoming().channel in ['push', 'email', 'both']
+          && incoming().createdAt == request.time
           && exists(memberPath(tripId, incoming().targetUid));
       }
     }
