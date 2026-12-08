@@ -23,7 +23,7 @@ function allZones(): string[] {
 
 function label(tz: string): string {
   const short = tzShortLabel(tz, new Date());
-  return `${tz.replace('_', ' ')} (${short})`;
+  return `${tz.replaceAll('_', ' ')} (${short})`;
 }
 
 export function TimeZoneSelect({ id, value, onChange }: { id: string; value: string; onChange: (tz: string) => void }) {
@@ -37,7 +37,7 @@ export function TimeZoneSelect({ id, value, onChange }: { id: string; value: str
       </optgroup>
       <optgroup label="Semua zona waktu">
         {rest.map((z) => (
-          <option key={z} value={z}>{z.replace('_', ' ')}</option>
+          <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>
         ))}
       </optgroup>
     </select>

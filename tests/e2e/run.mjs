@@ -138,6 +138,49 @@ try {
     assert.equal(await p.getByText(temanEmail).count(), 0);
     assert.equal(await p.evaluate(() => localStorage.getItem('jb.lastTrip')), null);
   });
+
+  // From here the second phone is Dewi, a plain member of the seeded trip.
+  const dewi = teman;
+
+  await step('owner opens a poll, a member votes live, the winner goes into the schedule', async () => {
+    const o = owner.page;
+    await Promise.all([o.goto(`${BASE}/t/demo-bangkok/daftar`), dewi.page.goto(`${BASE}/t/demo-bangkok/daftar`)]);
+    await o.getByRole('button', { name: 'Buat voting' }).click();
+    const sheet = o.getByRole('dialog');
+    await sheet.getByLabel('Pertanyaan').fill(`Makan malam ${stamp}`);
+    await sheet.getByLabel('Pilihan, satu per baris').fill(`Som Tam ${stamp}\nJay Fai ${stamp}`);
+    await sheet.getByRole('button', { name: 'Buat voting' }).click();
+    await sheet.waitFor({ state: 'hidden' });
+    await dewi.page.getByLabel(`Jay Fai ${stamp}`).check();
+    const row = o.locator('.rows li', { hasText: `Jay Fai ${stamp}` });
+    await row.getByText('Dewi').waitFor({ timeout: 10000 });
+    await row.getByRole('button', { name: 'Masukkan' }).click();
+    await o.getByRole('dialog').getByLabel('Jam (opsional)').fill('19:30');
+    await o.getByRole('button', { name: 'Masukkan dan tutup voting' }).click();
+    await dewi.page.getByText('Selesai, sudah masuk jadwal').waitFor({ timeout: 10000 });
+    assert.equal(await dewi.page.getByLabel(`Jay Fai ${stamp}`).isDisabled(), true);
+    await dewi.page.goto(`${BASE}/t/demo-bangkok/jadwal`);
+    await dewi.page.locator('.tl-title', { hasText: `Jay Fai ${stamp}` }).waitFor();
+  });
+
+  await step('owner records an uneven custom split and the member sees their debt live', async () => {
+    const o = owner.page;
+    await Promise.all([o.goto(`${BASE}/t/demo-bangkok/patungan`), dewi.page.goto(`${BASE}/t/demo-bangkok/patungan`)]);
+    await o.getByRole('button', { name: 'Catat pengeluaran' }).click();
+    const sheet = o.getByRole('dialog');
+    await sheet.getByLabel('Untuk apa').fill(`Grab ${stamp}`);
+    await sheet.getByLabel('Jumlah').fill('100.000');
+    await sheet.getByRole('button', { name: 'Atur sendiri' }).click();
+    await sheet.getByLabel('Bagian Raka').fill('70.000');
+    await sheet.getByLabel('Bagian Dewi').fill('20.000');
+    await sheet.getByText(/Kurang/).waitFor();
+    await sheet.getByLabel('Bagian Dewi').fill('30.000');
+    await sheet.getByRole('button', { name: 'Simpan' }).click();
+    await sheet.waitFor({ state: 'hidden' });
+    await dewi.page.getByText(`Grab ${stamp}`).waitFor({ timeout: 10000 });
+    const transfer = dewi.page.locator('li', { hasText: /Dewi\s*transfer ke\s*Raka/ }).first();
+    assert.match(await transfer.textContent(), /30\.000/);
+  });
 } finally {
   console.log(results.join('\n'));
   await browser.close();

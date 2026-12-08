@@ -878,6 +878,15 @@ dialog.sheet::backdrop { background: rgb(30 26 22 / 0.45); }
   .split-2 { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
 }
 
+.recap-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s6);
+  margin: var(--s4) 0 0;
+}
+.recap-facts dt { font-size: 14px; color: var(--ink-soft); }
+.recap-facts dd { margin: 0; font: 600 32px/1.1 var(--font-display); }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -82,6 +82,10 @@ if (phase === 'berlangsung') {
 }
 const end = addDays(start, 4);
 
+// Start from an empty database so runs never inherit each other's data. Emulator-only endpoint.
+const wipe = await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+if (!wipe.ok) throw new Error(`Could not clear the Firestore emulator: ${wipe.status}`);
+
 const raka = await user('raka@contoh.test', 'Raka');
 const dewi = await user('dewi@contoh.test', 'Dewi');
 await user('luar@contoh.test', 'Orang Luar');
