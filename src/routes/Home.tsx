@@ -3,8 +3,8 @@ import { useItems, usePacking, useTasks } from '../data/hooks';
 import { setCheckin, setRsvp } from '../data/trips';
 import type { Checkin, Item, Rsvp, WithId } from '../data/types';
 import { mapsHref, safeHttpUrl } from '../lib/links';
+import { nextUpcoming } from '../lib/schedule';
 import {
-  dateRange,
   dayIndex,
   formatClock,
   formatDateLong,
@@ -32,10 +32,6 @@ function personState(rsvp: Rsvp, checkin: Checkin | null): string {
   if (rsvp === 'tidak') return 'Nggak ikut';
   if (checkin) return CHECKIN_LABEL[checkin];
   return RSVP_LABEL[rsvp];
-}
-
-function nextItem(items: WithId<Item>[], nowMs: number): WithId<Item> | null {
-  return items.find((i) => i.status !== 'batal' && i.startAt && i.startAt.toMillis() > nowMs) ?? null;
 }
 
 function MeetupStub() {
@@ -85,7 +81,7 @@ function Cover({ kicker, children }: { kicker: string; children?: React.ReactNod
 function TodayPlan({ items, today, nowMs }: { items: WithId<Item>[]; today: string; nowMs: number }) {
   const { tripId } = useTripCtx();
   const todays = items.filter((i) => i.date === today);
-  const next = nextItem(todays, nowMs);
+  const next = nextUpcoming(todays, nowMs);
   if (todays.length === 0) {
     return (
       <div className="empty">
@@ -226,8 +222,8 @@ export function Home() {
   const phase = tripPhase({ targetAt: trip.target.at.toDate(), startDate: trip.startDate, endDate: trip.endDate, tz: trip.tz }, now);
   const today = todayInTz(now, trip.tz);
   const allItems = items.data ?? [];
-  const totalDays = dateRange(trip.startDate, trip.endDate).length;
-  const next = nextItem(allItems.filter((i) => i.date === today), nowMs);
+  const totalDays = dayIndex(trip.startDate, trip.endDate);
+  const next = nextUpcoming(allItems.filter((i) => i.date === today), nowMs);
   const imminent = phase === 'sebelum' && targetMs - nowMs < 3600000;
 
   let cover: React.ReactNode;
@@ -249,7 +245,7 @@ export function Home() {
       <Cover kicker={`Hari ke-${dayIndex(trip.startDate, today)} dari ${totalDays} · ${formatDateLong(today)}`}>
         {next ? (
           <p className="cover-target" style={{ fontSize: 20 }}>
-            Berikutnya {formatClock(next.startLocal ?? '')} {tzShortLabel(trip.tz, now)}: {next.title}
+            Berikutnya {formatClock(next.startLocal ?? '')} {tzShortLabel(next.tz || trip.tz, next.startAt!.toDate())}: {next.title}
             <span style={{ display: 'block', fontWeight: 400 }}>{shortRemaining(next.startAt!.toMillis(), nowMs)}</span>
           </p>
         ) : (

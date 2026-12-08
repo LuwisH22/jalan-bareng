@@ -39,7 +39,7 @@ export function NetworkLine({ status }: { status: SnapStatus }) {
   if (!online) {
     text = persistentCacheOn
       ? 'Offline. Kamu melihat data terakhir yang tersimpan di perangkat ini. Perubahan dikirim saat online.'
-      : 'Offline. Perubahan baru dikirim saat online lagi.';
+      : 'Offline. Perubahan dikirim saat sinyal kembali. Perangkat ini tidak menyimpan data trip, jadi perubahan yang belum terkirim hilang kalau aplikasi ditutup.';
   } else if (status === 'pending') {
     text = 'Menyimpan perubahan…';
   } else if (status === 'cache') {

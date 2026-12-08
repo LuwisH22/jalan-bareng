@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInvites } from '../data/hooks';
-import { createInvite, inviteLink, renewInvite, requestInviteEmail, revokeInvite } from '../data/invites';
+import { createInvite, inviteLink, newInviteId, renewInvite, requestInviteEmail, revokeInvite } from '../data/invites';
 import { removeMember, setMemberName, setRole } from '../data/trips';
 import type { Invite, Member, Role, WithId } from '../data/types';
 import { isPlausibleEmail, normalizeEmail } from '../lib/email';
@@ -36,16 +36,16 @@ function InviteForm() {
   const [email, setEmail] = useState('');
   const [role, setRoleValue] = useState<Exclude<Role, 'owner'>>('member');
   const [created, setCreated] = useState<{ id: string; email: string } | null>(null);
-  const create = useAction(async () => {
-    const id = await createInvite(tripId, trip.name, email, role, user.uid);
-    setCreated({ id, email: normalizeEmail(email) });
-    setEmail('');
-  });
+  const create = useAction((id: string) => createInvite(tripId, id, trip.name, email, role, user.uid));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!isPlausibleEmail(email)) return create.setError('Periksa lagi alamat emailnya.');
-    await create.run();
+    const id = newInviteId(tripId);
+    if (await create.run(id)) {
+      setCreated({ id, email: normalizeEmail(email) });
+      setEmail('');
+    }
   }
 
   return (

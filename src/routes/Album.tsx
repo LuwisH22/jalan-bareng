@@ -26,16 +26,18 @@ function AlbumLinks() {
   const [date, setDate] = useState(() => defaultDay(days, todayInTz(new Date(nowMs), trip.tz)));
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
-  const add = useAction(async () => {
-    await addAlbum(tripId, { date, title: title.trim() || `Foto hari ke-${dayIndex(trip.startDate, date)}`, driveUrl: url.trim() }, actor);
-    setTitle('');
-    setUrl('');
-  }, 'Album disimpan');
+  const add = useAction(
+    () => addAlbum(tripId, { date, title: title.trim() || `Foto hari ke-${dayIndex(trip.startDate, date)}`, driveUrl: url.trim() }, actor),
+    'Album disimpan',
+  );
   const list = albums.data ?? [];
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     if (!safeHttpUrl(url)) return add.setError('Tempel tautan album yang diawali https://');
-    add.run();
+    if (await add.run()) {
+      setTitle('');
+      setUrl('');
+    }
   }
   return (
     <section aria-labelledby="alb-h">
@@ -103,11 +105,15 @@ function Highlights() {
   const [date, setDate] = useState(() => defaultDay(days, todayInTz(new Date(nowMs), trip.tz)));
   const [text, setText] = useState('');
   const [url, setUrl] = useState('');
-  const add = useAction(async () => {
-    await addHighlight(tripId, { date, text: text.trim(), driveUrl: safeHttpUrl(url) ?? '' }, actor);
-    setText('');
-    setUrl('');
-  }, 'Momen disimpan');
+  const add = useAction(() => addHighlight(tripId, { date, text: text.trim(), driveUrl: safeHttpUrl(url) ?? '' }, actor), 'Momen disimpan');
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    if (await add.run()) {
+      setText('');
+      setUrl('');
+    }
+  }
   const list = highlights.data ?? [];
   return (
     <section className="section" aria-labelledby="hl-h">
@@ -141,7 +147,7 @@ function Highlights() {
           })}
         </ul>
       </StateBlock>
-      <form className="form" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); if (text.trim()) add.run(); }}>
+      <form className="form" style={{ marginTop: 12 }} onSubmit={submit}>
         <div className="field">
           <label htmlFor="hl-day">Hari</label>
           <select id="hl-day" value={date} onChange={(e) => setDate(e.target.value)}>

@@ -3,7 +3,9 @@ import {
   balances,
   convertToIdr,
   formatAmount,
+  formatRate,
   parseAmount,
+  parseRate,
   splitEqual,
   suggestTransfers,
   validateShares,
@@ -97,5 +99,40 @@ describe('convertToIdr', () => {
   it('returns null when the rate is missing or invalid', () => {
     expect(convertToIdr(45000, 'THB', {})).toBeNull();
     expect(convertToIdr(45000, 'THB', { THB: 'abc' })).toBeNull();
+  });
+});
+
+describe('parseRate', () => {
+  it('reads Indonesian thousands dots and decimal comma', () => {
+    expect(parseRate('16.000')).toBe('16000');
+    expect(parseRate('16.250,5')).toBe('16250.5');
+    expect(parseRate('445,50')).toBe('445.5');
+    expect(parseRate('1.234.567,123456')).toBe('1234567.123456');
+    expect(parseRate(' 470 ')).toBe('470');
+  });
+  it('still reads a dot followed by other than three digits as a decimal point', () => {
+    expect(parseRate('445.50')).toBe('445.5');
+    expect(parseRate('0.0115')).toBe('0.0115');
+  });
+  it('rejects zero, negatives and malformed input', () => {
+    expect(parseRate('0')).toBeNull();
+    expect(parseRate('0,000')).toBeNull();
+    expect(parseRate('-5')).toBeNull();
+    expect(parseRate('')).toBeNull();
+    expect(parseRate('16.00.0')).toBeNull();
+    expect(parseRate('1,2,3')).toBeNull();
+    expect(parseRate('1,1234567')).toBeNull();
+    expect(parseRate('abc')).toBeNull();
+  });
+  it('the stored value converts as expected', () => {
+    expect(convertToIdr(100, 'USD', { USD: parseRate('16.000')! })).toBe(16000);
+  });
+});
+
+describe('formatRate', () => {
+  it('shows a stored rate the Indonesian way', () => {
+    expect(formatRate('16250.5')).toBe('16.250,5');
+    expect(formatRate('16000')).toBe('16.000');
+    expect(formatRate('445.50')).toBe('445,5');
   });
 });

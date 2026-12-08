@@ -21,13 +21,15 @@ import {
   convertToIdr,
   CURRENCIES,
   formatAmount,
+  formatRate,
   parseAmount,
+  parseRate,
   splitEqual,
   suggestTransfers,
   validateShares,
 } from '../lib/money';
 import { formatDateShort, todayInTz } from '../lib/time';
-import { explainError, StateBlock, useAction, useToast } from '../ui/feedback';
+import { explainError, StateBlock, useAction, useQueuedWrite, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
 import { useTripCtx } from './TripShell';
@@ -51,6 +53,7 @@ function ExpenseForm({ expense, onDone }: { expense: WithId<Expense> | null; onD
   const [receipt, setReceipt] = useState(expense?.receiptUrl ?? '');
   const [conflict, setConflict] = useState<string | null>(null);
   const toast = useToast();
+  const queued = useQueuedWrite();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,13 +93,19 @@ function ExpenseForm({ expense, onDone }: { expense: WithId<Expense> | null; onD
     };
     setBusy(true);
     try {
-      if (expense) await updateExpense(tripId, expense.id, expense.version, input, actor);
-      else await createExpense(tripId, input, actor);
-      toast('Pengeluaran disimpan');
+      if (expense) {
+        // A transaction needs the server, so this one waits for a real answer.
+        await updateExpense(tripId, expense.id, expense.version, input, actor);
+        toast('Pengeluaran disimpan');
+      } else if ((await queued(createExpense(tripId, input, actor))) === 'saved') {
+        toast('Pengeluaran disimpan');
+      }
       onDone();
     } catch (err) {
       if (err instanceof EditConflict) {
         setConflict(err.latestBy ? nameOf(err.latestBy) : 'orang lain');
+      } else if ((err as { code?: string })?.code?.includes('unavailable')) {
+        setError('Mengubah pengeluaran butuh sinyal, supaya tidak menimpa perubahan orang lain. Coba lagi saat online.');
       } else setError(explainError(err));
     } finally {
       setBusy(false);
@@ -205,16 +214,35 @@ function ExpenseForm({ expense, onDone }: { expense: WithId<Expense> | null; onD
 
 function RateEditor({ currency }: { currency: string }) {
   const { trip, tripId, canEdit } = useTripCtx();
-  const [value, setValue] = useState(trip.fxRates?.[currency] ?? '');
-  const save = useAction(() => setFxRate(tripId, currency, value.replace(',', '.').trim()), 'Kurs disimpan');
+  const stored = trip.fxRates?.[currency] ?? '';
+  const [value, setValue] = useState(stored ? formatRate(stored) : '');
+  const parsed = parseRate(value);
+  const save = useAction((rate: string) => setFxRate(tripId, currency, rate), 'Kurs disimpan');
   if (!canEdit) {
-    return <p className="small muted">1 {currency} = {trip.fxRates?.[currency] ? `${trip.fxRates[currency]} IDR` : 'kurs belum diisi editor'}</p>;
+    return <p className="small muted">1 {currency} = {stored ? `${formatRate(stored)} IDR` : 'kurs belum diisi editor'}</p>;
   }
+  const typed = value.trim() !== '';
+  const hintId = `fx-${currency}-hint`;
   return (
-    <form className="row-main" onSubmit={(e) => { e.preventDefault(); save.run(); }}>
-      <label htmlFor={`fx-${currency}`} className="grow small">Kurs 1 {currency} dalam rupiah</label>
-      <input id={`fx-${currency}`} inputMode="decimal" style={{ width: 120 }} value={value} onChange={(e) => setValue(e.target.value)} placeholder="470,00" />
-      <button className="btn btn-sm" disabled={save.busy || !/^\d+([.,]\d{1,6})?$/.test(value.trim())}>Simpan</button>
+    <form onSubmit={(e) => { e.preventDefault(); if (parsed) save.run(parsed); }} noValidate>
+      <div className="row-main">
+        <label htmlFor={`fx-${currency}`} className="grow small">Kurs 1 {currency} dalam rupiah</label>
+        <input
+          id={`fx-${currency}`}
+          inputMode="decimal"
+          style={{ width: 120 }}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="16.250"
+          aria-invalid={typed && !parsed}
+          aria-describedby={typed ? hintId : undefined}
+        />
+        <button className="btn btn-sm" disabled={save.busy || !parsed || parsed === stored}>Simpan</button>
+      </div>
+      {typed && (parsed
+        ? <p id={hintId} className="small muted">Terbaca: 1 {currency} = {formatRate(parsed)} IDR</p>
+        : <p id={hintId} className="error-text">Kurs harus angka lebih dari 0, misalnya 16.250 atau 445,50.</p>)}
+      {save.error && <p className="error-text" role="alert">{save.error}</p>}
     </form>
   );
 }
@@ -223,9 +251,9 @@ function Balances({ expenses }: { expenses: WithId<Expense>[] }) {
   const { tripId, trip, me, nameOf, actor } = useTripCtx();
   const settlements = useSettlements(tripId);
   const [inIdr, setInIdr] = useState(false);
-  const toast = useToast();
   const record = useAction((s: { fromUid: string; toUid: string; amountMinor: number; currency: string }) => recordSettlement(tripId, s, actor), 'Transfer dicatat');
   const confirm = useAction((id: string) => confirmSettlement(tripId, id), 'Transfer dikonfirmasi');
+  const remove = useAction((id: string) => deleteSettlement(tripId, id), 'Catatan transfer dihapus');
   const sList = settlements.data ?? [];
   const bal = balances(expenses, sList);
   const currencies = Object.keys(bal).sort();
@@ -296,7 +324,7 @@ function Balances({ expenses }: { expenses: WithId<Expense>[] }) {
           );
         })}
       </StateBlock>
-      {(record.error || confirm.error) && <p className="error-text">{record.error || confirm.error}</p>}
+      {(record.error || confirm.error || remove.error) && <p className="error-text" role="alert">{record.error || confirm.error || remove.error}</p>}
       {sList.length > 0 && (
         <details className="section">
           <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontWeight: 700 }}>Riwayat transfer ({sList.length})</summary>
@@ -311,8 +339,9 @@ function Balances({ expenses }: { expenses: WithId<Expense>[] }) {
                   {s.status === 'dicatat' && s.toUid === me.uid && (
                     <button className="btn btn-sm" onClick={() => confirm.run(s.id)}>Konfirmasi diterima</button>
                   )}
+                  {/* Same condition as the Rules: only whoever recorded it, while it is unconfirmed. */}
                   {s.status === 'dicatat' && s.createdBy === me.uid && (
-                    <button className="btn btn-sm btn-danger" onClick={async () => { await deleteSettlement(tripId, s.id); toast('Catatan transfer dihapus'); }}>Hapus</button>
+                    <button className="btn btn-sm btn-danger" disabled={remove.busy} onClick={() => remove.run(s.id)}>Hapus</button>
                   )}
                 </div>
               </li>
@@ -333,8 +362,7 @@ function BudgetSection({ expenses }: { expenses: WithId<Expense>[] }) {
   const add = useAction(async () => {
     const minor = parseAmount(amount, 'IDR');
     if (minor === null) throw new Error('invalid');
-    await addBudget(tripId, { uid: forAll && canEdit ? null : me.uid, category, amountMinor: minor, currency: 'IDR' });
-    setAmount('');
+    return addBudget(tripId, { uid: forAll && canEdit ? null : me.uid, category, amountMinor: minor, currency: 'IDR' });
   });
   const lines = budget.data ?? [];
   const spentMine = (cat: string) => expenses.filter((e) => e.currency === 'IDR' && e.category === cat).reduce((s, e) => s + (e.shares[me.uid] ?? 0), 0);
@@ -363,7 +391,7 @@ function BudgetSection({ expenses }: { expenses: WithId<Expense>[] }) {
           ))}
         </ul>
       </StateBlock>
-      <form className="form" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); add.run(); }}>
+      <form className="form" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (await add.run()) setAmount(''); }}>
         <div className="form-row">
           <div className="field">
             <label htmlFor="bg-cat">Kategori</label>
@@ -389,7 +417,7 @@ function BudgetSection({ expenses }: { expenses: WithId<Expense>[] }) {
 export function Patungan() {
   const { tripId, me, canEdit, nameOf } = useTripCtx();
   const expenses = useExpenses(tripId);
-  const toast = useToast();
+  const removeExpense = useAction((id: string) => deleteExpense(tripId, id), 'Pengeluaran dihapus');
   const [editing, setEditing] = useState<WithId<Expense> | 'new' | null>(null);
   const list = expenses.data ?? [];
   const totals = list.reduce<Record<string, number>>((acc, e) => ({ ...acc, [e.currency]: (acc[e.currency] ?? 0) + e.amountMinor }), {});
@@ -433,10 +461,9 @@ export function Patungan() {
                         {mayEdit && (
                           <button
                             className="link-btn small"
-                            onClick={async () => {
-                              if (!confirm(`Hapus "${e.title}"?`)) return;
-                              await deleteExpense(tripId, e.id);
-                              toast('Pengeluaran dihapus');
+                            disabled={removeExpense.busy}
+                            onClick={() => {
+                              if (confirm(`Hapus "${e.title}"?`)) void removeExpense.run(e.id);
                             }}
                           >
                             Hapus
@@ -448,6 +475,7 @@ export function Patungan() {
                 })}
               </ul>
             </StateBlock>
+            {removeExpense.error && <p className="error-text" role="alert">{removeExpense.error}</p>}
           </section>
         </div>
         <BudgetSection expenses={list} />

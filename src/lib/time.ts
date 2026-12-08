@@ -163,8 +163,11 @@ export function addDays(date: string, n: number): string {
   return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
 }
 
+/** Most days a trip lists, so a mistyped end date cannot render hundreds of day tabs. */
+export const MAX_TRIP_DAYS = 60;
+
 export function dateRange(start: string, end: string): string[] {
   const out: string[] = [];
-  for (let d = start; d <= end && out.length < 60; d = addDays(d, 1)) out.push(d);
+  for (let d = start; d <= end && out.length < MAX_TRIP_DAYS; d = addDays(d, 1)) out.push(d);
   return out;
 }

@@ -5,7 +5,7 @@ import { addComment, createItem, deleteComment, deleteItem, moveItem, pick, upda
 import type { Item, ItemStatus, WithId } from '../data/types';
 import { mapsHref } from '../lib/links';
 import { orderBetween } from '../lib/order';
-import { dateRange, dayIndex, formatClock, formatDateLong, formatDateShort, todayInTz, tzShortLabel } from '../lib/time';
+import { dateRange, dayIndex, formatClock, formatDateLong, formatDateShort, MAX_TRIP_DAYS, todayInTz, tzShortLabel, zonedToInstant } from '../lib/time';
 import { StateBlock, useAction, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
@@ -97,10 +97,7 @@ function Comments({ itemId }: { itemId: string }) {
   const { tripId, actor, canEdit } = useTripCtx();
   const comments = useComments(tripId, itemId);
   const [text, setText] = useState('');
-  const send = useAction(async () => {
-    await addComment(tripId, itemId, actor, text);
-    setText('');
-  });
+  const send = useAction(() => addComment(tripId, itemId, actor, text));
   const list = comments.data ?? [];
   return (
     <section className="section" aria-labelledby="c-h">
@@ -118,7 +115,7 @@ function Comments({ itemId }: { itemId: string }) {
           ))}
         </ul>
       </StateBlock>
-      <form className="form" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); if (text.trim()) send.run(); }}>
+      <form className="form" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (text.trim() && (await send.run())) setText(''); }}>
         <div className="field">
           <label htmlFor="c-text">Tulis komentar</label>
           <textarea id="c-text" value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} style={{ minHeight: 64 }} />
@@ -163,21 +160,18 @@ function ItemDetail({
   const [editing, setEditing] = useState(false);
   // Diff against what the form started from, so fields someone else changed meanwhile are not overwritten.
   const [base, setBase] = useState(item);
-  const save = useAction(async (v: ItemInput) => {
-    await updateItem(tripId, { ...base, version: item.version }, v, actor);
-    setEditing(false);
-  }, 'Kegiatan disimpan');
+  const save = useAction((v: ItemInput) => updateItem(tripId, { ...base, version: item.version }, v, actor), 'Kegiatan disimpan');
   const remove = useAction(() => deleteItem(tripId, item, actor));
   const maps = mapsHref(item.location, item.mapsUrl);
 
   if (editing) {
-    return <ItemForm initial={pick(base)} days={days} onSave={(v) => save.run(v)} onCancel={() => setEditing(false)} busy={save.busy} error={save.error} />;
+    return <ItemForm initial={pick(base)} days={days} onSave={async (v) => { if (await save.run(v)) setEditing(false); }} onCancel={() => setEditing(false)} busy={save.busy} error={save.error} />;
   }
   return (
     <div>
       <p className="stub-line">
         {formatDateLong(item.date)}
-        {item.startLocal && ` · ${formatClock(item.startLocal)}${item.endLocal ? `–${formatClock(item.endLocal)}` : ''} ${tzShortLabel(item.tz, new Date())}`}
+        {item.startLocal && ` · ${formatClock(item.startLocal)}${item.endLocal ? `–${formatClock(item.endLocal)}` : ''} ${tzShortLabel(item.tz, item.startAt?.toDate() ?? zonedToInstant(item.date, item.startLocal, item.tz))}`}
       </p>
       {item.tz !== trip.tz && <p className="small muted">Zona waktu {item.tz}</p>}
       <p className={`status-word ${item.status}`} style={{ marginTop: 4 }}>{STATUS_LABEL[item.status]}</p>
@@ -223,10 +217,9 @@ export function Jadwal() {
   const all = items.data ?? [];
   const list = all.filter((i) => i.date === day);
   const open = all.find((i) => i.id === openId) ?? null;
-  const create = useAction(async (v: ItemInput) => {
+  const create = useAction((v: ItemInput) => {
     const sameDay = all.filter((i) => i.date === v.date);
-    await createItem(tripId, v, orderBetween(sameDay.at(-1)?.order ?? null, null), actor);
-    setAdding(false);
+    return createItem(tripId, v, orderBetween(sameDay.at(-1)?.order ?? null, null), actor);
   }, 'Kegiatan ditambahkan');
   const move = useAction((item: WithId<Item>, date: string, order: number) => moveItem(tripId, item, date, order, actor));
 
@@ -277,10 +270,15 @@ export function Jadwal() {
         ))}
       </div>
 
+      {dayIndex(trip.startDate, trip.endDate) > MAX_TRIP_DAYS && (
+        <p className="small muted" style={{ marginBottom: 12 }}>
+          Trip ini lebih dari {MAX_TRIP_DAYS} hari. Jadwal hanya menampilkan {MAX_TRIP_DAYS} hari pertama.
+        </p>
+      )}
       <h2 style={{ marginBottom: 12 }}>
         Hari ke-{dayIndex(trip.startDate, day)} · {formatDateLong(day)}
       </h2>
-      <p className="small muted" style={{ marginBottom: 12 }}>Jam ditulis menurut waktu {trip.destination} ({tzShortLabel(trip.tz, new Date(nowMs))}).</p>
+      <p className="small muted" style={{ marginBottom: 12 }}>Jam ditulis menurut waktu {trip.destination} ({tzShortLabel(trip.tz, zonedToInstant(day, '12:00', trip.tz))}).</p>
 
       <StateBlock
         status={items.status}
@@ -339,7 +337,7 @@ export function Jadwal() {
         <ItemForm
           initial={{ title: '', date: day, startLocal: null, endLocal: null, tz: trip.tz, location: '', mapsUrl: '', notes: '', status: 'wacana' }}
           days={days}
-          onSave={(v) => create.run(v)}
+          onSave={async (v) => { if (await create.run(v)) setAdding(false); }}
           onCancel={() => setAdding(false)}
           busy={create.busy}
           error={create.error}

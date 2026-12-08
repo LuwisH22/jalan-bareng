@@ -144,6 +144,48 @@ export function suggestTransfers(balance: Record<string, number>): Transfer[] {
   return out;
 }
 
+const RATE_DECIMALS = 6;
+
+/**
+ * Reads a typed exchange rate the Indonesian way: dots group thousands, a comma starts the
+ * decimals ("16.250,5"). Without a comma, a single dot followed by anything other than three
+ * digits is taken as a decimal point ("445.50"). Returns the stored form ("16250.5"), or null
+ * for anything malformed, zero or negative.
+ */
+export function parseRate(input: string): string | null {
+  const raw = input.replace(/\s/g, '');
+  if (!raw || !/^[0-9.,]+$/.test(raw)) return null;
+  let intPart: string;
+  let frac = '';
+  const commas = raw.split(',');
+  if (commas.length > 2) return null;
+  if (commas.length === 2) {
+    if (!/^\d{1,3}(\.\d{3})*$|^\d+$/.test(commas[0])) return null;
+    intPart = commas[0].replace(/\./g, '');
+    frac = commas[1];
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(raw)) {
+    intPart = raw.replace(/\./g, '');
+  } else {
+    const dots = raw.split('.');
+    if (dots.length > 2) return null;
+    intPart = dots[0];
+    frac = dots[1] ?? '';
+  }
+  if (!/^\d+$/.test(intPart) || (frac && !/^\d+$/.test(frac)) || frac.length > RATE_DECIMALS) return null;
+  intPart = intPart.replace(/^0+(?=\d)/, '');
+  frac = frac.replace(/0+$/, '');
+  if (/^0+$/.test(intPart) && !frac) return null;
+  return frac ? `${intPart}.${frac}` : intPart;
+}
+
+/** A stored rate ("16250.5") as Indonesians write it ("16.250,5"). */
+export function formatRate(stored: string): string {
+  const [intPart, frac = ''] = stored.split('.');
+  const whole = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const trimmed = frac.replace(/0+$/, '');
+  return trimmed ? `${whole},${trimmed}` : whole;
+}
+
 /** Rate is IDR per one major unit as a decimal string ("445.50"). Rounds half away from zero. */
 export function convertToIdr(minor: number, currency: string, rates: Record<string, string>): number | null {
   if (currency === 'IDR') return minor;

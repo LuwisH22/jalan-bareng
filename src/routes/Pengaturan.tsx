@@ -51,11 +51,12 @@ function PushPanel({ uid, channel }: { uid: string; channel: NotifyChannel }) {
       }
       throw e;
     }
-  }, 'Notifikasi aktif di perangkat ini');
+  }, 'Notifikasi aktif di perangkat ini', { waitForServer: true });
   const disable = useAction(async () => {
     await disablePush(uid);
     setHere(false);
-  }, 'Notifikasi dimatikan di perangkat ini');
+  }, 'Notifikasi dimatikan di perangkat ini', { waitForServer: true });
+  const drop = useAction((id: string) => removeDevice(uid, id), 'Perangkat dilepas');
   const list = devices.data ?? [];
   const wantsPush = channel === 'push' || channel === 'both';
   const thisId = deviceId();
@@ -88,7 +89,7 @@ function PushPanel({ uid, channel }: { uid: string; channel: NotifyChannel }) {
           <button className="btn btn-sm" onClick={() => disable.run()} disabled={disable.busy}>Matikan di sini</button>
         </div>
       )}
-      {(enable.error || disable.error) && <p className="error-text" role="alert">{enable.error ?? disable.error}</p>}
+      {(enable.error || disable.error || drop.error) && <p className="error-text" role="alert">{enable.error ?? disable.error ?? drop.error}</p>}
 
       {(support === 'ok' || list.length > 0) && (
       <StateBlock status={devices.status} empty={list.length === 0} emptyText="Belum ada perangkat yang menerima push.">
@@ -100,7 +101,7 @@ function PushPanel({ uid, channel }: { uid: string; channel: NotifyChannel }) {
                   {d.label}
                   {d.id === thisId && <span className="small muted"> · perangkat ini</span>}
                 </span>
-                <button className="icon-btn" aria-label={`Lepas ${d.label}${d.id === thisId ? ' (perangkat ini)' : ''}`} onClick={() => removeDevice(uid, d.id).then(() => d.id === thisId && setHere(false))}>
+                <button className="icon-btn" aria-label={`Lepas ${d.label}${d.id === thisId ? ' (perangkat ini)' : ''}`} disabled={drop.busy || disable.busy} onClick={() => (d.id === thisId ? disable.run() : drop.run(d.id))}>
                   <Icon name="close" size={20} />
                 </button>
               </div>

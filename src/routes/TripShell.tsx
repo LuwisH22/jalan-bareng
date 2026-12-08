@@ -105,6 +105,7 @@ export function TripShell({ user }: { user: User }) {
     if (localStorage.getItem('jb.lastTrip') === tripId) localStorage.removeItem('jb.lastTrip');
     return <NoAccess user={user} />;
   }
+  if ((!trip.data && trip.status === 'error') || (!members.data && members.status === 'error')) return <LoadError />;
   if (!trip.data || !members.data) {
     return (
       <main className="auth-page">
@@ -177,6 +178,21 @@ function NoAccess({ user }: { user: User }) {
         <div className="form">
           <Link className="btn btn-primary" to="/?pilih=1">Lihat trip saya</Link>
           <button className="btn" onClick={() => switchAccount()}>Ganti akun</button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function LoadError() {
+  return (
+    <main className="auth-page">
+      <div className="auth-inner">
+        <h1>Trip ini gagal dimuat</h1>
+        <p className="muted">Ada gangguan saat mengambil data trip. Muat ulang halaman, biasanya langsung beres.</p>
+        <div className="form">
+          <button className="btn btn-primary" onClick={() => location.reload()}>Muat ulang</button>
+          <Link className="btn" to="/?pilih=1">Lihat trip saya</Link>
         </div>
       </div>
     </main>

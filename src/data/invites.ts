@@ -15,14 +15,20 @@ import type { Invite, Role } from './types';
 
 export const INVITE_DAYS = 7;
 
+/** Ids are made on the device, so the link can be shown even while the write waits for signal. */
+export function newInviteId(tripId: string): string {
+  return doc(collection(getDb(), 'trips', tripId, 'invites')).id;
+}
+
 export async function createInvite(
   tripId: string,
+  inviteId: string,
   tripName: string,
   email: string,
   role: Exclude<Role, 'owner'>,
   createdBy: string,
-): Promise<string> {
-  const ref = doc(collection(getDb(), 'trips', tripId, 'invites'));
+): Promise<void> {
+  const ref = doc(getDb(), 'trips', tripId, 'invites', inviteId);
   const invite: Omit<Invite, 'createdAt'> & { createdAt: unknown } = {
     emailLower: normalizeEmail(email),
     role,
@@ -36,7 +42,6 @@ export async function createInvite(
     emailRequested: false,
   };
   await setDoc(ref, invite);
-  return ref.id;
 }
 
 export function inviteLink(tripId: string, inviteId: string): string {

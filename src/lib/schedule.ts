@@ -23,3 +23,19 @@ export function describeScheduleChange(before: Slot | null, after: Slot): string
   }
   return null;
 }
+
+type Timed = { status: ItemStatus; startAt: { toMillis(): number } | null };
+
+/**
+ * The plan that starts soonest after now, by absolute start (each item's startAt already
+ * accounts for its own zone). Manual order on the day does not matter here.
+ */
+export function nextUpcoming<T extends Timed>(items: T[], nowMs: number): T | null {
+  let best: T | null = null;
+  for (const i of items) {
+    if (i.status === 'batal' || !i.startAt) continue;
+    const ms = i.startAt.toMillis();
+    if (ms > nowMs && (!best || ms < best.startAt!.toMillis())) best = i;
+  }
+  return best;
+}

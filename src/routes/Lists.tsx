@@ -29,10 +29,7 @@ function Packing() {
   const { tripId, me } = useTripCtx();
   const packing = usePacking(tripId, me.uid);
   const [title, setTitle] = useState('');
-  const add = useAction(async () => {
-    await addPacking(tripId, me.uid, title);
-    setTitle('');
-  });
+  const add = useAction(() => addPacking(tripId, me.uid, title));
   const list = packing.data ?? [];
   const done = list.filter((p) => p.done).length;
   return (
@@ -57,7 +54,7 @@ function Packing() {
           ))}
         </ul>
       </StateBlock>
-      <form className="row-main" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); if (title.trim()) add.run(); }}>
+      <form className="row-main" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (title.trim() && (await add.run())) setTitle(''); }}>
         <label htmlFor="pack-new" className="visually-hidden">Barang baru</label>
         <input id="pack-new" className="grow" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Tambah barang" />
         <button className="btn" disabled={!title.trim() || add.busy}>Tambah</button>
@@ -72,11 +69,7 @@ function Tasks() {
   const [title, setTitle] = useState('');
   const [assignee, setAssignee] = useState('');
   const [due, setDue] = useState('');
-  const add = useAction(async () => {
-    await addTask(tripId, { title, assigneeUid: assignee || null, dueDate: due || null }, actor);
-    setTitle('');
-    setDue('');
-  });
+  const add = useAction(() => addTask(tripId, { title, assigneeUid: assignee || null, dueDate: due || null }, actor));
   const toggle = useAction((id: string, done: boolean) => setTaskDone(tripId, id, done, actor));
   const list = [...(tasks.data ?? [])].sort((a, b) => Number(a.done) - Number(b.done) || (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9'));
   const done = list.filter((t) => t.done).length;
@@ -116,7 +109,7 @@ function Tasks() {
         </ul>
       </StateBlock>
       {toggle.error && <p className="error-text">{toggle.error}</p>}
-      <form className="form" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); if (title.trim()) add.run(); }}>
+      <form className="form" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (title.trim() && (await add.run())) { setTitle(''); setDue(''); } }}>
         <div className="field">
           <label htmlFor="task-new">Tugas baru</label>
           <input id="task-new" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
@@ -145,11 +138,7 @@ function Wishes() {
   const wishes = useWishes(tripId);
   const [title, setTitle] = useState('');
   const [mapsUrl, setMapsUrl] = useState('');
-  const add = useAction(async () => {
-    await addWish(tripId, { title, mapsUrl, note: '' }, actor);
-    setTitle('');
-    setMapsUrl('');
-  });
+  const add = useAction(() => addWish(tripId, { title, mapsUrl, note: '' }, actor));
   const list = wishes.data ?? [];
   return (
     <section className="section" aria-labelledby="wish-h">
@@ -176,7 +165,7 @@ function Wishes() {
           })}
         </ul>
       </StateBlock>
-      <form className="form" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); if (title.trim()) add.run(); }}>
+      <form className="form" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (title.trim() && (await add.run())) { setTitle(''); setMapsUrl(''); } }}>
         <div className="field">
           <label htmlFor="wish-new">Ide baru</label>
           <input id="wish-new" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
@@ -209,7 +198,7 @@ function PollCard({ poll }: { poll: WithId<Poll> }) {
     const opt = poll.options.find((o) => o.id === inserting)!;
     const date = poll.kind === 'date' && opt.date && days.includes(opt.date) ? opt.date : day;
     const sameDay = (items.data ?? []).filter((i) => i.date === date);
-    await insertWinner(tripId, poll.id, {
+    return insertWinner(tripId, poll.id, {
       title: poll.kind === 'date' ? poll.question : opt.label,
       date,
       startLocal: time || null,
@@ -220,7 +209,6 @@ function PollCard({ poll }: { poll: WithId<Poll> }) {
       notes: `Hasil voting: ${poll.question}`,
       status: 'fix',
     }, orderBetween(sameDay.at(-1)?.order ?? null, null), actor);
-    setInserting(null);
   }, 'Masuk ke jadwal');
   const open = poll.status === 'open';
 
@@ -266,7 +254,7 @@ function PollCard({ poll }: { poll: WithId<Poll> }) {
         </div>
       )}
       <Sheet open={inserting !== null} title="Masukkan ke jadwal" onClose={() => setInserting(null)}>
-        <form className="form" onSubmit={(e) => { e.preventDefault(); insert.run(); }}>
+        <form className="form" onSubmit={async (e) => { e.preventDefault(); if (await insert.run()) setInserting(null); }}>
           <p>{poll.options.find((o) => o.id === inserting)?.label}</p>
           {!(poll.kind === 'date') && (
             <div className="field">
@@ -296,15 +284,14 @@ function NewPoll({ onDone }: { onDone: () => void }) {
   const create = useAction(async () => {
     const opts = options.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 12)
       .map((label, i) => ({ id: `o${i}`, label, ...(kind === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(label) ? { date: label } : {}) }));
-    await createPoll(tripId, { question: question.trim(), kind, options: opts }, actor);
-    onDone();
+    return createPoll(tripId, { question: question.trim(), kind, options: opts }, actor);
   }, 'Voting dibuat');
   const count = options.split('\n').filter((s) => s.trim()).length;
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     if (!question.trim()) return create.setError('Tulis pertanyaannya.');
     if (count < 2) return create.setError('Butuh minimal dua pilihan.');
-    create.run();
+    if (await create.run()) onDone();
   }
   return (
     <form className="form" onSubmit={submit} noValidate>

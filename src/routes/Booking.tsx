@@ -82,16 +82,15 @@ function BookingForm({ booking, onDone }: { booking: WithId<BookingT> | null; on
       notes: f.notes.trim(),
       forUids: canEdit ? f.forUids : [me.uid],
     };
-    await saveBooking(tripId, booking?.id ?? null, input, actor);
-    onDone();
+    return saveBooking(tripId, booking?.id ?? null, input, actor);
   }, 'Booking disimpan');
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     if (!f.title.trim()) return save.setError('Isi nama booking.');
     if (f.driveUrl && !safeHttpUrl(f.driveUrl)) return save.setError('Tautan Drive tidak valid.');
     if (canEdit && f.forUids.length === 0) return save.setError('Pilih minimal satu orang.');
-    save.run();
+    if (await save.run()) onDone();
   }
 
   return (

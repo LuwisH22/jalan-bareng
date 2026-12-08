@@ -32,9 +32,18 @@ import type {
   WithId,
 } from './types';
 
-function useTripCol<T>(tripId: string | undefined, name: string, ...constraints: QueryConstraint[]) {
-  const key = tripId ? `${name}:${tripId}:${constraints.length}` : null;
-  return useSnap<WithId<T>[]>(key, () => query(collection(getDb(), 'trips', tripId!, name), ...constraints));
+type ColSpec = { orderBy?: [field: string, dir?: 'asc' | 'desc'][]; limit: number };
+
+/**
+ * The listener key is the collection path plus the whole query shape, so two screens asking
+ * for the same collection in different ways never share one listener.
+ */
+function useTripCol<T>(tripId: string | undefined, name: string, spec: ColSpec) {
+  const key = tripId ? `trips/${tripId}/${name}?${JSON.stringify(spec)}` : null;
+  return useSnap<WithId<T>[]>(key, () => {
+    const constraints: QueryConstraint[] = (spec.orderBy ?? []).map(([f, dir]) => orderBy(f, dir ?? 'asc'));
+    return query(collection(getDb(), 'trips', tripId!, name), ...constraints, limit(spec.limit));
+  });
 }
 
 export function useTrip(tripId: string | undefined) {
@@ -42,51 +51,51 @@ export function useTrip(tripId: string | undefined) {
 }
 
 export function useMembers(tripId: string | undefined) {
-  return useTripCol<Member>(tripId, 'members', limit(50));
+  return useTripCol<Member>(tripId, 'members', { limit: 50 });
 }
 
 export function useItems(tripId: string | undefined) {
-  return useTripCol<Item>(tripId, 'items', orderBy('date'), orderBy('order'), limit(500));
+  return useTripCol<Item>(tripId, 'items', { orderBy: [['date'], ['order']], limit: 500 });
 }
 
 export function useBookings(tripId: string | undefined) {
-  return useTripCol<Booking>(tripId, 'bookings', limit(200));
+  return useTripCol<Booking>(tripId, 'bookings', { limit: 200 });
 }
 
 export function useExpenses(tripId: string | undefined) {
-  return useTripCol<Expense>(tripId, 'expenses', orderBy('date', 'desc'), limit(500));
+  return useTripCol<Expense>(tripId, 'expenses', { orderBy: [['date', 'desc']], limit: 500 });
 }
 
 export function useSettlements(tripId: string | undefined) {
-  return useTripCol<Settlement>(tripId, 'settlements', limit(300));
+  return useTripCol<Settlement>(tripId, 'settlements', { limit: 300 });
 }
 
 export function useBudget(tripId: string | undefined) {
-  return useTripCol<BudgetLine>(tripId, 'budget', limit(200));
+  return useTripCol<BudgetLine>(tripId, 'budget', { limit: 200 });
 }
 
 export function useTasks(tripId: string | undefined) {
-  return useTripCol<Task>(tripId, 'tasks', limit(200));
+  return useTripCol<Task>(tripId, 'tasks', { limit: 200 });
 }
 
 export function useWishes(tripId: string | undefined) {
-  return useTripCol<Wish>(tripId, 'wishes', limit(200));
+  return useTripCol<Wish>(tripId, 'wishes', { limit: 200 });
 }
 
 export function usePolls(tripId: string | undefined) {
-  return useTripCol<Poll>(tripId, 'polls', limit(50));
+  return useTripCol<Poll>(tripId, 'polls', { limit: 50 });
 }
 
 export function useAlbums(tripId: string | undefined) {
-  return useTripCol<AlbumLink>(tripId, 'albums', limit(200));
+  return useTripCol<AlbumLink>(tripId, 'albums', { limit: 200 });
 }
 
 export function useHighlights(tripId: string | undefined) {
-  return useTripCol<Highlight>(tripId, 'highlights', limit(300));
+  return useTripCol<Highlight>(tripId, 'highlights', { limit: 300 });
 }
 
 export function useInvites(tripId: string | undefined, enabled: boolean) {
-  return useTripCol<Invite>(enabled ? tripId : undefined, 'invites', orderBy('createdAt', 'desc'), limit(50));
+  return useTripCol<Invite>(enabled ? tripId : undefined, 'invites', { orderBy: [['createdAt', 'desc']], limit: 50 });
 }
 
 export function useVotes(tripId: string | undefined, pollId: string) {

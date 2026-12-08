@@ -13,7 +13,7 @@ import {
 import type { Trip } from '../data/types';
 import { zonedParts } from '../lib/time';
 import { isDriveUrl } from '../lib/links';
-import { explainError, useToast } from '../ui/feedback';
+import { explainError, useQueuedWrite, useToast } from '../ui/feedback';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
 import { useTripCtx } from './TripShell';
 import { ExtraCountdownEditor } from './ExtraCountdowns';
@@ -195,6 +195,7 @@ export function TripNew({ user }: { user: User }) {
 export function TripSettings() {
   const { trip, tripId, isOwner, actor } = useTripCtx();
   const toast = useToast();
+  const queued = useQueuedWrite();
   const navigate = useNavigate();
   const original: TripInput = {
     name: trip.name,
@@ -217,10 +218,11 @@ export function TripSettings() {
     setError(null);
     try {
       const infoKeys = ['name', 'destination', 'tz', 'startDate', 'endDate'] as const;
-      if (infoKeys.some((k) => value[k] !== original[k])) await updateTripInfo(tripId, value);
-      if (JSON.stringify(value.target) !== JSON.stringify(original.target)) await updateTarget(tripId, value.target, original.target, actor);
-      if (JSON.stringify(normalizedCover(value.cover)) !== JSON.stringify(original.cover)) await updateCover(tripId, normalizedCover(value.cover));
-      toast('Trip disimpan');
+      const writes: Promise<unknown>[] = [];
+      if (infoKeys.some((k) => value[k] !== original[k])) writes.push(updateTripInfo(tripId, value));
+      if (JSON.stringify(value.target) !== JSON.stringify(original.target)) writes.push(updateTarget(tripId, value.target, original.target, actor));
+      if (JSON.stringify(normalizedCover(value.cover)) !== JSON.stringify(original.cover)) writes.push(updateCover(tripId, normalizedCover(value.cover)));
+      if ((await queued(Promise.all(writes))) === 'saved') toast('Trip disimpan');
       navigate(`/t/${tripId}`);
     } catch (err) {
       setError(explainError(err));

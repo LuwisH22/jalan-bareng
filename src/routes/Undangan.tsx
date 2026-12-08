@@ -45,7 +45,8 @@ export function Undangan({ user }: { user: User }) {
         setView({ kind: 'ready', invite: inv });
       } catch (e) {
         if (!alive) return;
-        // The Rules only reveal an invite to the account it was sent to.
+        // The Rules only reveal an invite to the account it was sent to, and deny a missing one the
+        // same way, so a denial cannot tell "not yours" from "does not exist".
         setView((e as { code?: string }).code === 'permission-denied' ? { kind: 'wrong-account' } : { kind: 'missing' });
       }
     })();
@@ -105,8 +106,11 @@ export function Undangan({ user }: { user: User }) {
     case 'wrong-account':
       body = (
         <>
-          <h1>Undangan ini untuk akun lain</h1>
-          <p>Tautan undangan hanya bisa dipakai oleh email yang diundang. Meneruskan tautan ke orang lain tidak memberi akses.</p>
+          <h1>Undangan ini tidak ada atau untuk akun lain</h1>
+          <p>
+            Tautan undangan hanya bisa dibuka oleh email yang diundang, jadi meneruskannya ke orang lain tidak memberi akses.
+            Kalau kamu memang diundang, masuk dengan email itu. Kalau masih tidak bisa, minta tautan baru ke pemilik trip.
+          </p>
           {signedIn}
           <button className="btn btn-primary btn-wide" onClick={() => switchAccount()}>Masuk dengan email yang diundang</button>
         </>

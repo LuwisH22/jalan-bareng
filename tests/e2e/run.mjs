@@ -68,7 +68,7 @@ try {
   await step('a forwarded link opened by another verified account grants nothing', async () => {
     await login(outsider.page, 'luar@contoh.test');
     await outsider.page.goto(inviteUrl);
-    await outsider.page.getByRole('heading', { name: 'Undangan ini untuk akun lain' }).waitFor();
+    await outsider.page.getByRole('heading', { name: 'Undangan ini tidak ada atau untuk akun lain' }).waitFor();
     await outsider.page.goto(`${BASE}/t/demo-bangkok`);
     await outsider.page.getByRole('heading', { name: 'Kamu sudah tidak punya akses ke trip ini' }).waitFor();
   });
