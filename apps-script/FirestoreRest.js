@@ -8,12 +8,20 @@ function fsBase_() {
   return 'https://firestore.googleapis.com/v1/projects/' + cfg_().projectId + '/databases/(default)/documents';
 }
 
+/**
+ * Auth headers for Google APIs. x-goog-user-project bills quota to the Firebase project;
+ * without it Google uses Apps Script's hidden default project, where these APIs are off.
+ */
+function googleHeaders_() {
+  return { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': cfg_().projectId };
+}
+
 function fsFetch_(method, url, payload) {
   var res = UrlFetchApp.fetch(url, {
     method: method,
     contentType: 'application/json',
     payload: payload ? JSON.stringify(payload) : undefined,
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    headers: googleHeaders_(),
     muteHttpExceptions: true,
   });
   var text = res.getContentText();

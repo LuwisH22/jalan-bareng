@@ -428,7 +428,7 @@ export function Patungan() {
                         <strong className="nums">{formatAmount(e.amountMinor, e.currency)}</strong>
                       </div>
                       <div className="chips" style={{ marginTop: 4 }}>
-                        {receipt && <a className="small" href={receipt} target="_blank" rel="noreferrer">Struk</a>}
+                        {receipt && <a className="small tap-link" href={receipt} target="_blank" rel="noreferrer">Struk</a>}
                         {mayEdit && <button className="link-btn small" onClick={() => setEditing(e)}>Ubah</button>}
                         {mayEdit && (
                           <button

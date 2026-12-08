@@ -166,7 +166,7 @@ function TestSendForTrip({ tripId, uid }: { tripId: string; uid: string }) {
           <div className="field">
             <label htmlFor={`ts-who-${tripId}`}>Kirim ke</label>
             <select id={`ts-who-${tripId}`} value={target} onChange={(e) => setTarget(e.target.value)} required>
-              <option value="">Pilih satu orang</option>
+              <option value="">Pilih orang</option>
               {list.map((m) => <option key={m.uid} value={m.uid}>{m.displayName} ({m.email})</option>)}
             </select>
           </div>

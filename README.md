@@ -1,0 +1,172 @@
+# Jalan Bareng
+
+A private trip planner for a small group of friends. It's invite-only and installs as an app on your phone, with the UI in Indonesian. Home counts down to the meetup. During the trip it shows today's plan, what's next and how to get there. Jadwal, Booking and Patungan (shared costs and who pays whom) update live on everyone's phone.
+
+Everything runs on free tiers: Firebase Spark (Hosting, Auth, Firestore, Cloud Messaging) and a Google Apps Script for reminders. There's no billing account, no Cloud Functions, no Cloud Storage and no paid email or push provider.
+
+## Run it locally (no accounts needed)
+
+Requires Node 20 or newer (built with Node 24) and Java 11+ for the Firebase emulators.
+
+```powershell
+npm install
+copy .env.example .env.local
+npm run emulators
+```
+
+In a second terminal:
+
+```powershell
+npm run seed
+npm run dev
+```
+
+Open http://localhost:5173 and sign in with a seed account. Every seed account's password is `jalan-bareng-123`.
+
+| Email | Role |
+| --- | --- |
+| raka@contoh.test | Trip owner |
+| dewi@contoh.test | Member |
+| luar@contoh.test | Not in the trip (to check the no-access screen) |
+
+`npm run seed` wipes the emulator first, then creates one trip (Jakarta meetup, Bangkok trip) with dates relative to today. Flags:
+
+- `--phase=sebelum` (default): meetup in a few days.
+- `--phase=imminent`: meetup in under an hour.
+- `--phase=berlangsung`: the trip is in progress.
+- `--phase=selesai`: the trip has ended (shows the recap).
+- `--long-title`: a long trip name, for layout checks.
+
+In emulator mode, email verification links appear in the emulator UI at http://localhost:4000/auth, and the verify screen has a shortcut that opens the link for you.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Dev server on port 5173 against the emulators |
+| `npm run build` | Typecheck and production build into `dist/` |
+| `npm run lint` | ESLint over the app, tests, scripts and Apps Script |
+| `npm run typecheck` | TypeScript only |
+| `npm test` | Unit tests (time zones, splits and settlements, countdown, push support, Apps Script planner) |
+| `npm run test:rules` | Firestore Rules tests in the emulator |
+| `npm run test:worker` | The whole Apps Script worker run against the Firestore emulator, with FCM and MailApp faked |
+| `npm run test:e2e` | Two signed-in browsers (owner and member) checking live sync end to end |
+| `npm run test:offline` | Production build with its service worker: offline reading on a trusted device, and the not-saved screen on an untrusted one |
+| `npm run icons` | Re-renders the PNG icons from `scripts/icon.html` |
+
+The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to use Chrome instead. `test:rules`, `test:worker`, `test:e2e` and `test:offline` start their own emulators, so stop `npm run emulators` first.
+
+## What was done here and what needs your accounts
+
+Done and checked in this repo, against the emulators:
+
+- The app, Firestore Rules and indexes, the service worker and the install manifest.
+- The Apps Script worker: H-1 and one-hour meetup reminders, alerts when a fixed plan changes, invite emails and owner test sends. Each send has a delivery key, so a reminder goes out once even when two runs overlap. The worker tests cover overlapping runs, retries, dead push tokens, the email quota and the `ONLY_SEND_TO` allowlist.
+- Two-account live sync, Jakarta and Bangkok time zones, splits with rounding, settlements, and offline behaviour.
+
+Needs your Google account (steps below):
+
+1. A Firebase project on the Spark plan, with Hosting, email/password Auth and Firestore.
+2. The web app config and the Web Push key in `.env.local`.
+3. The Apps Script reminder worker under the same Google account.
+
+### Live checks I could not run
+
+These need real accounts and devices, so nobody has checked them yet:
+
+- Real verification and password-reset emails from Firebase Auth.
+- A real push notification through FCM, on Android Chrome and on an iPhone with the app added to the Home Screen (iOS 16.4 or newer).
+- Installing the PWA on a real Android phone and a real iPhone.
+- A real Apps Script run: OAuth consent, the trigger, MailApp and FCM sends.
+- Drive links opened by a member who wasn't given access in Drive.
+
+## Live setup
+
+### 1. Firebase project (Spark)
+
+1. Go to https://console.firebase.google.com with your personal Gmail and create a project. Skip Google Analytics. Leave the plan on Spark and don't add a billing account.
+2. **Authentication** → Get started → enable **Email/Password**. Leave email link sign-in off. `<project-id>.web.app` and `<project-id>.firebaseapp.com` are already authorized domains.
+3. **Firestore Database** → Create database in production mode. Pick a region close to you (for example `asia-southeast2`, Jakarta). The region can't be changed later.
+4. **Project settings** → Your apps → add a **Web** app. Copy the config values into `.env.local` and set `VITE_USE_EMULATORS=false` (see `.env.example`).
+5. **Project settings** → **Cloud Messaging** → Web configuration → **Generate key pair**. Put the public key in `.env.local` as `VITE_FCM_VAPID_KEY`. Without it the app works, but push stays off and says so in Pengaturan.
+
+### 2. Deploy
+
+```powershell
+npx firebase login
+```
+
+```powershell
+npx firebase use --add
+```
+
+```powershell
+npm run build
+```
+
+```powershell
+npx firebase deploy --only hosting,firestore:rules,firestore:indexes
+```
+
+The app is then live at `https://<project-id>.web.app`. Sign up there with your own email, verify it, and create the trip. Invite friends from **Rombongan** by email. An invite is accepted only by a signed-in, verified account with that exact address (letter case doesn't matter).
+
+To ship an update, run `npm run build` and deploy hosting again. Open apps show "Versi baru sudah siap" and reload only when the person taps it.
+
+### 3. Reminder worker (Google Apps Script)
+
+The worker runs every 10 minutes under your Google account. It reads Firestore and sends push (FCM HTTP v1) and email (MailApp). It authenticates as you through Google OAuth, so it bypasses the Firestore Rules. Keep the script private and don't share edit access.
+
+1. With the same Gmail that owns the Firebase project, create a project at https://script.google.com.
+2. Copy in `apps-script/Core.js`, `FirestoreRest.js`, `Send.js` and `Main.js`. Under Project Settings, turn on **Show "appsscript.json" manifest file**, then replace its contents with `apps-script/appsscript.json`. That file sets the time zone to Asia/Jakarta and lists the scopes:
+   - `datastore`: read and write Firestore.
+   - `firebase.messaging`: send push.
+   - `script.external_request`: call Google APIs.
+   - `script.send_mail`: send email as you.
+   - `script.scriptapp`: install the trigger.
+   - `userinfo.email`
+
+   With clasp instead: copy `apps-script/.clasp.json.example` to `apps-script/.clasp.json`, paste your script ID, then run `npx @google/clasp login` and `npx @google/clasp push` from `apps-script/`.
+3. In the Google Cloud console (https://console.cloud.google.com), for the Firebase project, make sure **Cloud Firestore API** and **Firebase Cloud Messaging API** are enabled. Each request sends `x-goog-user-project: <your project id>`, so quota is counted against your Firebase project.
+   - If a run still fails with "API has not been used in project …", the error names Apps Script's own hidden project. Then go to Apps Script Project Settings → Google Cloud Platform project and switch to your Firebase project's project number.
+   - That switch requires an OAuth consent screen in the Firebase project. Choose External and add yourself as a test user. Then publish it as **In production**: while it's in Testing, Google expires the authorization after 7 days and the trigger stops. A personal, unverified app works; you'll see a warning screen once when you authorize it.
+4. Under **Script Properties**, set:
+
+   | Property | Value |
+   | --- | --- |
+   | `FIREBASE_PROJECT_ID` | your project ID |
+   | `APP_URL` | `https://<project-id>.web.app` |
+   | `ONLY_SEND_TO` | your own email for now; comma-separated emails or uids |
+   | `TEST_TRIP_ID`, `TEST_RECIPIENT_UID`, `TEST_CHANNEL` | only for `sendTestToConfiguredUser`; channel is `push`, `email` or `both` |
+
+5. Run `dryRun` from the editor and approve the permissions. It logs what it would send and changes nothing.
+6. Run `sendTestToConfiguredUser`, set up for yourself, and check that the email and push arrive.
+   - Owners can also send a test from the app: Pengaturan → Kirim notifikasi tes. You pick one member and a channel, and the next run sends it to that person only.
+7. Run `installTrigger` once. It installs a `run` trigger every 10 minutes. `removeTrigger` stops it.
+8. When everything works, clear `ONLY_SEND_TO` so reminders go to everyone in the trip.
+
+Find a member's uid in Firebase console → Authentication → Users, or in Firestore under `trips/<tripId>/members`.
+
+### 4. Drive links for tickets and photos
+
+The app stores links only, never files. Every Drive link is treated as private:
+
+- Share each file in Drive with the specific people who need it.
+- Being a trip member doesn't give anyone access to a file in Drive.
+- The app never assumes a link is public. Each booking with a Drive link has a note: if it won't open, ask the person who saved the file for access in Drive.
+
+A device marked as trusted keeps trip data for offline use, but never the files behind Drive links. The service worker caches only the app's own files, not Firestore data or Drive content.
+
+## Free-tier limits
+
+| Service | Limit (per day unless noted) | What it means here |
+| --- | --- | --- |
+| Firestore (Spark) | 50,000 reads, 20,000 writes, 20,000 deletes, 1 GiB stored | Plenty for one group. Each open phone listens only to the screens in use. |
+| Reminder worker | 144 runs | A quiet run costs about 4 reads per open trip, so about 600 reads a day for one trip. It reads members and devices only when something is due. Archived trips aren't read. |
+| MailApp (personal Gmail) | About 100 recipients | The worker checks the remaining quota before each email. If it's used up, the email waits for the next run that still falls within the reminder window. |
+| Apps Script triggers | 90 minutes total runtime | A run usually takes a few seconds. |
+| FCM | No message charge | Dead tokens are removed automatically. |
+
+## Credits and placeholders
+
+- Seed cover photo: Wat Arun, Bangkok, by Diego Delso, CC BY-SA 3.0, via Wikimedia Commons. The credit shows on the cover. Each trip can set its own photo URL and credit.
+- The app icon (the "JB" ticket stub) is a placeholder. Edit `scripts/icon.html` and run `npm run icons` to replace it.

@@ -92,7 +92,7 @@ await user('luar@contoh.test', 'Orang Luar');
 
 const tripId = 'demo-bangkok';
 await put(`trips/${tripId}`, {
-  name: args['long-title'] ? 'Bangkok, Ayutthaya, dan Pattaya bareng anak-anak kantor lama' : 'Bangkok Januari',
+  name: args['long-title'] ? 'Bangkok, Ayutthaya, dan Pattaya bareng anak-anak kantor lama' : 'Bangkok bareng',
   destination: 'Bangkok',
   tz: 'Asia/Bangkok',
   startDate: start,

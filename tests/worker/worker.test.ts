@@ -31,6 +31,8 @@ describe('reminder worker against Firestore', () => {
     expect(w.pushes.map((p) => [p.token, p.title])).toEqual([['tok-raka', 'Besok kumpul: Bangkok Januari']]);
     expect(w.pushes[0].body).toBe('Sab, 16 Jan 2027 · 07.00 WIB di Terminal 3 CGK. Cek jadwal dan barang bawaan.');
     expect(w.pushes[0].link).toBe(`${APP}/t/t1`);
+    // Quota and API enablement are charged to the Firebase project, not Apps Script's hidden one.
+    expect(w.userProjects).toEqual([PROJECT]);
     expect(w.mails.map((m) => [m.to, m.subject])).toEqual([['dewi@contoh.test', 'Besok kumpul: Bangkok Januari']]);
     expect(await list('dispatch')).toHaveLength(2);
 

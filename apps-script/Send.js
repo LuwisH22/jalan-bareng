@@ -14,7 +14,7 @@ function sendPush_(d) {
     var res = UrlFetchApp.fetch(url, {
       method: 'post',
       contentType: 'application/json',
-      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      headers: googleHeaders_(),
       muteHttpExceptions: true,
       payload: JSON.stringify({
         message: {

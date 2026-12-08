@@ -19,6 +19,7 @@ export function makeWorker(props: Record<string, string>, fcm: (token: string) =
   const pushes: Push[] = [];
   const mails: Mail[] = [];
   const logs: string[] = [];
+  const userProjects = new Set<string>();
   let quota = 100;
 
   function curl(method: string, url: string, payload?: string) {
@@ -32,7 +33,8 @@ export function makeWorker(props: Record<string, string>, fcm: (token: string) =
   const response = (code: number, text: string) => ({ getResponseCode: () => code, getContentText: () => text });
 
   const UrlFetchApp = {
-    fetch(url: string, opts: { method?: string; payload?: string }) {
+    fetch(url: string, opts: { method?: string; payload?: string; headers?: Record<string, string> }) {
+      userProjects.add(opts.headers?.['x-goog-user-project'] ?? '(none)');
       if (url.startsWith('https://fcm.googleapis.com/')) {
         const msg = JSON.parse(opts.payload!).message;
         const r = fcm(msg.token);
@@ -90,6 +92,7 @@ export function makeWorker(props: Record<string, string>, fcm: (token: string) =
     pushes,
     mails,
     logs,
+    get userProjects() { return [...userProjects]; },
     setQuota: (n: number) => { quota = n; },
     runAt: (now: number) => g.runOnce_(now, false),
     context: g,

@@ -107,7 +107,7 @@ function TodayPlan({ items, today, nowMs }: { items: WithId<Item>[]; today: stri
               {i.location && <div className="tl-meta">{i.location}</div>}
               {i.status === 'batal' && <div className="status-word batal">Batal</div>}
               {maps && i.status !== 'batal' && (
-                <a className="small" href={maps} target="_blank" rel="noreferrer">Arah ke sana</a>
+                <a className="small tap-link" href={maps} target="_blank" rel="noreferrer">Arah ke sana</a>
               )}
             </div>
           </li>

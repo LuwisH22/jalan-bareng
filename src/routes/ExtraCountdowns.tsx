@@ -13,6 +13,8 @@ export const EXTRA_KIND: Record<ExtraCountdown['kind'], string> = {
   activity: 'Kegiatan',
 };
 
+const SHOW_PASSED_MS = 12 * 60 * 60 * 1000;
+
 export function shortRemaining(targetMs: number, nowMs: number): string {
   const p = countdownParts(targetMs, nowMs);
   if (p.done) return 'sudah lewat';
@@ -23,7 +25,10 @@ export function shortRemaining(targetMs: number, nowMs: number): string {
 
 export function ExtraCountdownList({ nowMs }: { nowMs: number }) {
   const { trip } = useTripCtx();
-  const list = [...(trip.extraCountdowns ?? [])].sort((a, b) => a.at.toMillis() - b.at.toMillis());
+  // Home keeps a passed countdown for half a day, then drops it; the editor still lists it.
+  const list = (trip.extraCountdowns ?? [])
+    .filter((c) => c.at.toMillis() > nowMs - SHOW_PASSED_MS)
+    .sort((a, b) => a.at.toMillis() - b.at.toMillis());
   if (list.length === 0) return null;
   return (
     <section className="section" aria-labelledby="extra-h">

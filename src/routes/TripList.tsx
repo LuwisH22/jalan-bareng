@@ -31,7 +31,9 @@ function TripRow({ m }: { m: WithId<Member> }) {
 
 function ArchivedFilter({ m, archived }: { m: WithId<Member>; archived: boolean }) {
   const trip = useTrip(tripIdFromPath(m.path));
-  if (!trip.data || trip.data.archived !== archived) return null;
+  // A hidden placeholder while loading keeps the "no trips here" note from flashing.
+  if (!trip.data) return trip.status === 'loading' ? <li hidden /> : null;
+  if (trip.data.archived !== archived) return null;
   return <TripRow m={m} />;
 }
 
@@ -92,6 +94,7 @@ export function TripList({ user }: { user: User }) {
               <ArchivedFilter key={m.id + m.path} m={m} archived={false} />
             ))}
           </ul>
+          <p className="if-list-empty muted">Semua tripmu sudah diarsipkan. Buka arsip di bawah untuk melihatnya.</p>
           <details className="section">
             <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontWeight: 700 }}>Trip yang sudah diarsipkan</summary>
             <ul className="rows">
@@ -99,6 +102,7 @@ export function TripList({ user }: { user: User }) {
                 <ArchivedFilter key={m.path} m={m} archived />
               ))}
             </ul>
+            <p className="if-list-empty muted">Belum ada trip yang diarsipkan.</p>
           </details>
         </StateBlock>
       </main>

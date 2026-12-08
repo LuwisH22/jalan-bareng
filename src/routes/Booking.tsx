@@ -236,6 +236,9 @@ function BookingStub({ b, onEdit }: { b: WithId<BookingT>; onEdit: (() => void) 
           </button>
         )}
       </div>
+      {drive && isDriveUrl(drive) && (
+        <p className="small muted" style={{ marginTop: 8 }}>Tidak bisa dibuka? Minta akses di Drive ke orang yang menyimpan filenya.</p>
+      )}
       {remove.error && <p className="error-text">{remove.error}</p>}
     </li>
   );

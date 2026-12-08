@@ -159,7 +159,7 @@ button:disabled,
 .btn-quiet:hover { background: var(--paper-sunk); }
 .btn-danger { color: var(--danger); border-color: var(--danger); }
 .btn-wide { width: 100%; }
-.btn-sm { min-height: 36px; padding: 0 var(--s3); font-size: 15px; }
+.btn-sm { min-height: 44px; padding: 0 var(--s3); font-size: 15px; }
 
 .icon-btn {
   display: inline-grid;
@@ -244,14 +244,18 @@ textarea:focus-visible {
 
 .check {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--s3);
   min-height: 44px;
 }
 
+/* Top-aligned so a long description keeps the box beside the first line. */
+.check > span { padding-block: 10px; }
+
 .check input {
   width: 22px;
   height: 22px;
+  margin: 11px 0 0;
   accent-color: var(--ink);
   flex: none;
 }
@@ -477,6 +481,15 @@ textarea:focus-visible {
   margin-bottom: var(--s3);
 }
 
+/* Header links stay text-sized but get a thumb-sized hit area. */
+.section-head > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--s1);
+  margin: -9px calc(-1 * var(--s1));
+}
+
 /* Ticket stub motif ------------------------------------------------------ */
 
 .stub {
@@ -521,7 +534,7 @@ textarea:focus-visible {
 .cover {
   position: relative;
   margin: 0 calc(-1 * var(--s4));
-  min-height: min(68vh, 560px);
+  min-height: min(56dvh, 480px);
   display: grid;
   align-content: end;
   color: var(--on-photo);
@@ -917,3 +930,34 @@ dialog.sheet::backdrop { background: rgb(30 26 22 / 0.45); }
     scroll-behavior: auto !important;
   }
 }
+
+/* Rows filtered per item render nothing when none match; this note fills the gap. */
+.if-list-empty { margin-top: var(--s3); }
+.rows:not(:empty) + .if-list-empty { display: none; }
+
+/* Flex summaries lose the native marker; this keeps the open/closed cue visible. */
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: '';
+  flex: none;
+  width: 0;
+  height: 0;
+  margin-right: var(--s2);
+  border-block: 5px solid transparent;
+  border-left: 7px solid currentColor;
+  transition: transform 120ms ease;
+}
+details[open] > summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { summary::before { transition: none; } }
+
+/* Inline text links inside rows: same look, 44px tall hit area. */
+.tap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -10px;
+}
+
+/* Over the photo the accent ring sits near 3:1; white stays clear on any part of the scrim. */
+.cover :focus-visible { outline-color: #fff; }
