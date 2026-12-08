@@ -1,0 +1,25 @@
+      KEDAI KOPI SENJA RAYA
+  Jl. Contoh Raya No. 12, Kota Fiktif
+        Telp. 000-0000000
+================================
+No : INV/0412       Meja : 7
+Kasir: Rina    08/12/2026 19:42
+--------------------------------
+Es Kopi Susu Aren
+   2 x 28.000           56.000
+Nasi Goreng Kampung     45.0OO
+Mie Ayam Jamur  x2      64.000
+Pisang Goreng Keju     22. 000
+Teh Tarik               l8.000
+Kerupuk Udang           7.?00
+Air Mineral              8.000
+--------------------------------
+Subtotal               220.000
+Diskon Voucher         -20.000
+Service 5%              10.000
+PB1 10%                 21.000
+TOTAL              Rp 231.000
+Tunai                  250.000
+Kembalian               19.000
+================================
+  Terima kasih atas kunjungan Anda

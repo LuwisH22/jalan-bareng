@@ -1,0 +1,18 @@
+        BAAN SUAN KITCHEN
+     Example Road, Fiction District
+โต๊ะ 5            08/12/2026 20:15
+------------------------------
+Pad Thai Goong     2     240.00
+ต้มยำกุ้ง                  180.00
+Som Tam Thai        ฿ 9O.00
+Khao Niao x3              60.00
+Chang Beer 2 @ 85.00     170.00
+Mango Sticky Rice         120.00
+------------------------------
+Subtotal                  860.00
+Service Charge 10%         86.00
+VAT 7%                     66.22
+Total                ฿ 1,012.22
+Cash                    1,100.00
+Change                     87.78
+          ขอบคุณค่ะ
