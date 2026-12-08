@@ -115,6 +115,7 @@ export function Daftar() {
       await updateProfile(cred.user, { displayName: name.trim() });
       await setDoc(doc(getDb(), 'users', cred.user.uid), {
         email: normalizeEmail(email),
+        emailLower: normalizeEmail(email),
         displayName: name.trim(),
         notifyChannel: 'off',
       });

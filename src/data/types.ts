@@ -204,4 +204,5 @@ export type BudgetLine = { uid: string | null; category: string; amountMinor: nu
 export type AlbumLink = { date: string; title: string; driveUrl: string; createdBy: string; createdAt: Timestamp };
 export type Highlight = { uid: string; name: string; date: string; text: string; driveUrl: string; createdAt: Timestamp };
 
-export type UserProfile = { email: string; displayName: string; notifyChannel: NotifyChannel };
+/** users/{uid}. `emailLower` (and a fresh displayName) are merged in by the account on each sign-in. */
+export type UserProfile = { email: string; displayName: string; notifyChannel: NotifyChannel; emailLower?: string };

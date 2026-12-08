@@ -21,6 +21,11 @@ service cloud.firestore {
     function isOrganizer() {
       return signedIn() && exists(/databases/$(database)/documents/organizers/$(me()));
     }
+    // App admins (admins/{uid}) are added in the Firebase console only. They mark who may create
+    // trips and may delete any trip, but never read private docs (account numbers, receipts).
+    function isAppAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(me()));
+    }
 
     function tripPath(t) { return /databases/$(database)/documents/trips/$(t); }
     function memberPath(t, uid) { return /databases/$(database)/documents/trips/$(t)/members/$(uid); }
@@ -50,8 +55,11 @@ service cloud.firestore {
     function isMine(field) { return existing()[field] == me(); }
     function willBeMine(field) { return incoming()[field] == me(); }
 
+    // Each account merges its own displayName and emailLower here on sign-in. App admins read
+    // these profiles for "Admin aplikasi"; devices below stay private to the account.
     match /users/{userId} {
       allow read, write: if signedIn() && me() == userId;
+      allow get, list: if isAppAdmin();
       match /devices/{deviceId} {
         allow read, write: if signedIn() && me() == userId;
       }
@@ -65,7 +73,20 @@ service cloud.firestore {
       allow list: if verified() && existing().emailLower == myEmail();
     }
 
+    // An app admin marks an account Admin (may create trips) by creating its entry, or Member by
+    // deleting it; never their own entry, so they cannot lock themselves out. The console still works.
     match /organizers/{uid} {
+      allow get: if signedIn() && (me() == uid || isAppAdmin());
+      allow list: if isAppAdmin();
+      allow create: if isAppAdmin()
+        && incoming().keys().hasOnly(['by', 'at'])
+        && willBeMine('by')
+        && incoming().at == request.time;
+      allow delete: if isAppAdmin() && uid != me();
+      allow update: if false;
+    }
+
+    match /admins/{uid} {
       allow get: if signedIn() && me() == uid;
       allow list, write: if false;
     }
@@ -81,8 +102,15 @@ service cloud.firestore {
         || (d.whatsappUrl is string && d.whatsappUrl.matches('^https://chat[.]whatsapp[.]com/[A-Za-z0-9]{10,40}$'));
     }
 
+    // Trip deletion is a client-side walk (no Cloud Functions on Spark): an app admin or the owner
+    // lists each subcollection and deletes every doc, private docs by known id without reading them.
+    function canDeleteTrip(t) { return isAppAdmin() || isOwner(t); }
+
     match /trips/{tripId} {
       allow get: if isMember(tripId);
+      allow list: if isAppAdmin();
+      // The owner's own membership and the trip doc go in one batch, so a trip never loses its owner.
+      allow delete: if isAppAdmin() || (isOwner(tripId) && !existsAfter(memberPath(tripId, me())));
       allow create: if verified()
         && isOrganizer()
         && willBeMine('ownerUid')
@@ -139,13 +167,17 @@ service cloud.firestore {
             && onlyChanged(['role'])
             && incoming().role in ['admin', 'editor', 'member']);
         allow delete: if (isOwner(tripId) && memberId != me())
-          || (isMember(tripId) && memberId == me() && myRole(tripId) != 'owner');
+          || (isMember(tripId) && memberId == me() && myRole(tripId) != 'owner')
+          || isAppAdmin()
+          || (isOwner(tripId) && memberId == me() && !existsAfter(tripPath(tripId)));
+        allow list: if canDeleteTrip(tripId);
       }
 
       match /invites/{inviteId} {
         allow get: if isOwner(tripId)
           || (verified() && existing().emailLower == myEmail());
-        allow list: if isOwner(tripId);
+        allow list: if isOwner(tripId) || isAppAdmin();
+        allow delete: if canDeleteTrip(tripId);
         allow create: if isOwner(tripId)
           && willBeMine('createdBy')
           && incoming().status == 'pending'
@@ -171,25 +203,31 @@ service cloud.firestore {
       match /items/{itemId} {
         allow read: if isMember(tripId);
         allow write: if canEdit(tripId);
+        allow list, delete: if canDeleteTrip(tripId);
         match /comments/{commentId} {
           allow read: if isMember(tripId);
           allow create: if isMember(tripId) && willBeMine('authorUid');
           allow delete: if isMember(tripId) && (isMine('authorUid') || canEdit(tripId));
+          allow list, delete: if canDeleteTrip(tripId);
         }
       }
       match /activity/{id} {
         allow read: if isMember(tripId);
         allow create: if isMember(tripId) && willBeMine('uid');
+        allow list, delete: if canDeleteTrip(tripId);
       }
       match /notices/{id} {
         allow read: if isMember(tripId);
         allow create: if canEdit(tripId) && willBeMine('createdBy');
+        allow list, delete: if canDeleteTrip(tripId);
       }
       match /polls/{pollId} {
         allow read: if isMember(tripId);
         allow write: if canEdit(tripId);
+        allow list, delete: if canDeleteTrip(tripId);
         match /votes/{voterId} {
           allow read: if isMember(tripId);
+          allow list, delete: if canDeleteTrip(tripId);
           allow write: if isMember(tripId)
             && voterId == me()
             && get(/databases/$(database)/documents/trips/$(tripId)/polls/$(pollId)).data.status == 'open'
@@ -202,11 +240,13 @@ service cloud.firestore {
         allow read: if isMember(tripId);
         allow create: if isMember(tripId) && willBeMine('createdBy');
         allow update, delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
+        allow list, delete: if canDeleteTrip(tripId);
       }
       // Bookings carry the shares and the paid.<uid> checklist, so only managers write them.
       match /bookings/{bookingId} {
         allow read: if isMember(tripId);
         allow write: if isManager(tripId);
+        allow list, delete: if canDeleteTrip(tripId);
 
         // Account number for paying the booking's payer: the payer, people with a share, managers.
         match /private/{docId} {
@@ -222,7 +262,7 @@ service cloud.firestore {
             && incoming().keys().hasOnly(['account', 'note'])
             && incoming().account is string && incoming().account.size() <= 64
             && incoming().get('note', '') is string && incoming().get('note', '').size() <= 500;
-          allow delete: if docId == 'pay' && isManager(tripId);
+          allow delete: if docId == 'pay' && (isManager(tripId) || canDeleteTrip(tripId));
         }
       }
       match /tasks/{id} {
@@ -232,11 +272,13 @@ service cloud.firestore {
           || (isMember(tripId) && isMine('createdBy') && unchanged('createdBy'))
           || (isMember(tripId) && isMine('assigneeUid') && onlyChanged(['done', 'doneBy', 'doneAt']));
         allow delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
+        allow list, delete: if canDeleteTrip(tripId);
       }
       match /budget/{id} {
         allow read: if isMember(tripId);
         allow create: if canEdit(tripId) || (isMember(tripId) && willBeMine('uid'));
         allow update, delete: if canEdit(tripId) || (isMember(tripId) && isMine('uid'));
+        allow list, delete: if canDeleteTrip(tripId);
       }
       match /expenses/{id} {
         function expensePayPath() {
@@ -262,6 +304,7 @@ service cloud.firestore {
           && incoming().amountMinor is int && incoming().amountMinor > 0
           && payerChangeOk();
         allow delete: if isMember(tripId) && (canEdit(tripId) || isMine('createdBy'));
+        allow list, delete: if canDeleteTrip(tripId);
       }
       // Receipt photo and payer account of one expense. Writes read the expense after the batch,
       // so the expense and its private docs can be created together.
@@ -290,6 +333,8 @@ service cloud.firestore {
         // Checked against the expense before the batch, so it can go together with the expense.
         // Anyone who may update the expense may remove the account, e.g. when the payer changes.
         allow delete: if docId in ['pay', 'receipt'] && mayUpdate(get(expensePath()).data);
+        // Trip deletion removes them by id, unread; items (the item split) is covered before it exists.
+        allow delete: if docId in ['pay', 'receipt', 'items'] && canDeleteTrip(tripId);
       }
       match /settlements/{id} {
         allow read: if isMember(tripId);
@@ -303,16 +348,19 @@ service cloud.firestore {
           && onlyChanged(['status', 'confirmedAt'])
           && incoming().status == 'dikonfirmasi';
         allow delete: if isMember(tripId) && isMine('createdBy') && existing().status == 'dicatat';
+        allow list, delete: if canDeleteTrip(tripId);
       }
       match /albums/{id} {
         allow read: if isMember(tripId);
         allow create: if isMember(tripId) && willBeMine('createdBy');
         allow update, delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
+        allow list, delete: if canDeleteTrip(tripId);
       }
       match /highlights/{id} {
         allow read: if isMember(tripId);
         allow create: if isMember(tripId) && willBeMine('uid');
         allow update, delete: if isMember(tripId) && isMine('uid');
+        allow list, delete: if canDeleteTrip(tripId);
       }
 
       // Trip cover photo bytes. The creator's owner membership may arrive in the same batch.
@@ -322,7 +370,7 @@ service cloud.firestore {
           && signedIn()
           && getAfter(memberPath(tripId, me())).data.role in ['owner', 'admin', 'editor']
           && mediaOk(incoming());
-        allow delete: if docId == 'cover' && canEdit(tripId);
+        allow delete: if docId == 'cover' && (canEdit(tripId) || canDeleteTrip(tripId));
       }
 
       // Private to each person.
@@ -330,11 +378,14 @@ service cloud.firestore {
         allow read, delete: if isMember(tripId) && isMine('ownerUid');
         allow create: if isMember(tripId) && willBeMine('ownerUid');
         allow update: if isMember(tripId) && isMine('ownerUid') && willBeMine('ownerUid');
+        // Listed only to find the ids when the whole trip is deleted.
+        allow list, delete: if canDeleteTrip(tripId);
       }
 
       // Owner asks the worker to send a test to one explicitly chosen member.
       match /testSends/{id} {
         allow read: if isOwner(tripId);
+        allow list, delete: if canDeleteTrip(tripId);
         allow create: if isOwner(tripId)
           && willBeMine('requestedBy')
           && incoming().keys().hasOnly(['targetUid', 'channel', 'requestedBy', 'createdAt'])

@@ -48,7 +48,8 @@ async function user(email, displayName) {
     headers: ADMIN,
     body: JSON.stringify({ localId: body.localId, emailVerified: true }),
   });
-  await put(`users/${body.localId}`, { email, displayName, notifyChannel: 'off' });
+  // The profile the app merges in on sign-in (displayName, emailLower), so Admin aplikasi lists every account.
+  await put(`users/${body.localId}`, { email, emailLower: email.toLowerCase(), displayName, notifyChannel: 'off' });
   return body.localId;
 }
 
@@ -96,6 +97,8 @@ const sari = await user('admin@contoh.test', 'Sari');
 const tripId = 'demo-bangkok';
 // Raka is the only organizer in the fixture; Dewi and Luar can join trips but not start one.
 await put(`organizers/${raka}`, { note: 'Raka (fixture)' });
+// Raka is also the app admin: Admin aplikasi (who may create trips) and deleting any trip.
+await put(`admins/${raka}`, {});
 await put(`trips/${tripId}`, {
   name: args['long-title'] ? 'Bangkok, Ayutthaya, dan Pattaya bareng anak-anak kantor lama' : 'Bangkok bareng',
   destination: 'Bangkok',
@@ -215,4 +218,4 @@ await put(`trips/${lombokId}/bookings/villa/private/pay`, { account: '0081234567
 
 console.log(`Seeded trip ${tripId} (${phase}). Start ${start}, end ${end}, meetup ${target.toISOString()}`);
 console.log(`Seeded trip ${lombokId} (Persiapan, Dewi unpaid). Start ${lombokStart}`);
-console.log(`Accounts (password ${PASSWORD}): raka@contoh.test (owner), dewi@contoh.test (member), admin@contoh.test (Sari, member of ${lombokId}), luar@contoh.test (not in any trip)`);
+console.log(`Accounts (password ${PASSWORD}): raka@contoh.test (owner, app admin), dewi@contoh.test (member), admin@contoh.test (Sari, member of ${lombokId}), luar@contoh.test (not in any trip)`);

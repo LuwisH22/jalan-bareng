@@ -1,13 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
-import { useMembers, useTrip } from '../data/hooks';
+import { useIsAppAdmin, useMembers, useTrip } from '../data/hooks';
+import { useTripDeletion } from '../data/admin';
 import { isManager, type Member, type Trip, type WithId } from '../data/types';
 import type { Actor } from '../data/items';
 import { switchAccount, signOutClean } from '../firebase/session';
 import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
 import { NetworkLine } from '../ui/NetworkLine';
+import { TripDeleting } from './DeleteTrip';
 
 export type TripCtx = {
   tripId: string;
@@ -37,6 +39,7 @@ export function AccountMenu({ user, extra }: { user: User; extra?: React.ReactNo
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const location = useLocation();
+  const appAdmin = useIsAppAdmin(user.uid);
 
   useEffect(() => setOpen(false), [location.pathname]);
   useEffect(() => {
@@ -72,6 +75,7 @@ export function AccountMenu({ user, extra }: { user: User; extra?: React.ReactNo
             <div className="small muted">Masuk sebagai {user.email}</div>
           </div>
           {extra}
+          {appAdmin && <Link role="menuitem" to="/admin">Admin aplikasi</Link>}
           <Link role="menuitem" to="/pengaturan">Pengaturan & notifikasi</Link>
           <Link role="menuitem" to="/?pilih=1">Semua trip</Link>
           <button role="menuitem" onClick={() => switchAccount()}>Ganti akun</button>
@@ -93,10 +97,14 @@ export function TripShell({ user }: { user: User }) {
   const { tripId = '' } = useParams();
   const trip = useTrip(tripId);
   const members = useMembers(tripId);
+  const deletion = useTripDeletion(tripId);
 
   useEffect(() => {
-    if (trip.data) localStorage.setItem('jb.lastTrip', tripId);
-  }, [trip.data, tripId]);
+    if (trip.data && !deletion) localStorage.setItem('jb.lastTrip', tripId);
+  }, [trip.data, tripId, deletion]);
+
+  // Deleting from Atur trip: the trip's docs vanish one batch at a time, so show the progress instead.
+  if (deletion) return <TripDeleting tripId={tripId} name={trip.data?.name ?? ''} />;
 
   // An empty answer from the local cache only means "not saved on this device", never "no access".
   const offlineEmpty =

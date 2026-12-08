@@ -20,6 +20,7 @@ const Lists = lazy(() => import('./routes/Lists').then((m) => ({ default: m.List
 const Album = lazy(() => import('./routes/Album').then((m) => ({ default: m.Album })));
 const Persiapan = lazy(() => import('./routes/Persiapan').then((m) => ({ default: m.Persiapan })));
 const Pengaturan = lazy(() => import('./routes/Pengaturan').then((m) => ({ default: m.Pengaturan })));
+const AdminApp = lazy(() => import('./routes/AdminApp').then((m) => ({ default: m.AdminApp })));
 
 function Splash() {
   return (
@@ -68,6 +69,7 @@ export function App() {
             <Route path="/" element={<Private>{(u) => <TripList user={u} />}</Private>} />
             <Route path="/trip-baru" element={<Private>{(u) => <TripNew user={u} />}</Private>} />
             <Route path="/pengaturan" element={<Private>{(u) => <Pengaturan user={u} />}</Private>} />
+            <Route path="/admin" element={<Private>{(u) => <AdminApp user={u} />}</Private>} />
             <Route path="/undangan/:tripId/:inviteId" element={<Private>{(u) => <Undangan user={u} />}</Private>} />
             <Route path="/t/:tripId" element={<Private>{(u) => <TripShell user={u} />}</Private>}>
               <Route index element={<Home />} />

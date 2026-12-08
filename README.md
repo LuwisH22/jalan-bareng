@@ -25,7 +25,7 @@ Open http://localhost:5173 and sign in with a seed account. Every seed account's
 
 | Email | Role |
 | --- | --- |
-| raka@contoh.test | Owner of both trips, and the only organizer (can create trips) |
+| raka@contoh.test | Owner of both trips, the only organizer (can create trips) and the app admin (opens Admin aplikasi) |
 | dewi@contoh.test | Member of both trips (can't create trips) |
 | admin@contoh.test | Sari, a plain member of the Lombok trip, for trying "Admin trip" |
 | luar@contoh.test | Not in any trip (to check the no-access screen) |
@@ -104,6 +104,15 @@ The trip cover ("Foto trip") and the expense receipt ("Foto struk") are re-encod
 ### Bank accounts
 
 "Nomor rekening" on an expense can be set only by that expense's payer. It sits in a private document and is visible only to the people involved in the expense and to trip managers. When the payer changes, the old number is removed in the same save (the Rules refuse a payer change that keeps it), unless the new payer enters their own.
+
+### Admin aplikasi and deleting a trip
+
+- An app admin (an account with a document at `admins/<uid>`) sees **Admin aplikasi** in the account menu. Everyone else who opens `/admin` is sent back to their trips.
+- **Akun** lists every account that has signed in, with name and email. **Admin** means the account can create trips (it has an `organizers/<uid>` entry); **Member** means it only joins trips it is invited to. One tap saves the change. Your own row can't be changed there, so you can't lock yourself out of creating trips.
+- These are app-wide. The roles inside a trip (owner, Admin trip, editor, member) are separate and unchanged.
+- **Hapus trip** deletes a trip and everything in it for everyone, after typing the trip name. The app admin finds it on each trip in Admin aplikasi and in Atur trip; a trip's owner finds it in Atur trip. It runs in the browser in batches with a progress bar; if it stops halfway (for example the connection drops), Coba lagi finishes the rest.
+- An app admin can list trips and their contents to delete them, but can't read account numbers, receipt photos or item breakdowns: those are deleted by id without being read.
+- Each account writes its own name and email into `users/<uid>` when it signs in, which is where the Akun list comes from. An account that hasn't signed in since then shows up once it does.
 
 ### Removed from the UI
 
@@ -187,7 +196,15 @@ Anyone can sign up to the app, so two controls keep strangers out. Both are keye
 
 To let a friend start their own trips, add a document for their uid the same way. Delete the document to take that right away; trips they already own keep working. Members you invite never need an entry.
 
-The list can only be changed in the Firebase console, which isn't bound by the Rules. The app can read only the signed-in person's own entry, and no account can list, add or edit entries. The rules ship with the normal deploy (`firestore:rules` above), so nothing else needs deploying.
+Once you are an app admin (below), you can do the same from the app: **Admin aplikasi** → Akun → **Admin** or **Member**. Other accounts can read only their own entry and can't list, add or edit entries. The rules ship with the normal deploy (`firestore:rules` above), so nothing else needs deploying.
+
+**App admin (one-time bootstrap).** App admins manage who may create trips and can delete any trip. The app never makes anyone an app admin; add yourself once in the console:
+
+1. Firebase console → **Authentication** → Users. Copy your uid from the **User UID** column.
+2. **Firestore Database** → Data → collection **`admins`** (start it if it doesn't exist) → **Add document**. Document ID: your uid. No fields needed. Save.
+3. Reload the app. **Admin aplikasi** appears in the account menu.
+
+Keep your own `organizers` entry too, so you can still create trips. To remove an app admin, delete their `admins` document in the console.
 
 **Reminder worker (`OWNER_UIDS`).** The worker mails from your Gmail and reads Firestore as you, outside the Rules. It only reads trips owned by the uids in its `OWNER_UIDS` script property (next section). Put the same uid(s) there as in `organizers`. A trip owned by anyone else gets no reminders and its members are never read or messaged, even if someone got a trip in some other way.
 

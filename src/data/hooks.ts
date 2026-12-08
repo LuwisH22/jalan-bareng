@@ -198,6 +198,29 @@ export function useOrganizer(uid: string | undefined) {
   return useSnap<WithId<{ note?: string }> | null>(uid ? `organizer:${uid}` : null, () => doc(getDb(), 'organizers', uid!));
 }
 
+/** true for app admins (admins/{uid}, added in the Firebase console), false otherwise, null while loading. */
+export function useIsAppAdmin(uid: string | undefined): boolean | null {
+  const s = useSnap<WithId<Record<string, unknown>> | null>(uid ? `appAdmin:${uid}` : null, () => doc(getDb(), 'admins', uid!));
+  if (!uid) return false;
+  if (s.status === 'loading') return null;
+  return Boolean(s.data);
+}
+
+/** Every account's profile (name and email). App admins only; pass enabled once that is known. */
+export function useUsersDirectory(enabled: boolean) {
+  return useSnap<WithId<UserProfile>[]>(enabled ? 'admin:users' : null, () => query(collection(getDb(), 'users'), limit(500)));
+}
+
+/** Accounts that may create trips. App admins only. */
+export function useOrganizerList(enabled: boolean) {
+  return useSnap<WithId<{ by?: string }>[]>(enabled ? 'admin:organizers' : null, () => query(collection(getDb(), 'organizers'), limit(500)));
+}
+
+/** Every trip, for deleting one from Admin aplikasi. App admins only. */
+export function useAllTrips(enabled: boolean) {
+  return useSnap<WithId<Trip>[]>(enabled ? 'admin:trips' : null, () => query(collection(getDb(), 'trips'), limit(300)));
+}
+
 export function useProfile(uid: string | undefined) {
   return useSnap<WithId<UserProfile> | null>(uid ? `profile:${uid}` : null, () => doc(getDb(), 'users', uid!));
 }

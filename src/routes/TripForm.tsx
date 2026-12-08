@@ -17,11 +17,12 @@ import { safeHttpUrl } from '../lib/links';
 import { defaultTripZone, validateTripForm, whatsappLinkError } from '../lib/tripForm';
 import { normalizeWhatsappGroupUrl } from '../lib/waMessage';
 import { explainError, useQueuedWrite, useToast } from '../ui/feedback';
-import { useOrganizer } from '../data/hooks';
+import { useIsAppAdmin, useOrganizer } from '../data/hooks';
 import { PhotoField, type PhotoValue } from '../ui/PhotoField';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
 import { useTripCtx } from './TripShell';
 import { ExtraCountdownEditor } from './ExtraCountdowns';
+import { DeleteTripSheet } from './DeleteTrip';
 
 const COVER_MAX_EDGE = 1600;
 
@@ -235,7 +236,9 @@ function NewTripForm({ user }: { user: User }) {
 }
 
 export function TripSettings() {
-  const { trip, tripId, isOwner, actor } = useTripCtx();
+  const { trip, tripId, isOwner, actor, user } = useTripCtx();
+  const appAdmin = useIsAppAdmin(user.uid);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const toast = useToast();
   const queued = useQueuedWrite();
   const navigate = useNavigate();
@@ -318,6 +321,24 @@ export function TripSettings() {
             </button>
             <span id="archive-hint" className="hint">Pindah ke Arsip di daftar trip, tetap bisa dibuka untuk rekap.</span>
           </div>
+        </section>
+      )}
+      {(isOwner || appAdmin) && (
+        <section className="section">
+          <h2>Hapus trip</h2>
+          <div className="field" style={{ marginTop: 12 }}>
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ justifySelf: 'start' }}
+              aria-describedby="delete-hint"
+              onClick={() => setDeleteOpen(true)}
+            >
+              Hapus trip
+            </button>
+            <span id="delete-hint" className="hint">Trip dan semua isinya hilang untuk semua orang.</span>
+          </div>
+          <DeleteTripSheet open={deleteOpen} onClose={() => setDeleteOpen(false)} tripId={tripId} tripName={trip.name} />
         </section>
       )}
     </main>
