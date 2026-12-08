@@ -100,9 +100,28 @@ describe('parseReceipt: Thai restaurant', () => {
     expect(draft.flags).toEqual(['currency-guess']);
   });
 
-  it('marks VAT as included when the items alone already make the total', () => {
+  it('guesses VAT is included when the items alone make the total, and says so', () => {
     const draft = parseReceipt(['Green Curry   150.00', 'Thai Tea   50.00', 'VAT 7%   13.08', 'Total   200.00'].join('\n'), 'THB');
     expect(draft.adjustments).toEqual([{ id: 'a1', kind: 'tax', amountMinor: 1308, mode: 'included' }]);
+    expect(draft.flags).toEqual(['tax-included-guess']);
+    const idr = parseReceipt(['Nasi   100.000', 'PB1 10%   10.000', 'Total   100.000'].join('\n'), 'IDR');
+    expect(idr.adjustments[0].mode).toBe('included');
+    expect(idr.flags).toEqual(['tax-included-guess']);
+  });
+
+  it('takes the last total-like line, including net totals, as the bill total', () => {
+    const thai = parseReceipt(['Pad Thai   120.00', 'รวม   120.00', 'VAT 7%   8.40', 'ยอดสุทธิ   128.40'].join('\n'), 'THB');
+    expect(thai.totalMinor).toBe(12840);
+    expect(thai.adjustments[0].mode).toBe('proportional');
+    expect(thai.flags).toEqual([]);
+    const idr = parseReceipt(['Nasi   100.000', 'Total   100.000', 'PB1 10%   10.000', 'Grand Total   110.000'].join('\n'), 'IDR');
+    expect(idr.totalMinor).toBe(110000);
+    expect(parseReceipt(['Pasta   200.00', 'Net Total   200.00'].join('\n'), 'THB').totalMinor).toBe(20000);
+  });
+
+  it('does not read "belum termasuk" as tax included', () => {
+    const draft = parseReceipt(['Nasi   100.000', 'PB1 belum termasuk   10.000', 'Total   110.000'].join('\n'), 'IDR');
+    expect(draft.adjustments[0].mode).toBe('proportional');
     expect(draft.flags).toEqual([]);
   });
 });
@@ -127,6 +146,22 @@ describe('parseReceipt: quantities', () => {
     expect(draft.adjustments).toEqual([{ id: 'a1', kind: 'discount', amountMinor: 6000, mode: { lineId: sate } }]);
     expect(draft.totalMinor).toBe(126000);
     expect(draft.flags).toEqual([]);
+  });
+
+  it('does not tie a discount bigger than the item above it', () => {
+    const draft = parseReceipt(
+      ['Nasi Goreng   45.000', 'Es Teh   5.000', 'Diskon Member   -20.000', 'Subtotal   30.000', 'Total   30.000'].join('\n'),
+      'IDR',
+    );
+    expect(draft.adjustments).toEqual([{ id: 'a1', kind: 'discount', amountMinor: 20000, mode: 'proportional' }]);
+  });
+
+  it('keeps a leading number without a marker in the name and flags it', () => {
+    const draft = parseReceipt(['7 Up   15.000', '3 Sate Ayam   60.000', 'Total  75.000'].join('\n'), 'IDR');
+    expect(brief(draft)).toEqual([
+      ['7 Up', null, 15000, true],
+      ['3 Sate Ayam', null, 60000, true],
+    ]);
   });
 });
 
@@ -154,6 +189,47 @@ describe('parseReceipt: noise and layout', () => {
       ['Tahu Isi', null, 0, true],
       ['Es Jeruk', null, 12000, false],
     ]);
+  });
+
+  it('keeps a priceless first item after the header boundary, but not the shop name above it', () => {
+    const draft = parseReceipt(['WARUNG X', 'Jl. A No. 1', '------', 'Nasi Goreng', 'Es Teh   5.000', 'Total   30.000'].join('\n'), 'IDR');
+    expect(brief(draft)).toEqual([
+      ['Nasi Goreng', null, 0, true],
+      ['Es Teh', null, 5000, false],
+    ]);
+  });
+
+  it('keeps a first item whose price cannot be read', () => {
+    const draft = parseReceipt(['Thai Tea   60', 'Pad Thai   120.00', 'Total   180.00'].join('\n'), 'THB');
+    expect(brief(draft)).toEqual([
+      ['Thai Tea', null, 0, true],
+      ['Pad Thai', null, 12000, false],
+    ]);
+  });
+
+  it('keeps priced items that start like info words, and still skips real info lines', () => {
+    const draft = parseReceipt(
+      ['No. 00123', 'Table 12', 'Order #4521', 'Kopi   Rp 25.000', 'No Sugar Latte   30.000', 'Bill Burger   45.000', 'Total  Rp 100.000'].join('\n'),
+      'IDR',
+    );
+    expect(brief(draft)).toEqual([
+      ['Kopi', null, 25000, false],
+      ['No Sugar Latte', null, 30000, false],
+      ['Bill Burger', null, 45000, false],
+    ]);
+    expect(draft.flags).toEqual([]);
+  });
+
+  it('keeps promo and voucher items as flagged items unless printed with a minus', () => {
+    const draft = parseReceipt(
+      ['Nasi Ayam   25.000', 'Paket Promo Kopi   30.000', 'Voucher   -5.000', 'Subtotal  50.000', 'Total   50.000'].join('\n'),
+      'IDR',
+    );
+    expect(brief(draft)).toEqual([
+      ['Nasi Ayam', null, 25000, false],
+      ['Paket Promo Kopi', null, 30000, true],
+    ]);
+    expect(draft.adjustments).toEqual([{ id: 'a1', kind: 'discount', amountMinor: 5000, mode: { lineId: 'l2' } }]);
   });
 
   it('flags a line whose amount reads as zero', () => {

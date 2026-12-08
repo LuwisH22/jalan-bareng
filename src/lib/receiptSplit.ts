@@ -17,7 +17,8 @@ export type SplitResult =
   | { ok: true; shares: Record<string, number>; items: Record<string, { lineId: string; amountMinor: number }[]> }
   | { ok: false; reason: 'unassigned'; lineIds: string[] }
   | { ok: false; reason: 'mismatch'; diff: number }
-  | { ok: false; reason: 'over-assigned'; lineIds: string[] };
+  | { ok: false; reason: 'over-assigned'; lineIds: string[] }
+  | { ok: false; reason: 'negative'; personIds: string[] };
 
 const signed = (a: Adjustment) => (a.kind === 'discount' ? -a.amountMinor : a.amountMinor);
 
@@ -61,7 +62,8 @@ type Plan = { line: ReceiptLine; weights: bigint[]; den: bigint };
  * tied to a line follow that line's holders; proportional ones follow each person's item subtotal (after
  * tied adjustments); included ones are already in the prices. Values stay exact until one final
  * largest-remainder rounding (ties by `people` order), so the shares sum to `totalMinor` exactly.
- * Portions for ids outside `people` are not charged, which leaves their units unassigned.
+ * Portions for ids outside `people` are not charged, which leaves their units unassigned. A line whose
+ * tied adjustments take it below 0, or any share below 0, is refused as 'negative'.
  */
 export function splitReceipt(i: SplitInput): SplitResult {
   const people = [...new Set(i.people)];
@@ -115,9 +117,13 @@ export function splitReceipt(i: SplitInput): SplitResult {
   const L = plans.reduce((acc, p) => (acc * p.den) / gcd(acc, p.den), 1n);
   const net = people.map(() => 0n);
   const items: Record<string, { lineId: string; amountMinor: number }[]> = Object.fromEntries(people.map((p) => [p, []]));
+  const negative = new Set<number>();
   for (const p of plans) {
     const amount = BigInt(p.line.amountMinor + (tied.get(p.line.id) ?? 0));
-    p.weights.forEach((w, k) => (net[k] += amount * w * (L / p.den)));
+    p.weights.forEach((w, k) => {
+      net[k] += amount * w * (L / p.den);
+      if (amount < 0n && w > 0n) negative.add(k);
+    });
     const parts = largestRemainder(
       p.weights.map((w) => BigInt(p.line.amountMinor) * w),
       p.den,
@@ -141,5 +147,8 @@ export function splitReceipt(i: SplitInput): SplitResult {
     den = L * n;
   }
   const rounded = largestRemainder(nums, den, i.totalMinor);
+  // A discount bigger than what someone ordered would make them owed money: the user must fix it.
+  rounded.forEach((v, k) => v < 0 && negative.add(k));
+  if (negative.size) return { ok: false, reason: 'negative', personIds: people.filter((_, k) => negative.has(k)) };
   return { ok: true, shares: Object.fromEntries(people.map((p, k) => [p, rounded[k]])), items };
 }

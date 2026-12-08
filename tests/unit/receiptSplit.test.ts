@@ -173,6 +173,31 @@ describe('splitReceipt', () => {
     ]);
   });
 
+  it('refuses a split that would leave someone below zero', () => {
+    const two: LineAssignment[] = [
+      { lineId: 'l1', mode: 'equal', portions: { a: 1 } },
+      { lineId: 'l2', mode: 'equal', portions: { b: 1 } },
+    ];
+    expect(
+      splitReceipt({
+        lines: [line('l1', 45000), line('l2', 5000)],
+        assignments: two,
+        adjustments: [{ id: 'd', kind: 'discount', amountMinor: 20000, mode: { lineId: 'l2' } }],
+        totalMinor: 30000,
+        people: ['a', 'b'],
+      }),
+    ).toEqual({ ok: false, reason: 'negative', personIds: ['b'] });
+    expect(
+      splitReceipt({
+        lines: [line('l1', 10000), line('l2', 5000)],
+        assignments: two,
+        adjustments: [{ id: 'd', kind: 'discount', amountMinor: 20000, mode: 'proportional' }],
+        totalMinor: -5000,
+        people: ['a', 'b'],
+      }),
+    ).toEqual({ ok: false, reason: 'negative', personIds: ['a', 'b'] });
+  });
+
   it('gives people without items a zero share and an empty item list', () => {
     const r = okSplit({
       lines: [line('l1', 20000)],
@@ -211,10 +236,12 @@ describe('splitReceipt properties (seeded)', () => {
   const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
   const pick = <T,>(xs: T[]) => xs[int(0, xs.length - 1)];
 
-  it('sums exactly to the total and never charges a unit twice', () => {
+  it('sums exactly to the total, never charges a unit twice and never goes below zero', () => {
+    let okCases = 0;
+    let negativeCases = 0;
     for (let n = 0; n < 500; n++) {
       const people = ['u_a', 'u_b', 'g_c1', 'u_d', 'g_e2'].slice(0, int(1, 5));
-      const lines = Array.from({ length: int(1, 7) }, (_, k) => line(`l${k}`, int(0, 400000), pick([null, 1, 2, 3, 4, 7])));
+      const lines = Array.from({ length: int(1, 7) }, (_, k) => line(`l${k}`, int(0, pick([20000, 400000])), pick([null, 1, 2, 3, 4, 7])));
       const assignments: LineAssignment[] = lines.map((l) => {
         const qty = l.qty ?? 1;
         if (rand() < 0.5) {
@@ -236,13 +263,19 @@ describe('splitReceipt properties (seeded)', () => {
       }));
       const totalMinor = receiptDiff(lines, adjustments, 0);
       const r = splitReceipt({ lines, assignments, adjustments, totalMinor, people });
-      if (!r.ok) throw new Error(`case ${n}: ${JSON.stringify(r)}`);
-      expect(sum(r.shares)).toBe(totalMinor);
-      expect(Object.values(r.shares).every(Number.isSafeInteger)).toBe(true);
-      for (const l of lines) {
-        const perPerson = people.map((p) => r.items[p].filter((it) => it.lineId === l.id));
-        expect(perPerson.every((xs) => xs.length <= 1)).toBe(true);
-        expect(perPerson.flat().reduce((a, it) => a + it.amountMinor, 0)).toBe(l.amountMinor);
+      if (!r.ok && r.reason === 'negative') {
+        negativeCases++;
+        expect(r.personIds.length).toBeGreaterThan(0);
+      } else {
+        if (!r.ok) throw new Error(`case ${n}: ${JSON.stringify(r)}`);
+        okCases++;
+        expect(sum(r.shares)).toBe(totalMinor);
+        expect(Object.values(r.shares).every((v) => Number.isSafeInteger(v) && v >= 0)).toBe(true);
+        for (const l of lines) {
+          const perPerson = people.map((p) => r.items[p].filter((it) => it.lineId === l.id));
+          expect(perPerson.every((xs) => xs.length <= 1)).toBe(true);
+          expect(perPerson.flat().reduce((a, it) => a + it.amountMinor, 0)).toBe(l.amountMinor);
+        }
       }
 
       const overLine = pick(lines);
@@ -263,5 +296,7 @@ describe('splitReceipt properties (seeded)', () => {
         diff,
       });
     }
+    expect(okCases).toBeGreaterThan(300);
+    expect(negativeCases).toBeGreaterThan(10);
   });
 });
