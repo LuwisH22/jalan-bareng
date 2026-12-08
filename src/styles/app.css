@@ -1461,15 +1461,28 @@ select { max-width: 100%; }
 .booking-ref { font-size: 20px; letter-spacing: 0.04em; }
 
 /* Tugas */
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 44px;
+}
+
 .task-check {
   flex: none;
-  width: 28px;
-  height: 28px;
-  margin: 8px;
+  width: 24px;
+  height: 24px;
+  margin: 0;
   accent-color: var(--green);
 }
 
-.task-label { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.task-meta { display: block; margin-left: 36px; margin-top: -6px; padding-bottom: var(--s1); }
+
+.task-label { font-weight: 600; overflow-wrap: anywhere; }
 .task-label.is-done { text-decoration: line-through; color: var(--ink-soft); }
+
+.vote-count { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.vote-count.is-leading { color: var(--green); font-weight: 800; }
+.vote-lead { font-size: 13px; font-weight: 700; }
 
 #voting { scroll-margin-top: var(--s4); }

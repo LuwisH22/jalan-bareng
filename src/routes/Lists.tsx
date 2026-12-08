@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import { usePolls, useTasks, useVotes } from '../data/hooks';
 import { addTask, closePoll, createPoll, deletePoll, deleteTask, setTaskDone, setVote } from '../data/contrib';
@@ -27,7 +27,7 @@ function Tasks() {
         <h2 id="task-h">Tugas</h2>
       </div>
       {list.length > 0 && <Progress value={done} max={list.length} suffix="beres" />}
-      <StateBlock status={tasks.status} empty={list.length === 0} emptyText="Belum ada tugas. Tambah yang pertama di bawah.">
+      <StateBlock status={tasks.status} empty={list.length === 0} emptyText="Belum ada tugas.">
         <ul className="rows" style={{ marginTop: 12 }}>
           {list.map((t) => {
             const mayToggle = canEdit || t.createdBy === me.uid || t.assigneeUid === me.uid;
@@ -39,18 +39,19 @@ function Tasks() {
             return (
               <li key={t.id}>
                 <div className="row-main">
-                  <input
-                    id={`tk-${t.id}`}
-                    className="task-check"
-                    type="checkbox"
-                    checked={t.done}
-                    disabled={!mayToggle}
-                    aria-describedby={`tk-m-${t.id}`}
-                    onChange={(e) => toggle.run(t.id, e.target.checked)}
-                  />
                   <div className="grow">
-                    <label htmlFor={`tk-${t.id}`} className={`task-label${t.done ? ' is-done' : ''}`}>{t.title}</label>
-                    <span id={`tk-m-${t.id}`} className="small muted">{meta}</span>
+                  <label className="task-row">
+                    <input
+                      className="task-check"
+                      type="checkbox"
+                      checked={t.done}
+                      disabled={!mayToggle}
+                      aria-describedby={`tk-m-${t.id}`}
+                      onChange={(e) => toggle.run(t.id, e.target.checked)}
+                    />
+                    <span className={`task-label${t.done ? ' is-done' : ''}`}>{t.title}</span>
+                  </label>
+                  <span id={`tk-m-${t.id}`} className="small muted task-meta">{meta}</span>
                   </div>
                   {(canEdit || t.createdBy === me.uid) && (
                     <button className="icon-btn" aria-label={`Hapus tugas ${t.title}`} onClick={() => deleteTask(tripId, t.id)}><Icon name="close" size={20} /></button>
@@ -122,7 +123,11 @@ function PollCard({ poll, onRemove, removing }: { poll: WithId<Poll>; onRemove: 
                     </span>
                   </span>
                 </label>
-                <strong className="nums" aria-label={`${voters.length} suara${leading ? ', terbanyak' : ''}`}>{voters.length}</strong>
+                <span className={`vote-count${leading ? ' is-leading' : ''}`}>
+                  <strong className="nums">{voters.length}</strong>
+                  <span className="visually-hidden"> suara</span>
+                  {leading && <><Icon name="check" size={16} /><span className="vote-lead">Terbanyak</span></>}
+                </span>
               </div>
             </li>
           );
@@ -203,7 +208,7 @@ function Polls() {
   return (
     <section className="section" id="voting" aria-labelledby="poll-h">
       <div className="section-head">
-        <h2 id="poll-h">Voting</h2>
+        <h2 id="poll-h" tabIndex={-1}>Voting</h2>
         {canEdit && <button className="btn btn-sm" onClick={() => setCreating(true)}><Icon name="plus" size={20} /> Voting</button>}
       </div>
       <StateBlock status={polls.status} empty={list.length === 0} emptyText={canEdit ? 'Belum ada voting.' : 'Belum ada voting dari editor.'}>
@@ -220,10 +225,20 @@ function Polls() {
 }
 
 export function Lists() {
+  const { tripId } = useTripCtx();
   const location = useLocation();
+  const tasks = useTasks(tripId);
+  const polls = usePolls(tripId);
+  const settled = tasks.status !== 'loading' && polls.status !== 'loading';
+  const done = useRef<string | null>(null);
   useEffect(() => {
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  }, [location.hash]);
+    if (!location.hash || !settled || done.current === location.hash) return;
+    const el = document.getElementById(location.hash.slice(1));
+    if (!el) return;
+    done.current = location.hash;
+    el.scrollIntoView();
+    el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  }, [location.hash, settled]);
   return (
     <main className="app-main">
       <div className="page-head">

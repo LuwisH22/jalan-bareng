@@ -324,7 +324,7 @@ export function Jadwal() {
       <StateBlock
         status={items.status}
         empty={list.length === 0}
-        emptyText={canEdit ? 'Belum ada kegiatan di hari ini.' : 'Belum ada kegiatan di hari ini. Editor trip yang mengisi jadwal.'}
+        emptyText="Belum ada kegiatan di hari ini."
       >
         <ol className="timeline">
           {list.map((i, idx) => {
