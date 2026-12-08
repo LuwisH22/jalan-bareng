@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { usePayDetail } from '../data/hooks';
 import { toTimestamp } from '../data/contrib';
-import { deleteRequiredBooking, saveRequiredBooking, type RequiredBookingInput } from '../data/prep';
+import { deletePrepBooking, savePrepBooking } from '../data/prep';
 import type { Booking, PayDetail, WithId } from '../data/types';
 import { safeHttpUrl } from '../lib/links';
 import { amountToInput, CURRENCIES, parseAmount } from '../lib/money';
-import { payEditable, payToSend } from '../lib/prep';
+import { payEditable, payToSend, type BookingSave } from '../lib/prep';
 import { zonedParts } from '../lib/time';
 import { useAction } from '../ui/feedback';
 import { Sheet } from '../ui/Sheet';
@@ -26,11 +26,17 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
   const shares0 = booking?.shares ?? {};
   const cur0 = booking?.currency ?? 'IDR';
   const start = booking?.startAt ? zonedParts(booking.startAt.toDate(), booking.tz) : null;
+  const wasRequired = booking?.required === true;
 
   const [title, setTitle] = useState(booking?.title ?? '');
   const [type, setType] = useState<Booking['type']>(booking?.type ?? 'hotel');
+  // New bookings start as Perlu dibayar; older and Booking lain entries open as they are stored.
+  const [needsPay, setNeedsPay] = useState(booking ? wasRequired : true);
   const [payer, setPayer] = useState(booking?.payerUid ?? me.uid);
-  const [selected, setSelected] = useState<string[]>(() => (booking ? Object.keys(shares0) : people.map((m) => m.uid)));
+  // Members: who owes a share when Perlu dibayar, otherwise who the ticket is for (forUids).
+  const [selected, setSelected] = useState<string[]>(() =>
+    !booking ? people.map((m) => m.uid) : wasRequired ? Object.keys(shares0) : [...(booking.forUids ?? [])],
+  );
   const [currency, setCurrency] = useState(cur0);
   const [amountAll, setAmountAll] = useState(() => {
     const same = sameAmount(shares0);
@@ -55,12 +61,14 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
 
   const nameOf = (uid: string) => members.find((m) => m.uid === uid)?.displayName ?? 'Mantan anggota';
   const chosen = people.filter((m) => selected.includes(m.uid));
+  // Someone who left stays listed on a ticket until a manager deselects them.
+  const former = selected.filter((uid) => !members.some((m) => m.uid === uid));
 
   const save = useAction(
-    (input: RequiredBookingInput, p: PayDetail | null) => saveRequiredBooking(tripId, booking?.id ?? null, input, p, actor, booking ?? undefined),
+    (input: BookingSave, p: PayDetail | null) => savePrepBooking(tripId, booking, input, p, actor),
     'Booking disimpan',
   );
-  const remove = useAction(() => deleteRequiredBooking(tripId, booking!.id), 'Booking dihapus');
+  const remove = useAction(() => deletePrepBooking(tripId, booking!.id), 'Booking dihapus');
 
   function toggle(uid: string) {
     if (selected.includes(uid)) return setSelected(selected.filter((u) => u !== uid));
@@ -81,15 +89,19 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
     e.preventDefault();
     if (save.busy) return;
     if (!title.trim()) return save.setError('Isi judul booking.');
-    if (chosen.length === 0) return save.setError('Pilih minimal satu member.');
+    if ((needsPay ? chosen.length : selected.length) === 0) return save.setError('Pilih minimal satu member.');
     const shares: Record<string, number> = {};
-    for (const m of chosen) {
-      const v = parseAmount(amounts[m.uid] ?? '', currency);
-      if (v === null) return save.setError(`Jumlah untuk ${m.displayName} belum benar. Contoh: 125.000 atau 45,50.`);
-      shares[m.uid] = v;
+    if (needsPay) {
+      for (const m of chosen) {
+        const v = parseAmount(amounts[m.uid] ?? '', currency);
+        if (v === null) return save.setError(`Jumlah untuk ${m.displayName} belum benar. Contoh: 125.000 atau 45,50.`);
+        shares[m.uid] = v;
+      }
     }
     if (driveUrl.trim() && !safeHttpUrl(driveUrl.trim())) return save.setError('Tautan Drive tidak valid.');
-    const input: RequiredBookingInput = {
+    // Taking a booking out of the paid checklist changes what Home waits for, so ask first.
+    if (wasRequired && !needsPay && !confirm(`Jadikan "${title.trim()}" tidak perlu dibayar? Tagihannya tidak dihitung lagi di Persiapan.`)) return;
+    const input: BookingSave = {
       type,
       title: title.trim(),
       ref: ref.trim(),
@@ -101,13 +113,12 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
       mapsUrl: booking?.mapsUrl ?? '',
       driveUrl: driveUrl.trim(),
       notes: booking?.notes ?? '',
-      payerUid: payer,
-      currency,
-      shares,
+      forUids: selected,
+      split: needsPay ? { payerUid: payer, currency, shares } : null,
     };
     // New booking: send pay only when filled. Edit: send what was typed, even empty (that clears it),
-    // and nothing at all when the stored detail could not be loaded.
-    const p = payToSend(booking !== null, pay.status, payEdit);
+    // and nothing at all when the stored detail could not be loaded. Booking lain has no pay detail.
+    const p = needsPay ? payToSend(booking !== null, pay.status, payEdit) : null;
     if (await save.run(input, p)) onDone();
   }
 
@@ -117,13 +128,20 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
         <label htmlFor="pb-title">Judul</label>
         <input id="pb-title" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} placeholder="Contoh: Villa Senggigi" />
       </div>
-      <div className="form-row">
-        <div className="field">
-          <label htmlFor="pb-type">Jenis</label>
-          <select id="pb-type" value={type} onChange={(e) => setType(e.target.value as Booking['type'])}>
-            {Object.entries(BOOKING_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </div>
+      <div className="field">
+        <label htmlFor="pb-type">Jenis</label>
+        <select id="pb-type" value={type} onChange={(e) => setType(e.target.value as Booking['type'])}>
+          {Object.entries(BOOKING_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={needsPay} onChange={(e) => setNeedsPay(e.target.checked)} />
+        <span>
+          Perlu dibayar
+          <span className="small muted" style={{ display: 'block' }}>Ada yang bayar dulu dan tiap member transfer bagiannya.</span>
+        </span>
+      </label>
+      {needsPay && (
         <div className="field">
           <label htmlFor="pb-payer">Yang bayar</label>
           <select id="pb-payer" value={payer} onChange={(e) => setPayer(e.target.value)}>
@@ -131,7 +149,7 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
             {people.map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
           </select>
         </div>
-      </div>
+      )}
       <div className="field">
         <span className="label" id="pb-members-l">Member</span>
         <div className="chips" role="group" aria-labelledby="pb-members-l">
@@ -140,61 +158,71 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
               {m.displayName}
             </button>
           ))}
-        </div>
-      </div>
-      <div className="form-row">
-        <div className="field">
-          <label htmlFor="pb-amount">Jumlah per orang</label>
-          <input id="pb-amount" inputMode="decimal" value={amountAll} onChange={(e) => setAll(e.target.value)} placeholder={currency === 'IDR' ? '500.000' : '45,50'} />
-        </div>
-        <div className="field">
-          <label htmlFor="pb-cur">Mata uang</label>
-          <select id="pb-cur" value={currency} onChange={(e) => setCurrency(e.target.value)}>
-            {Object.entries(CURRENCIES).map(([c, i]) => <option key={c} value={c}>{c}, {i.label}</option>)}
-          </select>
-        </div>
-      </div>
-      {chosen.length > 0 && (
-        <ul className="rows" aria-label="Jumlah tiap member">
-          {chosen.map((m) => (
-            <li key={m.uid}>
-              <div className="row-main">
-                <label className="grow" htmlFor={`pb-share-${m.uid}`}>
-                  Jumlah {m.displayName}
-                  {m.uid === payer && <span className="small muted" style={{ display: 'block' }}>Yang bayar, tidak ditagih</span>}
-                </label>
-                <input
-                  id={`pb-share-${m.uid}`}
-                  inputMode="decimal"
-                  style={{ width: 140 }}
-                  value={amounts[m.uid] ?? ''}
-                  onChange={(e) => setAmounts({ ...amounts, [m.uid]: e.target.value })}
-                />
-              </div>
-            </li>
+          {!needsPay && former.map((uid) => (
+            <button key={uid} type="button" className="btn btn-sm chip-toggle" aria-pressed onClick={() => toggle(uid)}>
+              {nameOf(uid)}
+            </button>
           ))}
-        </ul>
+        </div>
+      </div>
+      {needsPay && (
+        <>
+          <div className="form-row">
+            <div className="field">
+              <label htmlFor="pb-amount">Jumlah per orang</label>
+              <input id="pb-amount" inputMode="decimal" value={amountAll} onChange={(e) => setAll(e.target.value)} placeholder={currency === 'IDR' ? '500.000' : '45,50'} />
+            </div>
+            <div className="field">
+              <label htmlFor="pb-cur">Mata uang</label>
+              <select id="pb-cur" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                {Object.entries(CURRENCIES).map(([c, i]) => <option key={c} value={c}>{c}, {i.label}</option>)}
+              </select>
+            </div>
+          </div>
+          {chosen.length > 0 && (
+            <ul className="rows" aria-label="Jumlah tiap member">
+              {chosen.map((m) => (
+                <li key={m.uid}>
+                  <div className="row-main">
+                    <label className="grow" htmlFor={`pb-share-${m.uid}`}>
+                      Jumlah {m.displayName}
+                      {m.uid === payer && <span className="small muted" style={{ display: 'block' }}>Yang bayar, tidak ditagih</span>}
+                    </label>
+                    <input
+                      id={`pb-share-${m.uid}`}
+                      inputMode="decimal"
+                      style={{ width: 140 }}
+                      value={amounts[m.uid] ?? ''}
+                      onChange={(e) => setAmounts({ ...amounts, [m.uid]: e.target.value })}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="field">
+            <label htmlFor="pb-account">Nomor rekening</label>
+            <input
+              id="pb-account"
+              autoComplete="off"
+              value={payShown.account}
+              disabled={payLocked}
+              maxLength={64}
+              onChange={(e) => editPay('account', e.target.value)}
+              aria-describedby="pb-account-hint"
+            />
+            {payFailed ? (
+              <span className="error-text" id="pb-account-hint">Cara bayar gagal dimuat, jadi tidak diubah. Coba lagi saat online.</span>
+            ) : (
+              <span className="hint" id="pb-account-hint">Hanya terlihat oleh yang bayar, member booking ini, dan admin.</span>
+            )}
+          </div>
+          <div className="field">
+            <label htmlFor="pb-note">Catatan cara bayar</label>
+            <textarea id="pb-note" value={payShown.note ?? ''} disabled={payLocked} maxLength={500} onChange={(e) => editPay('note', e.target.value)} placeholder="Contoh: BCA a.n. Raka" />
+          </div>
+        </>
       )}
-      <div className="field">
-        <label htmlFor="pb-account">Nomor rekening</label>
-        <input
-          id="pb-account"
-          autoComplete="off"
-          value={payShown.account}
-          disabled={payLocked}
-          onChange={(e) => editPay('account', e.target.value)}
-          aria-describedby="pb-account-hint"
-        />
-        {payFailed ? (
-          <span className="error-text" id="pb-account-hint">Cara bayar gagal dimuat, jadi tidak diubah. Coba lagi saat online.</span>
-        ) : (
-          <span className="hint" id="pb-account-hint">Hanya terlihat oleh yang bayar, member booking ini, dan admin.</span>
-        )}
-      </div>
-      <div className="field">
-        <label htmlFor="pb-note">Catatan cara bayar</label>
-        <textarea id="pb-note" value={payShown.note ?? ''} disabled={payLocked} maxLength={500} onChange={(e) => editPay('note', e.target.value)} placeholder="Contoh: BCA a.n. Raka" />
-      </div>
       <details>
         <summary className="label" style={{ display: 'flex', alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>Detail tiket (opsional)</summary>
         <div className="form" style={{ marginTop: 8 }}>
@@ -230,7 +258,8 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
           style={{ justifySelf: 'start' }}
           disabled={remove.busy}
           onClick={async () => {
-            if (!confirm(`Hapus booking "${booking.title}"? Catatan lunasnya ikut terhapus.`)) return;
+            const lost = wasRequired ? ' Catatan lunasnya ikut terhapus.' : ' Tiketnya hilang dari tab Booking.';
+            if (!confirm(`Hapus booking "${booking.title}"?${lost}`)) return;
             if (await remove.run()) onDone();
           }}
         >
@@ -241,7 +270,7 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
   );
 }
 
-/** + Booking and Ubah on Persiapan. Closes by itself when the person stops being a manager. */
+/** + Booking, Ubah and Booking lain on Persiapan. Closes by itself when the person stops being a manager. */
 export function PrepBookingSheet({ open, booking, onClose }: { open: boolean; booking: WithId<Booking> | null; onClose: () => void }) {
   return (
     <Sheet

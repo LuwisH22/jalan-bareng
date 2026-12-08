@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Timestamp } from 'firebase/firestore';
 import type { Booking, Trip, WithId } from '../../src/data/types';
-import { gateAction, obligations, payEditable, payToSend, prepStatus, stalePaid, type GateContext, type PrepStatus } from '../../src/lib/prep';
+import {
+  bookingWrite,
+  gateAction,
+  obligations,
+  paidToClear,
+  payEditable,
+  payToSend,
+  prepStatus,
+  type BookingSave,
+  type GateContext,
+  type PrepStatus,
+} from '../../src/lib/prep';
 
 const AT = {} as Timestamp;
 const paidBy = (by: string) => ({ at: AT, by });
@@ -103,9 +114,21 @@ describe('prep', () => {
     expect(obligations(bs, members).map((o) => `${o.title}:${o.uid}:${o.currency}`)).toEqual(['Kapal:b:THB', 'Villa:a:IDR', 'Villa:c:IDR']);
   });
 
-  it('editing keeps paid only for members still selected', () => {
-    expect(stalePaid({ a: paidBy('o'), b: paidBy('o') }, { a: 100, c: 100 })).toEqual(['b']);
-    expect(stalePaid(undefined, { a: 100 })).toEqual([]);
+  it('editing keeps paid only for members still selected, and clears it for newly added members', () => {
+    const before = { shares: { a: 100, b: 100 }, paid: { a: paidBy('o'), b: paidBy('o') } };
+    // b left, c is new: b's mark goes, c's slot is cleared, a keeps theirs.
+    expect(paidToClear(before, { a: 100, c: 100 })).toEqual(['b', 'c']);
+    // A paid entry left over for someone added again is cleared too.
+    expect(paidToClear({ shares: { a: 100 }, paid: { a: paidBy('o'), d: paidBy('o') } }, { a: 100, d: 100 })).toEqual(['d']);
+    expect(paidToClear({ shares: { a: 100 }, paid: undefined }, { a: 100 })).toEqual([]);
+  });
+
+  it('non-required bookings never count, even with shares and nothing paid', () => {
+    const lain = booking('Sewa motor', { required: false, shares: { a: 100, b: 100 }, paid: {} });
+    const villa = booking('Villa', { shares: { a: 100 }, paid: { a: paidBy('o') } });
+    expect(obligations([lain, villa], members).map((o) => o.bookingId)).toEqual(['Villa']);
+    expect(prepStatus(trip(), [lain, villa], members)).toMatchObject({ requiredCount: 1, paid: 1, total: 1, complete: true });
+    expect(prepStatus(trip(), [lain], members)).toMatchObject({ requiredCount: 0, complete: false });
   });
 
   it('pay fields are editable on edit only once the stored pay detail is known', () => {
@@ -189,5 +212,55 @@ describe('prep', () => {
       expect(gateAction(status({ loading: true }), 'denied', true, before)).toBe('redirect');
       expect(gateAction(status({ loading: true }), 'error', true, before)).toBe('redirect');
     });
+  });
+});
+
+describe('bookingWrite', () => {
+  const ticket = {
+    type: 'flight' as const,
+    title: 'LOP-CGK',
+    ref: 'ABC123',
+    startAt: null,
+    endAt: AT,
+    checkInAt: null,
+    tz: 'Asia/Makassar',
+    address: 'Bandara Lombok',
+    mapsUrl: 'https://maps.google.com/?q=lop',
+    driveUrl: 'https://drive.google.com/file/d/x',
+    notes: 'Bagasi 20 kg',
+  };
+  const plain: BookingSave = { ...ticket, forUids: ['a', 'b'], split: null };
+  const paying: BookingSave = { ...ticket, forUids: [], split: { payerUid: 'o', currency: 'IDR', shares: { a: 100, b: 200 } } };
+
+  it('Perlu dibayar off writes required false with the ticket fields and no payer or amount fields', () => {
+    const w = bookingWrite(plain, null);
+    expect(w.fields).toEqual({ ...ticket, forUids: ['a', 'b'], required: false });
+    expect(w.clearPaid).toEqual([]);
+    for (const k of ['payerUid', 'currency', 'shares', 'paid']) expect(w.fields).not.toHaveProperty(k);
+  });
+
+  it('editing a legacy booking with Perlu dibayar off keeps every ticket field and leaves payment fields alone', () => {
+    const w = bookingWrite(plain, { shares: undefined, paid: undefined });
+    expect(w.fields).toMatchObject({ driveUrl: ticket.driveUrl, notes: 'Bagasi 20 kg', address: 'Bandara Lombok', endAt: AT, required: false });
+    expect(w.fields).not.toHaveProperty('paid');
+    expect(w.clearPaid).toEqual([]);
+  });
+
+  it('Perlu dibayar on: required true, forUids mirror the shares, a new booking starts with nothing paid', () => {
+    const w = bookingWrite(paying, null);
+    expect(w.fields).toEqual({ ...ticket, payerUid: 'o', currency: 'IDR', shares: { a: 100, b: 200 }, forUids: ['a', 'b'], required: true, paid: {} });
+    expect(w.clearPaid).toEqual([]);
+  });
+
+  it('editing with Perlu dibayar on clears paid for removed and newly added members only', () => {
+    const w = bookingWrite(paying, { shares: { a: 100, c: 100 }, paid: { a: paidBy('o'), c: paidBy('o') } });
+    expect(w.fields).not.toHaveProperty('paid');
+    expect(w.clearPaid).toEqual(['c', 'b']);
+  });
+
+  it('a legacy booking switched to Perlu dibayar gets an empty paid map', () => {
+    const w = bookingWrite(paying, { shares: undefined, paid: undefined });
+    expect(w.fields).toMatchObject({ required: true, paid: {} });
+    expect(w.clearPaid).toEqual([]);
   });
 });

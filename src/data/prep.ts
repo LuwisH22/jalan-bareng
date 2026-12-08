@@ -1,51 +1,41 @@
 import { collection, deleteField, doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { getDb } from '../firebase/app';
-import { stalePaid } from '../lib/prep';
+import { bookingWrite, type BookingSave } from '../lib/prep';
 import type { Actor } from './items';
-import type { Booking, PayDetail } from './types';
-
-/** Ticket fields come from the old booking form; shares are minor units per selected member. */
-export type RequiredBookingInput = Pick<
-  Booking,
-  'type' | 'title' | 'ref' | 'startAt' | 'endAt' | 'checkInAt' | 'tz' | 'address' | 'mapsUrl' | 'driveUrl' | 'notes'
-> & {
-  payerUid: string;
-  currency: string;
-  shares: Record<string, number>;
-};
+import type { Booking, PayDetail, WithId } from './types';
 
 const bookingRef = (tripId: string, id: string) => doc(getDb(), 'trips', tripId, 'bookings', id);
 const payRef = (tripId: string, id: string) => doc(getDb(), 'trips', tripId, 'bookings', id, 'private', 'pay');
 
 /**
- * Booking and its private pay detail in one batch. `pay` null leaves an existing pay doc as it is;
- * `{ account: '', note: '' }` clears it. On edit, `before.paid` entries of members no longer
- * selected are dropped in the same write; everyone else keeps their paid mark.
+ * A Persiapan booking and its private pay detail in one batch; see bookingWrite for the fields.
+ * `pay` null leaves an existing pay doc as it is; `{ account: '', note: '' }` clears it. Pay is only
+ * written for a booking that is Perlu dibayar. On edit, paid marks of removed and newly added members
+ * go in the same write; everyone else keeps theirs.
  */
-export function saveRequiredBooking(
+export function savePrepBooking(
   tripId: string,
-  id: string | null,
-  input: RequiredBookingInput,
+  existing: WithId<Pick<Booking, 'paid' | 'shares'>> | null,
+  input: BookingSave,
   pay: PayDetail | null,
   actor: Actor,
-  before?: Pick<Booking, 'paid'>,
 ) {
   const db = getDb();
   const batch = writeBatch(db);
-  const ref = id ? bookingRef(tripId, id) : doc(collection(db, 'trips', tripId, 'bookings'));
-  // forUids mirrors the shares so the Booking tab still shows who it is for.
-  const fields = { ...input, forUids: Object.keys(input.shares), required: true, updatedAt: serverTimestamp() };
-  if (id) {
-    const drop = Object.fromEntries(stalePaid(before?.paid, input.shares).map((uid) => [`paid.${uid}`, deleteField()]));
-    batch.update(ref, { ...fields, ...drop });
+  const ref = existing ? bookingRef(tripId, existing.id) : doc(collection(db, 'trips', tripId, 'bookings'));
+  const { fields, clearPaid } = bookingWrite(input, existing);
+  if (existing) {
+    const drop = Object.fromEntries(clearPaid.map((uid) => [`paid.${uid}`, deleteField()]));
+    batch.update(ref, { ...fields, ...drop, updatedAt: serverTimestamp() });
   } else {
-    batch.set(ref, { ...fields, paid: {}, createdBy: actor.uid });
+    batch.set(ref, { ...fields, createdBy: actor.uid, updatedAt: serverTimestamp() });
   }
-  if (pay) batch.set(payRef(tripId, ref.id), { account: pay.account, note: pay.note ?? '' });
+  if (pay && input.split) batch.set(payRef(tripId, ref.id), { account: pay.account, note: pay.note ?? '' });
   return batch.commit();
 }
 
-export function deleteRequiredBooking(tripId: string, id: string) {
+/** Removes the booking and its pay detail (if any) together. */
+export function deletePrepBooking(tripId: string, id: string) {
   const batch = writeBatch(getDb());
   batch.delete(payRef(tripId, id));
   batch.delete(bookingRef(tripId, id));
@@ -60,6 +50,7 @@ export function setPaid(tripId: string, bookingId: string, uid: string, paid: bo
   });
 }
 
+/** Owner only (Rules agree): turning it on can lock Home, turning it off opens it. */
 export function setPrepRequired(tripId: string, on: boolean) {
   return updateDoc(doc(getDb(), 'trips', tripId), { prepRequired: on });
 }

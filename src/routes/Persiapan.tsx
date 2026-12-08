@@ -6,12 +6,13 @@ import { setRole } from '../data/trips';
 import type { Booking, Member, WithId } from '../data/types';
 import { formatAmount } from '../lib/money';
 import { obligations, prepStatus, requiredBookings, type Obligation } from '../lib/prep';
+import { formatStub } from '../lib/time';
 import { Avatar } from '../ui/Avatar';
 import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Progress } from '../ui/Progress';
-import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
+import { BOOKING_TYPE } from './Booking';
 import { InviteForm, ROLE_LABEL } from './Orang';
 import { PrepBookingSheet } from './PrepBookingSheet';
 import { useTripCtx } from './TripShell';
@@ -164,6 +165,31 @@ function MyDues({ list, bookings }: { list: Obligation[]; bookings: WithId<Booki
   );
 }
 
+/** Bookings outside the paid checklist (older ones and Perlu dibayar off), for managers to edit or delete. */
+function OtherBookings({ list, onOpen }: { list: WithId<Booking>[]; onOpen: (id: string) => void }) {
+  return (
+    <section className="section" aria-labelledby="prep-other-h">
+      <h2 id="prep-other-h">Booking lain</h2>
+      <ul className="rows" style={{ marginTop: 12 }}>
+        {list.map((b) => (
+          <li key={b.id}>
+            <button type="button" className="row-tap" aria-haspopup="dialog" onClick={() => onOpen(b.id)}>
+              <span className="grow">
+                <strong>{b.title}</strong>
+                <span className="small muted" style={{ display: 'block' }}>
+                  {BOOKING_TYPE[b.type] ?? 'Booking'}
+                  {b.startAt && <> · <span className="nums">{formatStub(b.startAt.toDate(), b.tz)}</span></>}
+                </span>
+              </span>
+              <span className="small muted">Ubah</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function PersonRow({ m }: { m: WithId<Member> }) {
   const { tripId, isOwner, me } = useTripCtx();
   const role = useAction((r: 'admin' | 'member') => setRole(tripId, m.uid, r), 'Peran diubah');
@@ -177,16 +203,20 @@ function PersonRow({ m }: { m: WithId<Member> }) {
           <span className="small muted" style={{ display: 'block' }}>{ROLE_LABEL[m.role]}</span>
         </span>
         {canSet && (
-          <Segmented
-            label={`Peran ${m.displayName}`}
-            value={m.role === 'admin' || m.role === 'member' ? m.role : null}
-            options={[
-              { value: 'admin', label: 'Admin trip' },
-              { value: 'member', label: 'Anggota' },
-            ]}
-            disabled={role.busy}
-            onChange={(r) => void role.run(r)}
-          />
+          // Plain pressed buttons, not a radiogroup: arrow keys would write a role change per keypress.
+          <div className="seg" role="group" aria-label={`Peran ${m.displayName}`}>
+            {(['admin', 'member'] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={m.role === r}
+                disabled={role.busy}
+                onClick={() => m.role !== r && void role.run(r)}
+              >
+                {r === 'admin' ? 'Admin trip' : 'Anggota'}
+              </button>
+            ))}
+          </div>
         )}
       </div>
       {role.error && <p className="error-text" role="alert">{role.error}</p>}
@@ -222,9 +252,10 @@ export function Persiapan() {
   const all = bookings.data ?? [];
   const status = prepStatus(trip, bookings.data, uids);
   const required = requiredBookings(all);
+  const others = all.filter((b) => b.required !== true).sort((a, b) => a.title.localeCompare(b.title, 'id'));
   const obs = obligations(all, uids);
   const mine = obs.filter((o) => o.uid === me.uid);
-  const editing = editingId === 'new' ? null : required.find((b) => b.id === editingId) ?? null;
+  const editing = editingId === 'new' ? null : all.find((b) => b.id === editingId) ?? null;
   // A revoked admin, or a booking deleted by someone else, closes the editor instead of breaking it.
   const editorOpen = isManager && (editingId === 'new' || editing !== null);
   const ready = !status.loading && status.complete;
@@ -239,7 +270,7 @@ export function Persiapan() {
           </button>
         )}
       </div>
-      {(status.applies || required.length > 0) && !status.loading && <Progress value={status.paid} max={status.total} suffix="lunas" />}
+      {required.length > 0 && !status.loading && <Progress value={status.paid} max={status.total} suffix="lunas" />}
 
       {mine.length > 0 && <MyDues list={mine} bookings={required} />}
 
@@ -260,15 +291,25 @@ export function Persiapan() {
         </StateBlock>
       </section>
 
+      {isManager && others.length > 0 && <OtherBookings list={others} onOpen={setEditingId} />}
+
       <People />
       {isOwner && <InviteForm compact />}
 
-      {isManager && !status.applies && (
+      {isOwner && !status.applies && (
         <section className="section field">
-          <button className="btn" style={{ justifySelf: 'start' }} aria-describedby="prep-flow-hint" disabled={flow.busy} onClick={() => void flow.run(true)}>
+          <button
+            className="btn"
+            style={{ justifySelf: 'start' }}
+            aria-describedby="prep-flow-hint"
+            disabled={flow.busy}
+            onClick={() => {
+              if (confirm('Pakai alur persiapan? Sebelum berangkat, Home tertutup untuk semua orang sampai semua booking di sini lunas.')) void flow.run(true);
+            }}
+          >
             Pakai alur persiapan
           </button>
-          <span id="prep-flow-hint" className="hint">Home baru terbuka setelah semua booking di sini lunas.</span>
+          <span id="prep-flow-hint" className="hint">Sebelum berangkat, Home baru terbuka setelah semua booking di sini lunas.</span>
         </section>
       )}
       {isOwner && status.applies && (

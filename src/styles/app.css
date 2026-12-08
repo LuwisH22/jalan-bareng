@@ -1487,7 +1487,8 @@ select { max-width: 100%; }
 .row-main.prep-person { flex-wrap: wrap; }
 .prep-due > .grow { flex: 1 1 16ch; }
 .prep-person > .grow { flex: 1 1 9ch; }
-.prep-person .segmented button { white-space: nowrap; padding: 0 var(--s3); }
+.prep-person .seg { flex-wrap: nowrap; }
+.prep-person .seg button { white-space: nowrap; padding: 0 var(--s3); }
 .nowrap { white-space: nowrap; }
 
 .pay-account { font: 800 24px/1.2 var(--font-display); letter-spacing: 0.04em; overflow-wrap: anywhere; }

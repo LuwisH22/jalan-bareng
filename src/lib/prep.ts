@@ -86,9 +86,42 @@ export function gateAction(prep: PrepStatus, bookingsStatus: SnapStatus, online:
   return 'redirect';
 }
 
-/** Paid entries of members no longer selected; an edit removes them in the same write. */
-export function stalePaid(paid: Booking['paid'], shares: Record<string, number>): string[] {
-  return Object.keys(paid ?? {}).filter((uid) => !(uid in shares));
+/**
+ * Paid entries an edit removes in the same write: members no longer selected, and members newly
+ * added (a mark left over from before was not for this amount). Everyone else keeps theirs.
+ */
+export function paidToClear(before: Pick<Booking, 'paid' | 'shares'>, shares: Record<string, number>): string[] {
+  const had = before.shares ?? {};
+  const gone = Object.keys(before.paid ?? {}).filter((uid) => !(uid in shares));
+  const added = Object.keys(shares).filter((uid) => !(uid in had));
+  return [...new Set([...gone, ...added])];
+}
+
+/** Ticket fields from the booking model; legacy bookings carry the same ones. */
+export type TicketFields = Pick<
+  Booking,
+  'type' | 'title' | 'ref' | 'startAt' | 'endAt' | 'checkInAt' | 'tz' | 'address' | 'mapsUrl' | 'driveUrl' | 'notes'
+>;
+/** Who paid and who owes what, in minor units. Present only when the booking is Perlu dibayar. */
+export type PaySplit = { payerUid: string; currency: string; shares: Record<string, number> };
+export type BookingSave = TicketFields & { forUids: string[]; split: PaySplit | null };
+
+/**
+ * What a Persiapan save writes (timestamps and createdBy are added by the data layer). `before` is
+ * null for a new booking. Perlu dibayar on: payer, currency and shares, forUids mirroring the shares,
+ * required true. Off: the ticket fields, forUids and required false; any stored payer, shares and
+ * paid marks are left as they are (they no longer count anywhere) so switching back restores them.
+ */
+export function bookingWrite(
+  input: BookingSave,
+  before: Pick<Booking, 'paid' | 'shares'> | null,
+): { fields: Record<string, unknown>; clearPaid: string[] } {
+  const { split, forUids, ...ticket } = input;
+  if (!split) return { fields: { ...ticket, forUids, required: false }, clearPaid: [] };
+  const fields: Record<string, unknown> = { ...ticket, ...split, forUids: Object.keys(split.shares), required: true };
+  // A new booking, or an older one without a paid map, starts with nothing paid.
+  if (!before || !before.paid) return { fields: { ...fields, paid: {} }, clearPaid: [] };
+  return { fields, clearPaid: paidToClear(before, split.shares) };
 }
 
 export type PayLoadStatus = 'idle' | 'loading' | 'ok' | 'missing' | 'denied' | 'error';
