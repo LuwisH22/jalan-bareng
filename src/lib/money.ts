@@ -122,7 +122,7 @@ export function validateShares(
   const wellFormed =
     values.length > 0 &&
     values.every((v) => Number.isSafeInteger(v) && v >= 0) &&
-    !Object.keys(shares).some((id) => id in guests);
+    !Object.keys(shares).some((id) => Object.hasOwn(guests, id));
   return { ok: wellFormed && sum === amount, diff: sum - amount };
 }
 

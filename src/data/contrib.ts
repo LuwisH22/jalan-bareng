@@ -2,7 +2,6 @@ import {
   addDoc,
   collection,
   deleteDoc,
-  deleteField,
   doc,
   runTransaction,
   serverTimestamp,
@@ -189,12 +188,10 @@ export async function updateExpense(
       if (items) tx.set(expenseItemsRef(tripId, id), items);
       else tx.delete(expenseItemsRef(tripId, id));
     }
-    const fields = expenseFields(input);
-    // An edit without guests removes the stored ones, so no guest outlives the split it belonged to.
-    const guests = fields.guests ?? (current.guests ? deleteField() : undefined);
+    // Guests are fixed with the split (the Rules refuse any change): an edit leaves the stored map alone.
+    const fields = expenseFields({ ...input, guests: undefined });
     tx.update(r, {
       ...fields,
-      ...(guests ? { guests } : {}),
       ...flags,
       version: baseVersion + 1,
       updatedAt: serverTimestamp(),

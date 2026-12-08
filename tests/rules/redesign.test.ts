@@ -604,12 +604,13 @@ describe('expense guests and item breakdown', () => {
     await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g3'), withGuests({ createdBy: 'm', guests: many })));
     // Twenty guests stay within the Rules' expression budget on an update too (payer change included).
     await assertSucceeds(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 2, title: 'Makan siang', payerUid: 'm' }));
-    // Guests are fixed once the split is saved: an edit keeps them or removes them, never swaps them.
+    // Guests are fixed once the split is saved: an edit keeps them exactly, never swaps or drops them.
     await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 3, 'guests.g_tamu00.share': 5 }));
     await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 3, 'guests.g_lain001': guest('Lain', 0) }));
-    await assertSucceeds(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 3, guests: deleteField() }));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 3, guests: deleteField() }));
     // An expense without guests cannot gain them in an edit either.
-    await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 4, guests: { g_budi01: guest('Budi', 0) } }));
+    await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/plain'), expense({ createdBy: 'm' })));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/plain'), { version: 2, guests: { g_budi01: guest('Budi', 0) } }));
     await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g8'), withGuests({ createdBy: 'm', guests: {} })));
     await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g4'), withGuests({ createdBy: 'm', guests: { g_budi01: guest('B'.repeat(40), 0) } })));
   });
@@ -627,6 +628,9 @@ describe('expense guests and item breakdown', () => {
       { guests: { budi: guest('Budi', 1) } },
       { guests: { g_bud: guest('Budi', 1) } },
       { guests: { 'g_budi-01': guest('Budi', 1) } },
+      // A comma inside one key would read as two valid ids once the keys are joined.
+      { guests: { 'g_abcdef,g_ghijkl': guest('Budi', 1) } },
+      { guests: { 'g_abcdef,': guest('Budi', 1) } },
       { guests: ['Budi'] },
       { guests: 'Budi' },
     ];
@@ -640,9 +644,16 @@ describe('expense guests and item breakdown', () => {
     await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/g6'), withGuests({ createdBy: 'm', shares: { m: 100000, e: 100000, g_budi01: 0 } })));
     await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 2, participants: ['m', 'e', 'g_budi01'] }));
     await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 2, 'shares.g_budi01': 1 }));
-    // The payer edits the title; the guests stay. Removing them is allowed too.
+    // The payer edits the title; the guests stay. Dropping them would raise the payer's credit: refused.
     await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 2, title: 'Makan siang' }));
-    await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 3, guests: deleteField() }));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 3, guests: deleteField() }));
+    // No guest-like id anywhere in participants or shares, with or without a guests map.
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/g9'), expense({ createdBy: 'm', participants: ['m', 'g_fakeid01'], shares: { m: 1, g_fakeid01: 299999 } })));
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/g10'), expense({ createdBy: 'm', participants: ['m'], shares: { m: 1, g_fakeid01: 299999 } })));
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/g11'), expense({ createdBy: 'm', participants: ['g_fakeid01', 'm'], shares: { m: 300000 } })));
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/g12'), withGuests({ createdBy: 'm', participants: ['m', 'e', 'g_other01'] })));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 3, participants: ['m', 'e', 'g_other01'] }));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 3, 'shares.g_other01': 0 }));
   });
 
   it('an older expense without guests still saves and updates', async () => {

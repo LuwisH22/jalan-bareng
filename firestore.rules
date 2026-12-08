@@ -311,7 +311,9 @@ service cloud.firestore {
           let n = g.size();
           let ks = g.keys();
           return n <= 20
-            && (n == 0 || ks.join(',').matches('g_[A-Za-z0-9]{6,20}(,g_[A-Za-z0-9]{6,20})*'))
+            // Exactly n segments, each a guest id: a comma inside one key cannot pass as two ids.
+            && (n == 0 || (ks.join(',').matches('^g_[A-Za-z0-9]{6,20}(,g_[A-Za-z0-9]{6,20})*$')
+              && ks.join(',').split(',').size() == n))
             && (n < 1 || guestOk(g[ks[0]])) && (n < 2 || guestOk(g[ks[1]]))
             && (n < 3 || guestOk(g[ks[2]])) && (n < 4 || guestOk(g[ks[3]]))
             && (n < 5 || guestOk(g[ks[4]])) && (n < 6 || guestOk(g[ks[5]]))
@@ -324,14 +326,14 @@ service cloud.firestore {
             && (n < 19 || guestOk(g[ks[18]])) && (n < 20 || guestOk(g[ks[19]]));
         }
         function guestsShapedOk(d) { return !('guests' in d) || (d.guests is map && guestsShapeOk(d.guests)); }
-        // A guest is in this expense only: never a participant, never a member share key.
-        function guestsApart(d) {
-          return !('guests' in d)
-            || (!d.get('participants', []).hasAny(d.guests.keys()) && !d.get('shares', {}).keys().hasAny(d.guests.keys()));
+        // A guest is in this expense only: no g_ id is ever a participant or a member share key, with or
+        // without a guests map (member uids never start with g_).
+        function noGuestIds(d) {
+          return !d.get('participants', []).join(',').matches('(.*,)?g_.*')
+            && !d.get('shares', {}).keys().join(',').matches('(.*,)?g_.*');
         }
-        // The guests come with the item split when it is created. An edit keeps them as they were or
-        // removes them, so an update never walks the map (and stays far from the expression limit).
-        function guestsKept() { return unchanged('guests') || !('guests' in incoming()); }
+        // The guests come with the item split when it is created and never change or go: dropping them
+        // would raise the payer's credit. An update therefore never walks the map.
         function expensePayPath() {
           return /databases/$(database)/documents/trips/$(tripId)/expenses/$(id)/private/pay;
         }
@@ -348,13 +350,13 @@ service cloud.firestore {
           && willBeMine('createdBy')
           && incoming().version == 1
           && incoming().amountMinor is int && incoming().amountMinor > 0
-          && guestsShapedOk(incoming()) && guestsApart(incoming());
+          && guestsShapedOk(incoming()) && noGuestIds(incoming());
         allow update: if isMember(tripId)
           && (canEdit(tripId) || isMine('createdBy') || isMine('payerUid'))
           && unchanged('createdBy')
           && incoming().version == existing().version + 1
           && incoming().amountMinor is int && incoming().amountMinor > 0
-          && guestsKept() && guestsApart(incoming())
+          && unchanged('guests') && noGuestIds(incoming())
           && payerChangeOk();
         allow delete: if canDeleteTrip(tripId) || (isMember(tripId) && (canEdit(tripId) || isMine('createdBy')));
         allow list: if canDeleteTrip(tripId);

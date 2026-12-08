@@ -76,6 +76,8 @@ describe('validateShares', () => {
     expect(validateShares(100, { a: 100 }, { g_abc123: { name: 'Budi', share: -1 } }).ok).toBe(false);
     expect(validateShares(100, { a: 99 }, { g_abc123: { name: 'Budi', share: 0.5 } }).ok).toBe(false);
     expect(validateShares(100, { a: 50, g_abc123: 0 }, { g_abc123: { name: 'Budi', share: 50 } }).ok).toBe(false);
+    // Only the guests' own keys count, never inherited object properties.
+    expect(validateShares(100, { constructor: 60, toString: 40 }, { g_abc123: { name: 'Budi', share: 0 } }).ok).toBe(true);
   });
 });
 
