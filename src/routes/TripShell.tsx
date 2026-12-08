@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
 import { useMembers, useTrip } from '../data/hooks';
-import type { Member, Trip, WithId } from '../data/types';
+import { isManager, type Member, type Trip, type WithId } from '../data/types';
 import type { Actor } from '../data/items';
 import { switchAccount, signOutClean } from '../firebase/session';
 import { Avatar } from '../ui/Avatar';
@@ -18,7 +18,10 @@ export type TripCtx = {
   user: User;
   actor: Actor;
   isOwner: boolean;
+  /** Owner, admin or editor: edits the plan. */
   canEdit: boolean;
+  /** Owner or admin: runs bookings, payments and Persiapan. */
+  isManager: boolean;
   nameOf: (uid: string | null | undefined) => string;
 };
 
@@ -126,7 +129,8 @@ export function TripShell({ user }: { user: User }) {
     user,
     actor: { uid: user.uid, name: me.displayName },
     isOwner: me.role === 'owner',
-    canEdit: me.role === 'owner' || me.role === 'editor',
+    canEdit: me.role === 'owner' || me.role === 'admin' || me.role === 'editor',
+    isManager: isManager(me.role),
     nameOf: (uid) => (uid ? byUid.get(uid)?.displayName ?? 'Mantan anggota' : 'Belum ada'),
   };
 
@@ -143,8 +147,9 @@ export function TripShell({ user }: { user: User }) {
             user={user}
             extra={
               <>
+                <Link role="menuitem" to={`/t/${tripId}/persiapan`}>{ctx.isManager ? 'Kelola persiapan' : 'Persiapan'}</Link>
                 <Link role="menuitem" to={`/t/${tripId}/orang`}>Orang & undangan</Link>
-                <Link role="menuitem" to={`/t/${tripId}/daftar`}>Persiapan & voting</Link>
+                <Link role="menuitem" to={`/t/${tripId}/daftar`}>Tugas & voting</Link>
                 <Link role="menuitem" to={`/t/${tripId}/album`}>Album & rekap</Link>
                 {ctx.canEdit && <Link role="menuitem" to={`/t/${tripId}/atur`}>Atur trip</Link>}
               </>

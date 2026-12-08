@@ -1344,3 +1344,29 @@ select { max-width: 100%; }
 .onb-state { font-weight: 700; color: var(--ink-soft); }
 .onb-step[data-done] .onb-state { color: var(--green); }
 .onb-step[data-done] .onb-num { background: var(--green); color: var(--on-green); }
+
+/* Persiapan -------------------------------------------------------------- */
+
+/* One ticket row per person; the stub turns green with a check once that share is Lunas. */
+.prep-group { margin-top: var(--s5); }
+.prep-group:first-child { margin-top: 0; }
+.prep-list { display: grid; gap: var(--s2); list-style: none; margin: var(--s3) 0 0; padding: 0; }
+.ticket.is-row { grid-template-columns: 48px minmax(0, 1fr); }
+.ticket.is-open { border-color: var(--rule-strong); }
+.ticket.is-open .ticket-stub { background: var(--paper-sunk); color: var(--ink-soft); }
+.prep-state { font-weight: 700; color: var(--ink-soft); }
+.prep-state.is-paid { color: var(--green); }
+
+/* Multi-select chips (Member in the booking sheet): pressed reads as the green selected state. */
+.chip-toggle[aria-pressed='true'] { background: var(--green); border-color: var(--green); color: var(--on-green); }
+.chip-toggle[aria-pressed='true']:hover { background: var(--green-press); }
+
+/* Rows that wrap their action under the text on a narrow phone instead of squeezing the text. */
+.row-main.prep-due,
+.row-main.prep-person { flex-wrap: wrap; }
+.prep-due > .grow { flex: 1 1 16ch; }
+.prep-person > .grow { flex: 1 1 9ch; }
+.prep-person .segmented button { white-space: nowrap; padding: 0 var(--s3); }
+.nowrap { white-space: nowrap; }
+
+.pay-account { font: 800 24px/1.2 var(--font-display); letter-spacing: 0.04em; overflow-wrap: anywhere; }

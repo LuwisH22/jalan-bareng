@@ -192,6 +192,30 @@ describe('bookings and payments', () => {
     await assertSucceeds(b.commit());
   });
 
+  it('Persiapan edit batch: admin drops a deselected paid entry and clears pay with empty strings; delete removes both', async () => {
+    await seed(async (d) => {
+      await updateDoc(doc(d, 'trips/t1/bookings/b1'), { shares: { m: 500000, n: 500000 }, forUids: ['m', 'n'], 'paid.n': { at: Timestamp.now(), by: 'o' } });
+    });
+    const d = db('a');
+    const edit = writeBatch(d);
+    edit.update(doc(d, 'trips/t1/bookings/b1'), { shares: { m: 600000 }, forUids: ['m'], updatedAt: serverTimestamp(), 'paid.n': deleteField() });
+    edit.set(doc(d, 'trips/t1/bookings/b1/private/pay'), { account: '', note: '' });
+    await assertSucceeds(edit.commit());
+    await assertFails(getDoc(doc(db('n'), 'trips/t1/bookings/b1/private/pay')));
+
+    // The same batch from an editor or a member is refused as a whole.
+    const e = db('e');
+    const denied = writeBatch(e);
+    denied.update(doc(e, 'trips/t1/bookings/b1'), { 'paid.m': deleteField() });
+    denied.set(doc(e, 'trips/t1/bookings/b1/private/pay'), { account: '1', note: '' });
+    await assertFails(denied.commit());
+
+    const del = writeBatch(d);
+    del.delete(doc(d, 'trips/t1/bookings/b1/private/pay'));
+    del.delete(doc(d, 'trips/t1/bookings/b1'));
+    await assertSucceeds(del.commit());
+  });
+
   it('legacy booking without required/shares stays readable by members', async () => {
     await seed(async (d) => {
       await setDoc(doc(d, 'trips/t1/bookings/old'), { type: 'flight', title: 'LOP-CGK', forUids: ['m'], createdBy: 'm' });

@@ -9,8 +9,9 @@ import { StateBlock, useAction, useToast } from '../ui/feedback';
 import { CHECKIN_LABEL, RSVP_LABEL } from './Home';
 import { useTripCtx } from './TripShell';
 
-const ROLE_LABEL: Record<Role, string> = { owner: 'Pemilik', admin: 'Admin trip', editor: 'Editor', member: 'Anggota' };
-const ROLE_HELP = 'Editor boleh mengubah jadwal, booking, dan voting. Anggota mengurus RSVP, check-in, daftar, dan pengeluaran sendiri.';
+export const ROLE_LABEL: Record<Role, string> = { owner: 'Pemilik', admin: 'Admin trip', editor: 'Editor', member: 'Anggota' };
+const ROLE_HELP = 'Editor boleh mengubah jadwal dan voting. Anggota mengurus RSVP, check-in, daftar, dan pengeluaran sendiri. Admin trip diberikan pemilik setelah orangnya bergabung.';
+const ROLE_SELECT_HELP = 'Admin trip mengurus booking, pembayaran, dan persiapan. Editor mengubah jadwal dan voting.';
 
 async function copy(text: string): Promise<boolean> {
   try {
@@ -30,7 +31,8 @@ function inviteState(i: Invite): string {
   return 'Menunggu';
 }
 
-function InviteForm() {
+/** Also used on Persiapan (compact: without the explanation paragraph) so inviting works during preparation. */
+export function InviteForm({ compact = false }: { compact?: boolean }) {
   const { trip, tripId, user } = useTripCtx();
   const toast = useToast();
   const [email, setEmail] = useState('');
@@ -51,13 +53,16 @@ function InviteForm() {
   return (
     <section className="section" aria-labelledby="invite-h">
       <h2 id="invite-h">Undang teman</h2>
-      <p className="muted" style={{ margin: '8px 0 12px' }}>
-        Undangan terikat ke satu email dan berlaku 7 hari. Teman harus masuk dengan email itu dan memverifikasinya.
-      </p>
+      {!compact && (
+        <p className="muted" style={{ margin: '8px 0 12px' }}>
+          Undangan terikat ke satu email dan berlaku 7 hari. Teman harus masuk dengan email itu dan memverifikasinya.
+        </p>
+      )}
       <form className="form" onSubmit={submit} noValidate>
         <div className="field">
           <label htmlFor="inv-email">Email teman</label>
           <input id="inv-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+          {compact && <span className="hint">Berlaku 7 hari, hanya untuk email ini.</span>}
         </div>
         <div className="field">
           <label htmlFor="inv-role">Peran</label>
@@ -68,7 +73,7 @@ function InviteForm() {
           <span className="hint">{ROLE_HELP}</span>
         </div>
         {create.error && <p className="error-text" role="alert">{create.error}</p>}
-        <button className="btn btn-primary" disabled={create.busy || !email}>Buat undangan</button>
+        <button className={compact ? 'btn' : 'btn btn-primary'} disabled={create.busy || !email}>Buat undangan</button>
       </form>
       {created && (
         <div className="notice" style={{ marginTop: 16 }} role="status">
@@ -144,7 +149,7 @@ function MemberRow({ m }: { m: WithId<Member> }) {
   const { tripId, isOwner, me } = useTripCtx();
   const toast = useToast();
   const isMe = m.uid === me.uid;
-  const role = useAction((r: 'editor' | 'member') => setRole(tripId, m.uid, r), 'Peran diubah');
+  const role = useAction((r: Exclude<Role, 'owner'>) => setRole(tripId, m.uid, r), 'Peran diubah');
   const remove = useAction(() => removeMember(tripId, m.uid));
   const status = m.rsvp === 'tidak' ? 'Nggak ikut' : m.checkin ? CHECKIN_LABEL[m.checkin] : RSVP_LABEL[m.rsvp];
 
@@ -159,9 +164,16 @@ function MemberRow({ m }: { m: WithId<Member> }) {
         {isOwner && !isMe && m.role !== 'owner' ? (
           <>
             <label className="visually-hidden" htmlFor={`role-${m.uid}`}>Peran {m.displayName}</label>
-            <select id={`role-${m.uid}`} value={m.role} style={{ width: 'auto' }} onChange={(e) => role.run(e.target.value as 'editor' | 'member')}>
+            <select
+              id={`role-${m.uid}`}
+              value={m.role}
+              style={{ width: 'auto' }}
+              aria-describedby="role-help"
+              onChange={(e) => role.run(e.target.value as Exclude<Role, 'owner'>)}
+            >
               <option value="member">Anggota</option>
               <option value="editor">Editor</option>
+              <option value="admin">Admin trip</option>
             </select>
             <button
               className="btn btn-sm btn-danger"
@@ -213,6 +225,7 @@ export function Orang() {
           <ul className="rows">
             {sorted.map((m) => <MemberRow key={m.uid} m={m} />)}
           </ul>
+          {isOwner && members.length > 1 && <p id="role-help" className="small muted" style={{ marginTop: 8 }}>{ROLE_SELECT_HELP}</p>}
           <MyName />
           {!isOwner && (
             <section className="section">

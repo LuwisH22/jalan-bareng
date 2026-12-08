@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import {
   collection,
   collectionGroup,
   doc,
+  getDoc,
   limit,
   orderBy,
   query,
@@ -22,6 +24,7 @@ import type {
   Item,
   Member,
   PackingItem,
+  PayDetail,
   Poll,
   Settlement,
   Task,
@@ -60,6 +63,37 @@ export function useItems(tripId: string | undefined) {
 
 export function useBookings(tripId: string | undefined) {
   return useTripCol<Booking>(tripId, 'bookings', { limit: 200 });
+}
+
+export type PayDetailState = { status: 'idle' | 'loading' | 'ok' | 'missing' | 'denied' | 'error'; data: PayDetail | null };
+
+/**
+ * One read of trips/{t}/bookings/{b}/private/pay, only while `enabled` (the sheet is open).
+ * No listener and no prefetch: account numbers are fetched when someone asks to see them.
+ */
+export function usePayDetail(tripId: string, bookingId: string | null, enabled: boolean): PayDetailState {
+  const key = enabled && tripId && bookingId ? `${tripId}/${bookingId}` : null;
+  const [res, setRes] = useState<(PayDetailState & { key: string }) | null>(null);
+  useEffect(() => {
+    if (!key || !bookingId) return;
+    let live = true;
+    getDoc(doc(getDb(), 'trips', tripId, 'bookings', bookingId, 'private', 'pay')).then(
+      (s) => {
+        if (!live) return;
+        const d = s.data() as PayDetail | undefined;
+        setRes({ key, status: d && (d.account || d.note) ? 'ok' : 'missing', data: d ?? null });
+      },
+      (e: { code?: string }) => {
+        if (live) setRes({ key, status: e.code === 'permission-denied' ? 'denied' : 'error', data: null });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, tripId, bookingId]);
+  if (!key) return { status: 'idle', data: null };
+  if (!res || res.key !== key) return { status: 'loading', data: null };
+  return { status: res.status, data: res.data };
 }
 
 export function useExpenses(tripId: string | undefined) {

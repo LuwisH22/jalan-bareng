@@ -18,6 +18,7 @@ const Booking = lazy(() => import('./routes/Booking').then((m) => ({ default: m.
 const Patungan = lazy(() => import('./routes/Patungan').then((m) => ({ default: m.Patungan })));
 const Lists = lazy(() => import('./routes/Lists').then((m) => ({ default: m.Lists })));
 const Album = lazy(() => import('./routes/Album').then((m) => ({ default: m.Album })));
+const Persiapan = lazy(() => import('./routes/Persiapan').then((m) => ({ default: m.Persiapan })));
 const Pengaturan = lazy(() => import('./routes/Pengaturan').then((m) => ({ default: m.Pengaturan })));
 
 function Splash() {
@@ -73,6 +74,7 @@ export function App() {
               <Route path="jadwal" element={<Jadwal />} />
               <Route path="booking" element={<Booking />} />
               <Route path="patungan" element={<Patungan />} />
+              <Route path="persiapan" element={<Persiapan />} />
               <Route path="orang" element={<Orang />} />
               <Route path="daftar" element={<Lists />} />
               <Route path="album" element={<Album />} />

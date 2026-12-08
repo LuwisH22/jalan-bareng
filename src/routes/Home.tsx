@@ -1,8 +1,9 @@
-import { Link } from 'react-router-dom';
-import { useItems, usePacking, useTasks } from '../data/hooks';
+import { Link, Navigate } from 'react-router-dom';
+import { useBookings, useItems, usePacking, useTasks } from '../data/hooks';
 import { setCheckin, setRsvp } from '../data/trips';
 import type { Checkin, Item, Rsvp, WithId } from '../data/types';
 import { mapsHref, safeHttpUrl } from '../lib/links';
+import { prepStatus, type PrepStatus } from '../lib/prep';
 import { nextUpcoming } from '../lib/schedule';
 import {
   dayIndex,
@@ -190,7 +191,7 @@ function Prep() {
   return (
     <section className="section" aria-labelledby="prep-h">
       <div className="section-head">
-        <h2 id="prep-h">Persiapan</h2>
+        <h2 id="prep-h">Tugas & bawaan</h2>
         <Link to={`/t/${tripId}/daftar`}>Buka daftar</Link>
       </div>
       <div className="form">
@@ -213,7 +214,43 @@ function Prep() {
   );
 }
 
+/** Compact way back to Persiapan for owners and trip admins once Home is open. */
+function ManagePrep({ prep }: { prep: PrepStatus }) {
+  const { tripId } = useTripCtx();
+  return (
+    <Link className="row-tap" to={`/t/${tripId}/persiapan`} style={{ marginTop: 16 }}>
+      <span className="grow">
+        <strong>Kelola persiapan</strong>
+        {prep.total > 0 && <span className="small muted nums" style={{ display: 'block' }}>{prep.paid}/{prep.total} lunas</span>}
+      </span>
+    </Link>
+  );
+}
+
+/**
+ * New trips open on Persiapan until every required booking is paid; the direct URL follows the same
+ * live data. While bookings load nothing of Home shows. Legacy trips (no prepRequired) are never gated.
+ */
 export function Home() {
+  const { trip, tripId, members, isManager } = useTripCtx();
+  const applies = trip.prepRequired === true;
+  const bookings = useBookings(applies ? tripId : undefined);
+  const prep = prepStatus(trip, bookings.data, members.map((m) => m.uid));
+  if (prep.applies) {
+    const failed = bookings.status === 'denied' || bookings.status === 'error';
+    if (prep.loading && !failed) {
+      return (
+        <main className="app-main">
+          <p className="loading-line">Memuat…</p>
+        </main>
+      );
+    }
+    if (!prep.complete) return <Navigate to={`/t/${tripId}/persiapan`} replace />;
+  }
+  return <HomeView prep={isManager && prep.applies ? prep : null} />;
+}
+
+function HomeView({ prep }: { prep: PrepStatus | null }) {
   const { trip, tripId } = useTripCtx();
   const nowMs = useNow();
   const items = useItems(tripId);
@@ -282,6 +319,7 @@ export function Home() {
           <ExtraCountdownList nowMs={nowMs} />
         </div>
         <aside className="home-aside" aria-label="Rombongan dan persiapan">
+          {prep && <ManagePrep prep={prep} />}
           <div className="section" style={{ marginTop: 32 }}>
             <MyStatus />
           </div>
