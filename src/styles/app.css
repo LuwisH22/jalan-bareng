@@ -6,7 +6,7 @@
  * always with ink text. Deep green carries hero panels, selected segments, the countdown, links and
  * the focus ring. Everything else is cream, ink and rules.
  *
- * Shadows only on sheets, the account menu and the floating primary action (.fab-bar).
+ * Shadows only on sheets and the floating primary action (.fab-bar).
  * Radius: 12px cards, 14px buttons, 10px inputs, 999px for the nav pill and avatars.
  *
  * Contrast (antislop contrast-check.py, all text pairs need 4.5:1):
@@ -423,10 +423,9 @@ textarea:focus-visible {
   width: min(320px, calc(100vw - 24px));
   padding: var(--s2);
   background: var(--paper-raised);
-  border: 1px solid var(--rule-strong);
+  /* No shadow (sheets and the floating action only): the strong border sets it off from the page. */
+  border: 1.5px solid var(--rule-strong);
   border-radius: var(--r-card);
-  /* A floating surface like the sheets: it must read as above the page. */
-  box-shadow: var(--shadow-float);
 }
 
 .menu .menu-head { padding: var(--s2) var(--s3) var(--s3); border-bottom: 1px solid var(--rule); margin-bottom: var(--s2); }
