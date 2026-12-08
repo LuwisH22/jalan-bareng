@@ -157,6 +157,10 @@ describe('fixed plans the next day', () => {
     expect(out[0].body).toBe('Bangkok Januari: Sab, 16 Jan 2027 · 20.00 GMT+7 di Bangkok Yai.');
     expect(out[0].link).toBe(`${APP}/t/t1/jadwal`);
   });
+  it('an item saved without a zone falls back to the trip zone instead of failing the run', () => {
+    const out = plan(snapshot({ tz: 'Asia/Tokyo', items: [item({ tz: undefined })] }), now);
+    expect(out[0].body).toContain('22.00 GMT+9');
+  });
   it('skips ideas, cancelled plans and plans outside the window', () => {
     const items = [
       item({ id: 'a', status: 'wacana' }),

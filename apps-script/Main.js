@@ -79,6 +79,7 @@ function loadTrips_(nowMs, ownerUids) {
       id: t.id,
       name: d.name,
       ownerUid: d.ownerUid,
+      tz: d.tz,
       archived: d.archived,
       startDate: d.startDate,
       endDate: d.endDate,

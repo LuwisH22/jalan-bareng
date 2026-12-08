@@ -161,7 +161,7 @@ function planDeliveries(snapshot, nowMs, deps) {
     // Fix plans starting in the H-1 window, to everyone going. The item version is in the key,
     // so a rescheduled plan reminds again.
     (trip.items || []).filter(function (it) { return itemDue(it, nowMs); }).forEach(function (it) {
-      var when = formatWhen(it.startAtMs, it.tz, deps.when);
+      var when = formatWhen(it.startAtMs, it.tz || trip.tz || 'Asia/Jakarta', deps.when);
       var base = {
         kind: 'item_h1',
         tripId: trip.id,
