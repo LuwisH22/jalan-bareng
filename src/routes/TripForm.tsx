@@ -272,18 +272,20 @@ export function TripSettings() {
       {isOwner && (
         <section className="section">
           <h2>Arsip</h2>
-          <p className="muted" style={{ margin: '8px 0 12px' }}>
-            Trip yang diarsipkan pindah ke bagian arsip dan tetap bisa dibuka untuk rekap.
-          </p>
-          <button
-            className="btn"
-            onClick={async () => {
-              await setArchived(tripId, !trip.archived);
-              toast(trip.archived ? 'Trip dikembalikan dari arsip' : 'Trip diarsipkan');
-            }}
-          >
-            {trip.archived ? 'Keluarkan dari arsip' : 'Arsipkan trip'}
-          </button>
+          <div className="field" style={{ marginTop: 12 }}>
+            <button
+              className="btn"
+              style={{ justifySelf: 'start' }}
+              aria-describedby="archive-hint"
+              onClick={async () => {
+                await setArchived(tripId, !trip.archived);
+                toast(trip.archived ? 'Trip dikembalikan dari arsip' : 'Trip diarsipkan');
+              }}
+            >
+              {trip.archived ? 'Keluarkan dari arsip' : 'Arsipkan trip'}
+            </button>
+            <span id="archive-hint" className="hint">Pindah ke Arsip di daftar trip, tetap bisa dibuka untuk rekap.</span>
+          </div>
         </section>
       )}
     </main>

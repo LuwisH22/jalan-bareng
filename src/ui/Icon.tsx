@@ -32,6 +32,8 @@ const PATHS = {
   bell: 'M6 16v-5a6 6 0 1 1 12 0v5l2 2H4zM10 21h4',
   phone: 'M5 4h3.5L10 8.5 8 10a11 11 0 0 0 6 6l1.5-2 4.5 1.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z',
   shield: 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z',
+  archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  photo: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 9.5h.01',
 } satisfies Record<string, string>;
 
 export type IconName = keyof typeof PATHS;

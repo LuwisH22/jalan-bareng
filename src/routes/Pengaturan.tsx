@@ -24,10 +24,10 @@ function IosSteps() {
       <p><strong>Di iPhone, notifikasi hanya jalan dari Layar Utama.</strong></p>
       <ol style={{ margin: '8px 0 0', paddingLeft: 20 }}>
         <li>Buka halaman ini di Safari.</li>
-        <li>Ketuk tombol Bagikan, lalu pilih <strong>Tambahkan ke Layar Utama</strong>.</li>
+        <li>Ketuk tombol Bagikan, lalu pilih <strong>Tambah ke Layar Utama</strong>.</li>
         <li>Buka Jalan Bareng dari ikon baru di Layar Utama, lalu kembali ke Pengaturan.</li>
       </ol>
-      <p className="small muted" style={{ marginTop: 8 }}>Sambil menunggu, pilih Email supaya pengingat tetap sampai.</p>
+      <p className="small" style={{ marginTop: 8 }}>Sambil menunggu, pilih Email supaya pengingat tetap sampai.</p>
     </div>
   );
 }
@@ -62,25 +62,25 @@ function PushPanel({ uid, channel }: { uid: string; channel: NotifyChannel }) {
   const thisId = deviceId();
 
   return (
-    <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+    <div className="push-panel">
       <h3>Push di perangkat</h3>
       {support === null && <p className="small muted">Memeriksa browser ini…</p>}
       {support === 'not-configured' && (
-        <p className="small">Push belum disiapkan untuk aplikasi ini: kunci Web Push dari Firebase belum diisi. Email tetap bisa dipakai.</p>
+        <p className="small">Push belum disiapkan untuk aplikasi ini. Pilih Email dulu.</p>
       )}
       {support === 'unsupported' && <p className="small">Browser ini tidak mendukung notifikasi push. Pilih Email, atau buka dari Chrome, Edge, Firefox, atau Safari terbaru.</p>}
       {support === 'ios-needs-install' && <IosSteps />}
       {support === 'ok' && denied && (
         <p className="small">
-          Izin notifikasi untuk situs ini sedang ditolak. Buka pengaturan situs di browser (ikon gembok di bilah alamat), izinkan Notifikasi, lalu muat ulang halaman ini.
+          Izin notifikasi sedang ditolak. Izinkan Notifikasi lewat ikon gembok di bilah alamat, lalu muat ulang halaman ini.
         </p>
       )}
       {support === 'ok' && !denied && !here && (
-        <div>
-          <button className="btn btn-primary" onClick={() => enable.run()} disabled={enable.busy}>
+        <div className="field">
+          <button className="btn btn-primary" style={{ justifySelf: 'start' }} aria-describedby="push-hint" onClick={() => enable.run()} disabled={enable.busy}>
             {enable.busy ? 'Meminta izin…' : 'Aktifkan di perangkat ini'}
           </button>
-          <p className="small muted" style={{ marginTop: 8 }}>Browser akan menanyakan izin. Pilih Izinkan.</p>
+          <span id="push-hint" className="hint">Browser akan menanyakan izin. Pilih Izinkan.</span>
         </div>
       )}
       {support === 'ok' && here && (
@@ -138,7 +138,7 @@ function TrustedDevice({ uid }: { uid: string }) {
         <span>
           Simpan data trip di perangkat ini
           <span className="small muted" style={{ display: 'block' }}>
-            Jadwal, booking, dan patungan tetap bisa dibuka tanpa sinyal. Nyalakan hanya di HP atau laptop milikmu sendiri. File tiket di Drive tidak ikut disimpan. Data dihapus saat kamu keluar.
+            Bisa dibuka tanpa sinyal. Nyalakan hanya di perangkat milikmu; data dihapus saat kamu keluar.
           </span>
         </span>
       </label>
@@ -168,7 +168,7 @@ function TestSendForTrip({ tripId, uid }: { tripId: string; uid: string }) {
             <label htmlFor={`ts-who-${tripId}`}>Kirim ke</label>
             <select id={`ts-who-${tripId}`} value={target} onChange={(e) => setTarget(e.target.value)} required>
               <option value="">Pilih orang</option>
-              {list.map((m) => <option key={m.uid} value={m.uid}>{m.displayName} ({m.email})</option>)}
+              {list.map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
             </select>
           </div>
           <div className="field">
@@ -181,7 +181,10 @@ function TestSendForTrip({ tripId, uid }: { tripId: string; uid: string }) {
           </div>
         </div>
         {send.error && <p className="error-text" role="alert">{send.error}</p>}
-        <button className="btn" disabled={!target || send.busy}>Kirim tes</button>
+        <div className="field">
+          <button className="btn" style={{ justifySelf: 'start' }} aria-describedby={`ts-hint-${tripId}`} disabled={!target || send.busy}>Kirim tes</button>
+          <span id={`ts-hint-${tripId}`} className="hint">Terkirim pada putaran pengirim berikutnya, paling lama sekitar 10 menit.</span>
+        </div>
       </form>
       {(sends.data ?? []).length > 0 && (
         <ul className="rows" style={{ marginTop: 12 }}>
@@ -204,10 +207,7 @@ function TestSends({ uid }: { uid: string }) {
   return (
     <section className="section" aria-labelledby="ts-h">
       <h2 id="ts-h">Kirim notifikasi tes</h2>
-      <p className="small muted" style={{ margin: '8px 0 12px' }}>
-        Untuk mengecek push dan email sebelum hari H. Tes hanya dikirim ke satu orang yang kamu pilih, pada putaran pengirim berikutnya (paling lama sekitar 10 menit).
-      </p>
-      <ul style={{ display: 'grid', gap: 16, padding: 0, margin: 0 }}>
+      <ul className="test-sends">
         {owned.map((m) => <TestSendForTrip key={m.path} tripId={m.path!.split('/')[1]} uid={uid} />)}
       </ul>
     </section>
@@ -228,7 +228,7 @@ export function Pengaturan({ user }: { user: User }) {
         <div className="spacer" />
         <AccountMenu user={user} />
       </header>
-      <main className="app-main" style={{ paddingBottom: 48 }}>
+      <main className="app-main no-nav">
         <div className="page-head">
           <h1>Pengaturan</h1>
         </div>
@@ -238,7 +238,7 @@ export function Pengaturan({ user }: { user: User }) {
               <h2 id="acc-h">Akun</h2>
               <p style={{ marginTop: 12 }}>
                 <strong>{profile.data?.displayName ?? user.displayName ?? 'Tanpa nama'}</strong>
-                <span className="small muted" style={{ display: 'block' }}>{user.email}{user.emailVerified ? ' · terverifikasi' : ''}</span>
+                <span className="small muted person-email">{user.email}{user.emailVerified ? ' · terverifikasi' : ''}</span>
               </p>
               <div className="chips" style={{ marginTop: 12 }}>
                 <button className="btn btn-sm" onClick={() => switchAccount()}>Ganti akun</button>
@@ -248,20 +248,20 @@ export function Pengaturan({ user }: { user: User }) {
 
             <section className="section" aria-labelledby="ntf-h">
               <h2 id="ntf-h">Pengingat</h2>
-              <p className="small muted" style={{ margin: '8px 0 12px' }}>
-                H-1 dan satu jam sebelum kumpul, H-1 sebelum tiap agenda yang sudah Fix, dan saat jadwal yang sudah Fix berubah. Beberapa perubahan sekaligus datang dalam satu pesan.
-              </p>
-              <div className="seg" role="group" aria-label="Kirim pengingat lewat">
+              <div className="seg" role="group" aria-label="Kirim pengingat lewat" aria-describedby="ntf-hint" style={{ marginTop: 12 }}>
                 {CHANNELS.map((c) => (
                   <button key={c.value} type="button" aria-pressed={channel === c.value} disabled={save.busy || profile.status === 'loading'} onClick={() => save.run(c.value)}>
                     {c.label}
                   </button>
                 ))}
               </div>
+              <p id="ntf-hint" className="hint" style={{ marginTop: 8 }}>
+                H-1 dan sejam sebelum kumpul, H-1 sebelum agenda Fix, dan saat jadwal Fix berubah.
+              </p>
               {save.error && <p className="error-text" role="alert">{save.error}</p>}
               {(channel === 'email' || channel === 'both') && (
                 <p className="small" style={{ marginTop: 12 }}>
-                  Email dikirim ke {user.email}. Pengirimnya akun Gmail pribadi dengan batas sekitar 100 penerima per hari untuk semua trip, jadi pengingat bisa tertunda kalau batasnya habis. Kalau sisanya tinggal sedikit, pengingat kumpul didahulukan.
+                  Email dikirim ke alamat akunmu. Batasnya sekitar 100 email sehari untuk semua trip; kalau hampir habis, pengingat kumpul didahulukan.
                 </p>
               )}
               <PushPanel uid={user.uid} channel={channel} />

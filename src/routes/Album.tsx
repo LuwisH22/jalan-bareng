@@ -6,6 +6,7 @@ import { formatAmount } from '../lib/money';
 import { dateRange, dayIndex, formatDateLong, formatDateShort, todayInTz, tripPhase } from '../lib/time';
 import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
+import { Sheet } from '../ui/Sheet';
 import { useNow } from '../ui/useNow';
 import { useTripCtx } from './TripShell';
 
@@ -18,9 +19,8 @@ function defaultDay(days: string[], today: string) {
   return days.includes(today) ? today : days[0];
 }
 
-function AlbumLinks() {
-  const { tripId, trip, actor, canEdit, me, nameOf } = useTripCtx();
-  const albums = useAlbums(tripId);
+function AlbumSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { tripId, trip, actor } = useTripCtx();
   const days = useDays();
   const nowMs = useNow();
   const [date, setDate] = useState(() => defaultDay(days, todayInTz(new Date(nowMs), trip.tz)));
@@ -30,76 +30,114 @@ function AlbumLinks() {
     () => addAlbum(tripId, { date, title: title.trim() || `Foto hari ke-${dayIndex(trip.startDate, date)}`, driveUrl: url.trim() }, actor),
     'Album disimpan',
   );
-  const list = albums.data ?? [];
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!safeHttpUrl(url)) return add.setError('Tempel tautan album yang diawali https://');
     if (await add.run()) {
       setTitle('');
       setUrl('');
+      onClose();
     }
   }
   return (
+    <Sheet
+      open={open}
+      title="Tambah album"
+      onClose={onClose}
+      footer={<button className="btn btn-primary btn-wide" form="album-form" disabled={add.busy}>Simpan album</button>}
+    >
+      <form id="album-form" className="form" onSubmit={submit} noValidate>
+        <div className="field">
+          <label htmlFor="alb-url">Tautan album</label>
+          <input id="alb-url" type="url" inputMode="url" aria-describedby="alb-url-hint" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://drive.google.com/..." />
+          <span id="alb-url-hint" className="hint">Drive atau Google Photos. Siapa yang boleh melihat diatur di sana.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="alb-day">Hari</label>
+          <select id="alb-day" value={date} onChange={(e) => setDate(e.target.value)}>
+            {days.map((d) => <option key={d} value={d}>Hari ke-{dayIndex(trip.startDate, d)}, {formatDateShort(d)}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="alb-title">Judul (opsional)</label>
+          <input id="alb-title" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        {add.error && <p className="error-text" role="alert">{add.error}</p>}
+      </form>
+    </Sheet>
+  );
+}
+
+function AlbumLinks() {
+  const { tripId, trip, canEdit, me, nameOf } = useTripCtx();
+  const albums = useAlbums(tripId);
+  const days = useDays();
+  const [adding, setAdding] = useState(false);
+  const drop = useAction((id: string) => deleteAlbum(tripId, id), 'Album dihapus');
+  const list = albums.data ?? [];
+  return (
     <section aria-labelledby="alb-h">
-      <h2 id="alb-h">Album per hari</h2>
-      <p className="small muted" style={{ margin: '8px 0 12px' }}>
-        Simpan tautan Google Drive atau Google Photos. Aplikasi ini tidak membuka akses foldernya: atur sendiri siapa yang boleh melihat di Drive.
-      </p>
-      <StateBlock status={albums.status} empty={list.length === 0} emptyText="Belum ada album. Tambahkan setelah foto hari ini terkumpul.">
-        <ol className="rows">
+      <div className="section-head">
+        <h2 id="alb-h">Album per hari</h2>
+        <button className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>+ Album</button>
+      </div>
+      <StateBlock status={albums.status} empty={list.length === 0} emptyText="Belum ada album.">
+        <ol className="rows album-days">
           {days.map((d) => {
             const forDay = list.filter((a) => a.date === d);
             if (!forDay.length) return null;
             return (
               <li key={d}>
                 <p className="small muted">Hari ke-{dayIndex(trip.startDate, d)} · {formatDateShort(d)}</p>
-                {forDay.map((a) => {
-                  const href = safeHttpUrl(a.driveUrl);
-                  return (
-                    <div className="row-main" key={a.id}>
-                      <span className="grow">
-                        {a.title}
-                        <span className="small muted" style={{ display: 'block' }}>dari {nameOf(a.createdBy)}{isDriveUrl(a.driveUrl) ? ' · Drive' : ''}</span>
-                      </span>
-                      {href && <a className="btn btn-sm" href={href} target="_blank" rel="noreferrer">Buka</a>}
-                      {(canEdit || a.createdBy === me.uid) && (
-                        <button className="icon-btn" aria-label={`Hapus album ${a.title}`} onClick={() => deleteAlbum(tripId, a.id)}><Icon name="close" size={20} /></button>
-                      )}
-                    </div>
-                  );
-                })}
+                <ul className="album-links">
+                  {forDay.map((a) => {
+                    const href = safeHttpUrl(a.driveUrl);
+                    const meta = `dari ${nameOf(a.createdBy)}${isDriveUrl(a.driveUrl) ? ' · Drive' : ''}`;
+                    return (
+                      <li className="row-main" key={a.id}>
+                        {href ? (
+                          <a className="row-tap grow" href={href} target="_blank" rel="noreferrer">
+                            <Icon name="photo" size={22} />
+                            <span className="grow">
+                              <span className="album-title">{a.title}</span>
+                              <span className="small muted" style={{ display: 'block' }}>{meta}</span>
+                            </span>
+                          </a>
+                        ) : (
+                          <span className="grow">
+                            <span className="album-title">{a.title}</span>
+                            <span className="small muted" style={{ display: 'block' }}>{meta}</span>
+                          </span>
+                        )}
+                        {(canEdit || a.createdBy === me.uid) && (
+                          <button
+                            className="icon-btn"
+                            aria-label={`Hapus album ${a.title}`}
+                            disabled={drop.busy}
+                            onClick={() => {
+                              if (confirm(`Hapus album ${a.title}? Foto di Drive tidak ikut terhapus.`)) void drop.run(a.id);
+                            }}
+                          >
+                            <Icon name="close" size={20} />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
               </li>
             );
           })}
         </ol>
       </StateBlock>
-      <form className="form" style={{ marginTop: 12 }} onSubmit={submit} noValidate>
-        <div className="form-row">
-          <div className="field">
-            <label htmlFor="alb-day">Hari</label>
-            <select id="alb-day" value={date} onChange={(e) => setDate(e.target.value)}>
-              {days.map((d) => <option key={d} value={d}>Hari ke-{dayIndex(trip.startDate, d)}, {formatDateShort(d)}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="alb-title">Judul (opsional)</label>
-            <input id="alb-title" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="alb-url">Tautan album</label>
-          <input id="alb-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://drive.google.com/..." />
-        </div>
-        {add.error && <p className="error-text" role="alert">{add.error}</p>}
-        <button className="btn" disabled={add.busy}>Simpan album</button>
-      </form>
+      {drop.error && <p className="error-text" role="alert">{drop.error}</p>}
+      <AlbumSheet open={adding} onClose={() => setAdding(false)} />
     </section>
   );
 }
 
-function Highlights() {
-  const { tripId, trip, actor, me, members } = useTripCtx();
-  const highlights = useHighlights(tripId);
+function MomentSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { tripId, trip, actor } = useTripCtx();
   const days = useDays();
   const nowMs = useNow();
   const [date, setDate] = useState(() => defaultDay(days, todayInTz(new Date(nowMs), trip.tz)));
@@ -112,13 +150,50 @@ function Highlights() {
     if (await add.run()) {
       setText('');
       setUrl('');
+      onClose();
     }
   }
+  return (
+    <Sheet
+      open={open}
+      title="Tulis momen"
+      onClose={onClose}
+      footer={<button className="btn btn-primary btn-wide" form="moment-form" disabled={!text.trim() || add.busy}>Simpan momen</button>}
+    >
+      <form id="moment-form" className="form" onSubmit={submit}>
+        <div className="field">
+          <label htmlFor="hl-text">Momenmu</label>
+          <textarea id="hl-text" value={text} maxLength={280} aria-describedby="hl-text-hint" onChange={(e) => setText(e.target.value)} />
+          <span id="hl-text-hint" className="hint">Satu-dua kalimat. Nanti muncul di rekap.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="hl-day">Hari</label>
+          <select id="hl-day" value={date} onChange={(e) => setDate(e.target.value)}>
+            {days.map((d) => <option key={d} value={d}>Hari ke-{dayIndex(trip.startDate, d)}, {formatDateShort(d)}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="hl-url">Tautan foto (opsional)</label>
+          <input id="hl-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </div>
+        {add.error && <p className="error-text" role="alert">{add.error}</p>}
+      </form>
+    </Sheet>
+  );
+}
+
+function Highlights() {
+  const { tripId, trip, me, members } = useTripCtx();
+  const highlights = useHighlights(tripId);
+  const [adding, setAdding] = useState(false);
+  const drop = useAction((id: string) => deleteHighlight(tripId, id), 'Momen dihapus');
   const list = highlights.data ?? [];
   return (
     <section className="section" aria-labelledby="hl-h">
-      <h2 id="hl-h">Momen favorit</h2>
-      <p className="small muted" style={{ margin: '8px 0 12px' }}>Satu-dua kalimat dari tiap orang. Nanti muncul di rekap.</p>
+      <div className="section-head">
+        <h2 id="hl-h">Momen favorit</h2>
+        <button className="btn btn-sm" onClick={() => setAdding(true)}>+ Momen</button>
+      </div>
       <StateBlock status={highlights.status} empty={list.length === 0} emptyText="Belum ada momen yang ditulis.">
         <ul className="rows">
           {members.map((m) => {
@@ -130,14 +205,23 @@ function Highlights() {
                 {mine.map((h) => {
                   const href = safeHttpUrl(h.driveUrl);
                   return (
-                    <div className="row-main" key={h.id}>
+                    <div className="row-main moment" key={h.id}>
                       <span className="grow">
                         {h.text}
                         <span className="small muted" style={{ display: 'block' }}>Hari ke-{dayIndex(trip.startDate, h.date)}</span>
                       </span>
                       {href && <a className="btn btn-sm" href={href} target="_blank" rel="noreferrer">Foto</a>}
                       {h.uid === me.uid && (
-                        <button className="icon-btn" aria-label="Hapus momen ini" onClick={() => deleteHighlight(tripId, h.id)}><Icon name="close" size={20} /></button>
+                        <button
+                          className="icon-btn"
+                          aria-label="Hapus momen ini"
+                          disabled={drop.busy}
+                          onClick={() => {
+                            if (confirm('Hapus momen ini?')) void drop.run(h.id);
+                          }}
+                        >
+                          <Icon name="close" size={20} />
+                        </button>
                       )}
                     </div>
                   );
@@ -147,24 +231,8 @@ function Highlights() {
           })}
         </ul>
       </StateBlock>
-      <form className="form" style={{ marginTop: 12 }} onSubmit={submit}>
-        <div className="field">
-          <label htmlFor="hl-day">Hari</label>
-          <select id="hl-day" value={date} onChange={(e) => setDate(e.target.value)}>
-            {days.map((d) => <option key={d} value={d}>Hari ke-{dayIndex(trip.startDate, d)}, {formatDateShort(d)}</option>)}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="hl-text">Momenmu</label>
-          <textarea id="hl-text" value={text} maxLength={280} onChange={(e) => setText(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="hl-url">Tautan foto (opsional)</label>
-          <input id="hl-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} />
-        </div>
-        {add.error && <p className="error-text" role="alert">{add.error}</p>}
-        <button className="btn" disabled={!text.trim() || add.busy}>Simpan momen</button>
-      </form>
+      {drop.error && <p className="error-text" role="alert">{drop.error}</p>}
+      <MomentSheet open={adding} onClose={() => setAdding(false)} />
     </section>
   );
 }

@@ -7,6 +7,7 @@ import { switchAccount } from '../firebase/session';
 import { acceptInvite } from '../data/invites';
 import type { Invite } from '../data/types';
 import { explainError } from '../ui/feedback';
+import { AuthFrame } from './Auth';
 
 type View =
   | { kind: 'loading' }
@@ -18,7 +19,8 @@ type View =
   | { kind: 'used' }
   | { kind: 'expired' };
 
-const ROLE_TEXT = { editor: 'editor (boleh ubah jadwal dan booking)', member: 'anggota' };
+// Bookings and payments are run by the owner and trip admins; an invite only ever carries editor or member.
+const ROLE_TEXT = { editor: 'editor (boleh ubah jadwal, tugas, voting, dan pengeluaran)', member: 'anggota' };
 
 export function Undangan({ user }: { user: User }) {
   const { tripId = '', inviteId = '' } = useParams();
@@ -74,25 +76,23 @@ export function Undangan({ user }: { user: User }) {
     </p>
   );
 
+  let title: string;
   let body: React.ReactNode;
   switch (view.kind) {
     case 'loading':
-      body = <p className="loading-line">Memeriksa undangan…</p>;
+      title = 'Undangan';
+      body = <p className="loading-line" role="status">Memeriksa undangan…</p>;
       break;
     case 'member':
-      body = (
-        <>
-          <h1>Kamu sudah ikut trip ini</h1>
-          <Link className="btn btn-primary" to={`/t/${tripId}`}>Buka trip</Link>
-        </>
-      );
+      title = 'Kamu sudah ikut trip ini';
+      body = <Link className="btn btn-primary btn-wide" to={`/t/${tripId}`}>Buka trip</Link>;
       break;
     case 'ready':
+      title = `Ikut “${view.invite.tripName}”?`;
       body = (
         <>
-          <h1>Ikut “{view.invite.tripName}”?</h1>
           <p>
-            Kamu diundang sebagai {ROLE_TEXT[view.invite.role]}. Undangan berlaku sampai{' '}
+            Kamu diundang sebagai {ROLE_TEXT[view.invite.role]}, berlaku sampai{' '}
             {view.invite.expiresAt.toDate().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}.
           </p>
           {signedIn}
@@ -104,38 +104,35 @@ export function Undangan({ user }: { user: User }) {
       );
       break;
     case 'wrong-account':
+      title = 'Undangan ini tidak ada atau untuk akun lain';
       body = (
         <>
-          <h1>Undangan ini tidak ada atau untuk akun lain</h1>
-          <p>
-            Tautan undangan hanya bisa dibuka oleh email yang diundang, jadi meneruskannya ke orang lain tidak memberi akses.
-            Kalau kamu memang diundang, masuk dengan email itu. Kalau masih tidak bisa, minta tautan baru ke pemilik trip.
-          </p>
+          <p>Tautan undangan hanya bisa dibuka email yang diundang. Masuk dengan email itu, atau minta tautan baru ke pemilik trip.</p>
           {signedIn}
           <button className="btn btn-primary btn-wide" onClick={() => switchAccount()}>Masuk dengan email yang diundang</button>
         </>
       );
       break;
     case 'revoked':
-      body = <><h1>Undangan sudah dibatalkan</h1><p>Minta pemilik trip mengirim undangan baru.</p></>;
+      title = 'Undangan sudah dibatalkan';
+      body = <p>Minta pemilik trip mengirim undangan baru.</p>;
       break;
     case 'used':
-      body = <><h1>Undangan sudah dipakai</h1><p>Setiap undangan hanya berlaku sekali.</p></>;
+      title = 'Undangan sudah dipakai';
+      body = <p>Setiap undangan hanya berlaku sekali.</p>;
       break;
     case 'expired':
-      body = <><h1>Undangan sudah kedaluwarsa</h1><p>Minta pemilik trip memperpanjang atau mengirim undangan baru.</p></>;
+      title = 'Undangan sudah kedaluwarsa';
+      body = <p>Minta pemilik trip memperpanjang atau mengirim undangan baru.</p>;
       break;
     default:
-      body = <><h1>Undangan tidak ditemukan</h1><p>Periksa lagi tautannya, atau minta undangan baru.</p></>;
+      title = 'Undangan tidak ditemukan';
+      body = <p>Periksa lagi tautannya, atau minta undangan baru.</p>;
   }
 
   return (
-    <main className="auth-page">
-      <div className="auth-inner">
-        <p className="wordmark">Jalan Bareng</p>
-        {body}
-        <Link className="small" to="/?pilih=1">Ke daftar trip</Link>
-      </div>
-    </main>
+    <AuthFrame title={title} links={<p><Link className="tap-link" to="/?pilih=1">Ke daftar trip</Link></p>}>
+      <div className="form">{body}</div>
+    </AuthFrame>
   );
 }

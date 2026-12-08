@@ -4,9 +4,9 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 
 const require = createRequire(import.meta.url);
-const font = require.resolve('@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2');
+const font = require.resolve('@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2');
 const html = readFileSync('scripts/icon.html', 'utf8').replace(
-  '__FRAUNCES__',
+  '__JAKARTA__',
   `data:font/woff2;base64,${readFileSync(font).toString('base64')}`,
 );
 

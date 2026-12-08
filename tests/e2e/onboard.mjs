@@ -4,10 +4,13 @@ export async function onboard(page) {
   await page.getByRole('heading', { name: 'Siapkan HP ini' }).waitFor();
   const push = page.getByRole('button', { name: 'Push', exact: true });
   if (await push.count()) await push.click();
+  // The enable button only appears once the async push-support check is done.
+  await page.getByText('Memeriksa browser ini…').waitFor({ state: 'detached' });
   const enable = page.getByRole('button', { name: 'Aktifkan di perangkat ini' });
   if (await enable.count()) {
     await enable.click();
-    await enable.waitFor({ state: 'detached' });
+    // While busy the same button reads "Meminta izin…"; the reload below must wait until it is gone.
+    await page.getByRole('button', { name: /^(Aktifkan di perangkat ini|Meminta izin…)$/ }).waitFor({ state: 'detached' });
   }
   const save = page.getByRole('button', { name: 'Simpan data trip di perangkat' });
   if (await save.count()) await Promise.all([page.waitForEvent('load'), save.click()]);

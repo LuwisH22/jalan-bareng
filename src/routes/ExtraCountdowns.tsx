@@ -31,9 +31,9 @@ export function ExtraCountdownList({ nowMs }: { nowMs: number }) {
     .sort((a, b) => a.at.toMillis() - b.at.toMillis());
   if (list.length === 0) return null;
   return (
-    <section className="section" aria-labelledby="extra-h">
+    <section className="card extra-card" aria-labelledby="extra-h">
       <h2 id="extra-h">Hitung mundur lain</h2>
-      <ul className="rows" style={{ marginTop: 12 }}>
+      <ul className="rows">
         {list.map((c) => (
           <li key={c.id}>
             <div className="row-main">
@@ -77,9 +77,8 @@ export function ExtraCountdownEditor() {
   return (
     <section className="section" aria-labelledby="extra-edit-h">
       <h2 id="extra-edit-h">Hitung mundur tambahan</h2>
-      <p className="muted" style={{ margin: '8px 0 12px' }}>Untuk penerbangan, kapal, atau kegiatan penting. Tampil kecil di Home.</p>
       {list.length > 0 && (
-        <ul className="rows" style={{ marginBottom: 16 }}>
+        <ul className="rows" style={{ margin: '12px 0 16px' }}>
           {list.map((c) => (
             <li key={c.id}>
               <div className="row-main">
@@ -87,13 +86,20 @@ export function ExtraCountdownEditor() {
                   {EXTRA_KIND[c.kind]}: {c.label}
                   <span className="small muted" style={{ display: 'block' }}>{formatStub(c.at.toDate(), c.tz)}</span>
                 </span>
-                <button className="btn btn-sm" onClick={() => save.run(list.filter((x) => x.id !== c.id))}>Hapus</button>
+                <button
+                  className="btn btn-sm"
+                  aria-label={`Hapus ${EXTRA_KIND[c.kind]}: ${c.label}`}
+                  disabled={save.busy}
+                  onClick={() => save.run(list.filter((x) => x.id !== c.id))}
+                >
+                  Hapus
+                </button>
               </div>
             </li>
           ))}
         </ul>
       )}
-      <form className="form" onSubmit={add}>
+      <form className="form" style={{ marginTop: 12 }} onSubmit={add}>
         <div className="form-row">
           <div className="field">
             <label htmlFor="x-kind">Jenis</label>
@@ -121,7 +127,10 @@ export function ExtraCountdownEditor() {
           <TimeZoneSelect id="x-tz" value={tz} onChange={setTz} />
         </div>
         {save.error && <p className="error-text" role="alert">{save.error}</p>}
-        <button className="btn" disabled={save.busy || !label.trim()}>Tambah hitung mundur</button>
+        <div className="field">
+          <button className="btn" style={{ justifySelf: 'start' }} aria-describedby="x-hint" disabled={save.busy || !label.trim()}>Tambah hitung mundur</button>
+          <span id="x-hint" className="hint">Tampil kecil di Home.</span>
+        </div>
       </form>
     </section>
   );

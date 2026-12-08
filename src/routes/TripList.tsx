@@ -7,9 +7,9 @@ import { normalizeEmail } from '../lib/email';
 import { safeHttpUrl } from '../lib/links';
 import { formatDateShort } from '../lib/time';
 import { StateBlock } from '../ui/feedback';
+import { Icon } from '../ui/Icon';
+import { ROLE_LABEL } from './Orang';
 import { AccountMenu } from './TripShell';
-
-const ROLE_LABEL = { owner: 'Pemilik', admin: 'Admin trip', editor: 'Editor', member: 'Anggota' } as const;
 
 function TripRow({ m }: { m: WithId<Member> }) {
   const tripId = tripIdFromPath(m.path);
@@ -28,7 +28,7 @@ function TripRow({ m }: { m: WithId<Member> }) {
           <span className="trip-card-meta">
             {t.destination} · {formatDateShort(t.startDate)} sampai {formatDateShort(t.endDate)} · {ROLE_LABEL[m.role]}
           </span>
-          <span className="trip-card-open">Buka trip <span aria-hidden="true">›</span></span>
+          <span className="trip-card-open">Buka trip <Icon name="chevronRight" size={18} /></span>
         </span>
       </Link>
     </li>
@@ -61,31 +61,29 @@ export function TripList({ user }: { user: User }) {
   return (
     <>
       <header className="topbar">
-        <span className="wordmark" style={{ paddingLeft: 8 }}>Jalan Bareng</span>
+        <span className="wordmark topbar-mark">Jalan Bareng</span>
         <div className="spacer" />
         <AccountMenu user={user} />
       </header>
-      <main className="app-main" style={{ paddingBottom: 48 }}>
+      <main className="app-main no-nav">
         <div className="page-head">
           <h1>Trip kamu</h1>
-          {canCreate && <Link className="btn btn-primary" to="/trip-baru">Buat trip</Link>}
         </div>
 
         {pending.length > 0 && (
-          <section className="section" style={{ marginTop: 0, marginBottom: 32 }} aria-labelledby="undangan-h">
+          <section className="trip-invites" aria-labelledby="undangan-h">
             <h2 id="undangan-h">Undangan untukmu</h2>
             <ul className="rows" style={{ marginTop: 12 }}>
               {pending.map((i) => (
                 <li key={i.id}>
-                  <div className="row-main">
+                  <Link className="row-tap" to={`/undangan/${tripIdFromPath(i.path)}/${i.id}`}>
                     <span className="grow">
                       <strong>{i.tripName}</strong>
                       <span className="small muted" style={{ display: 'block' }}>
                         Berlaku sampai {i.expiresAt.toDate().toLocaleDateString('id-ID', { day: 'numeric', month: 'long' })}
                       </span>
                     </span>
-                    <Link className="btn btn-sm" to={`/undangan/${tripIdFromPath(i.path)}/${i.id}`}>Lihat</Link>
-                  </div>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -96,9 +94,11 @@ export function TripList({ user }: { user: User }) {
           status={memberships.status}
           empty={list.length === 0}
           emptyText={
-            canCreate
-              ? 'Kamu belum ikut trip apa pun. Buat trip baru, atau minta temanmu mengundang email ini.'
-              : `Kamu belum ikut trip apa pun. Minta penyelenggara trip mengundang ${user.email ?? 'email ini'}.`
+            pending.length > 0
+              ? 'Terima undangan di atas untuk mulai.'
+              : canCreate
+                ? 'Belum ada trip.'
+                : 'Belum ada trip untukmu, minta penyelenggara mengundang emailmu.'
           }
         >
           <ul className="trip-cards">
@@ -106,17 +106,31 @@ export function TripList({ user }: { user: User }) {
               <ArchivedFilter key={m.id + m.path} m={m} archived={false} />
             ))}
           </ul>
-          <p className="if-list-empty muted">Semua tripmu sudah diarsipkan. Buka arsip di bawah untuk melihatnya.</p>
-          <details className="section">
-            <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontWeight: 700 }}>Trip yang sudah diarsipkan</summary>
+          <p className="if-list-empty muted">Semua tripmu ada di Arsip.</p>
+        </StateBlock>
+
+        {canCreate && (
+          <div className="fab-bar">
+            <Link className="btn btn-primary" to="/trip-baru">
+              <Icon name="plus" size={20} /> Buat trip
+            </Link>
+          </div>
+        )}
+
+        {list.length > 0 && (
+          <details className="archive">
+            <summary>
+              <Icon name="archive" size={22} />
+              <span className="grow">Arsip</span>
+            </summary>
             <ul className="trip-cards">
               {list.map((m) => (
                 <ArchivedFilter key={m.path} m={m} archived />
               ))}
             </ul>
-            <p className="if-list-empty muted">Belum ada trip yang diarsipkan.</p>
+            <p className="if-list-empty muted">Arsip masih kosong.</p>
           </details>
-        </StateBlock>
+        )}
       </main>
     </>
   );

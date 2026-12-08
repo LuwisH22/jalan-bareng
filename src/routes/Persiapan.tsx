@@ -203,10 +203,11 @@ function People() {
         <h2 id="prep-people-h">Orang</h2>
         <Link to={`/t/${tripId}/orang`}>{isOwner ? 'Lihat undangan' : 'Lihat semua'}</Link>
       </div>
+      {/* Help for the Admin trip choice on each row, above the rows it explains. */}
+      {isOwner && members.length > 1 && <p className="hint prep-admin-hint">Admin trip ikut mengurus booking dan menandai lunas.</p>}
       <ul className="rows">
         {sorted.map((m) => <PersonRow key={m.uid} m={m} />)}
       </ul>
-      {isOwner && <p className="small muted" style={{ marginTop: 8 }}>Admin trip ikut mengurus booking dan menandai lunas.</p>}
     </section>
   );
 }
@@ -264,10 +265,10 @@ export function Persiapan() {
 
       {isManager && !status.applies && (
         <section className="section field">
-          <button className="btn" style={{ justifySelf: 'start' }} disabled={flow.busy} onClick={() => void flow.run(true)}>
+          <button className="btn" style={{ justifySelf: 'start' }} aria-describedby="prep-flow-hint" disabled={flow.busy} onClick={() => void flow.run(true)}>
             Pakai alur persiapan
           </button>
-          <span className="hint">Home baru terbuka setelah semua booking di sini lunas.</span>
+          <span id="prep-flow-hint" className="hint">Home baru terbuka setelah semua booking di sini lunas.</span>
         </section>
       )}
       {isOwner && status.applies && (

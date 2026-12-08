@@ -14,6 +14,7 @@
  *   ink-soft on paper-sunk 6.14, on-green on green 8.91, on-green on green-press 11.42,
  *   ink on lime 11.87, ink on lime-press 10.18, green on paper 8.91, green on paper-raised 9.89,
  *   danger on paper 6.65, danger on paper-raised 7.37.
+ *   Disabled buttons: ink-soft on paper-sunk 6.14 (no opacity, so the label never fades below AA).
  *   rule-strong on paper is 3.11: borders only, never text.
  */
 :root {
@@ -175,7 +176,6 @@ textarea:disabled,
 
 .btn:hover { background: var(--paper-sunk); }
 .btn:active { transform: translateY(1px); }
-.btn:disabled { opacity: 0.5; }
 
 /* The one lime surface per screen: ink text on lime (11.87:1). */
 .btn-primary {
@@ -197,6 +197,24 @@ textarea:disabled,
 .btn-danger { color: var(--danger); border-color: var(--danger); }
 .btn-wide { width: 100%; }
 .btn-sm { min-height: 44px; padding: 0 var(--s3); font-size: 15px; }
+
+/*
+ * Disabled: an explicit grey pair instead of opacity. The fill drops to paper-sunk, the border turns
+ * dashed and the label is ink-soft (6.14:1), so it reads as off without becoming unreadable.
+ */
+.btn:disabled,
+.btn:disabled:hover,
+.btn:disabled:active {
+  background: var(--paper-sunk);
+  border-color: var(--rule-strong);
+  border-style: dashed;
+  color: var(--ink-soft);
+  box-shadow: none;
+  transform: none;
+}
+
+.btn-quiet:disabled,
+.btn-quiet:disabled:hover { background: transparent; border-color: transparent; }
 
 .icon-btn {
   display: inline-grid;
@@ -223,6 +241,8 @@ textarea:disabled,
   text-underline-offset: 3px;
 }
 
+.link-btn:disabled { color: var(--ink-soft); }
+
 /* Forms ------------------------------------------------------------------ */
 
 .field {
@@ -236,6 +256,7 @@ textarea:disabled,
   font-size: 15px;
 }
 
+.hint,
 .field .hint { font-size: 14px; color: var(--ink-soft); }
 
 input[type='text'],
@@ -264,7 +285,10 @@ textarea { min-height: 96px; resize: vertical; }
 
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+/* Chromium puts focus inside the date and time sub-fields (and the picker button), so only :focus-within holds on every one. */
+input[type='date']:focus-within,
+input[type='time']:focus-within {
   outline: 3px solid var(--green);
   outline-offset: 2px;
   border-color: var(--green);
@@ -342,8 +366,15 @@ textarea:focus-visible {
 .seg button[aria-pressed='true'],
 .segmented button[aria-checked='true'] { background: var(--green); color: var(--on-green); }
 
+/* Disabled while a save runs: no opacity, so the chosen option keeps its 8.91:1 label. */
 .seg button:disabled,
-.segmented button:disabled { opacity: 0.6; }
+.segmented button:disabled { color: var(--ink-soft); }
+.seg button[aria-pressed='true']:disabled,
+.segmented button[aria-checked='true']:disabled { color: var(--on-green); }
+.seg button:disabled:hover,
+.segmented button:disabled:hover { background: transparent; }
+.seg button[aria-pressed='true']:disabled:hover,
+.segmented button[aria-checked='true']:disabled:hover { background: var(--green); }
 
 /* Shell ------------------------------------------------------------------ */
 
@@ -540,6 +571,7 @@ textarea:focus-visible {
 }
 
 .page-head h1 { font-size: clamp(28px, 6vw, 38px); }
+.page-head > a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
 
 .section { margin-top: var(--s6); }
 .section > h2 { margin-bottom: var(--s3); }
@@ -660,6 +692,9 @@ textarea:focus-visible {
 
 .cover-credit a { color: #fff; }
 
+/* The credit link stays small on the photo but gets a 44px tall hit area. */
+.cover-credit a { display: inline-block; padding-block: 14px; margin-block: -14px; }
+
 .countdown {
   display: flex;
   flex-wrap: wrap;
@@ -706,10 +741,15 @@ textarea:focus-visible {
 .meet-row .btn { flex: none; }
 
 .home-stack { display: grid; gap: var(--s3); margin-top: var(--s3); }
-.status-card > h2 { font-size: 18px; margin-bottom: var(--s2); }
+.status-card > h2,
+.extra-card > h2 { font-size: 18px; margin-bottom: var(--s2); }
+/* Same card rhythm as the Home stack above it; the last row drops its rule against the card edge. */
+.extra-card { margin-top: var(--s3); }
+.extra-card .rows { border-top: 0; }
+.extra-card .rows > li:last-child { border-bottom: 0; padding-bottom: 0; }
 .status-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .status-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.status-clear { justify-self: start; }
+.status-clear { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; }
 
 .tap-card,
 .people-row {
@@ -941,6 +981,27 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
   border-top: 1px solid var(--rule);
 }
 
+/*
+ * Sheets whose form ends in its own buttons (Kegiatan, Voting baru): the button row sticks to the
+ * bottom of the scrolling body, so Simpan stays visible above the keyboard without a footer slot.
+ */
+/* Sticky offsets count from inside the body's bottom padding, so pull the bar down by that padding. */
+.sheet-body .sheet-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--s5) - var(--safe-bottom));
+  z-index: 1;
+  margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s5) - var(--safe-bottom));
+  padding: var(--s3) var(--s4) calc(var(--s3) + var(--safe-bottom));
+  background: var(--paper-raised);
+  border-top: 1px solid var(--rule);
+}
+
+.sheet[data-kb-open] .sheet-body .sheet-actions {
+  bottom: calc(-1 * var(--s3));
+  margin-bottom: calc(-1 * var(--s3));
+  padding-bottom: var(--s3);
+}
+
 /* With the keyboard up the home indicator is covered anyway; drop its padding. */
 .sheet[data-kb-open] .sheet-body,
 .sheet[data-kb-open] .sheet-foot { padding-bottom: var(--s3); }
@@ -1077,6 +1138,8 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
 .hero .btn:not(.btn-primary) { border-color: var(--on-green); color: var(--on-green); }
 .hero .btn:not(.btn-primary):hover { background: var(--green-press); }
 .hero :focus-visible { outline-color: var(--on-green); }
+.hero .btn:disabled,
+.cover .btn:disabled { color: var(--ink-soft); border-color: var(--rule-strong); }
 
 /* Whole row is the target: link or button, 56px tall, chevron drawn at the end. */
 .row-tap {
@@ -1155,6 +1218,11 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
 }
 
 .ticket-body > .grow { flex: 1 1 12ch; min-width: 0; }
+
+/* On the narrowest phones the stub gives back 12px so the title and date wrap less beside Buka tiket. */
+@media (max-width: 380px) {
+  .ticket:not(.is-row) { grid-template-columns: 52px minmax(0, 1fr); }
+}
 
 /* Sticky primary action: rides above the bottom nav (or the screen edge where there is none). */
 .fab-bar {
@@ -1328,7 +1396,8 @@ select { max-width: 100%; }
   position: relative;
   display: grid;
   align-content: end;
-  min-height: 168px;
+  /* Tall enough that a three-line name still leaves the top of the photo clear of the scrim. */
+  min-height: 216px;
   border-radius: var(--r-card);
   overflow: hidden;
   background: var(--green);
@@ -1570,3 +1639,128 @@ input.amount-input { min-height: 60px; font: 800 30px/1.2 var(--font-display); }
 }
 .receipt-view img { display: block; width: 100%; height: auto; max-height: 65vh; object-fit: contain; }
 .receipt-view.is-zoomed img { width: 200%; max-width: none; max-height: none; }
+
+/* Auth and invite ticket ------------------------------------------------- */
+
+/*
+ * Deep green stub with the wordmark and title, cream body with the form. Two notches bite into the seam
+ * (the same half-circle trick as .stub-perf), so the sign-in screen reads as the app's ticket.
+ * on-green on green 8.91:1.
+ */
+.auth-ticket { position: relative; }
+
+.auth-ticket-head {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s5) var(--s4);
+  border-radius: var(--r-card) var(--r-card) 0 0;
+  background: var(--green);
+  color: var(--on-green);
+}
+
+.auth-ticket-head .wordmark { font-weight: 700; font-size: 18px; }
+.auth-ticket-head h1 { font-size: clamp(28px, 8vw, 36px); overflow-wrap: anywhere; }
+.auth-intro { font-weight: 600; }
+
+.auth-ticket-body {
+  position: relative;
+  padding: var(--s5) var(--s4);
+  border: 1px solid var(--rule);
+  border-top: 0;
+  border-radius: 0 0 var(--r-card) var(--r-card);
+  background: var(--paper-raised);
+}
+
+.auth-ticket-body::before,
+.auth-ticket-body::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+}
+
+.auth-ticket-body::before { left: -11px; clip-path: inset(0 0 0 50%); }
+.auth-ticket-body::after { right: -11px; clip-path: inset(0 50% 0 0); }
+
+.auth-links { display: grid; gap: var(--s1); padding: 0 var(--s2); }
+
+/* Trip list -------------------------------------------------------------- */
+
+.topbar-mark { padding-left: var(--s2); color: var(--green); font-weight: 800; letter-spacing: -0.01em; }
+.trip-invites { margin-bottom: var(--s5); }
+
+.archive { margin-top: var(--s5); border-top: 1px solid var(--rule); padding-top: var(--s2); }
+
+.archive > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 56px;
+  padding: 0 var(--s2);
+  border-radius: var(--r-input);
+  font-weight: 700;
+  transition: background-color 150ms ease;
+}
+
+.archive > summary:hover { background: var(--paper-sunk); }
+.archive > summary > svg { flex: none; color: var(--ink-soft); }
+.archive > summary .grow { flex: 1; }
+
+/* A chevron that turns down when open replaces the shared triangle marker. */
+.archive > summary::before { display: none; }
+.archive > summary::after {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 6px;
+  border-right: 2px solid var(--ink-soft);
+  border-bottom: 2px solid var(--ink-soft);
+  transform: rotate(-45deg);
+  transition: transform 150ms ease;
+}
+.archive[open] > summary::after { transform: rotate(45deg); }
+.archive > .trip-cards { margin-top: var(--s2); }
+
+/* Orang ------------------------------------------------------------------ */
+
+.member-rows > li { padding: 0; }
+
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 64px;
+  padding: var(--s2);
+}
+
+.member-row > .grow { flex: 1; min-width: 0; }
+
+/* Static rows reserve the chevron's width so the role column lines up with the tappable rows. */
+div.member-row::after { content: ''; flex: none; width: 21px; }
+
+.person-email { display: block; overflow-wrap: anywhere; }
+.invite-link { margin: var(--s2) 0; word-break: break-all; }
+.invite-row { padding-block: var(--s2); }
+
+/* Album ------------------------------------------------------------------ */
+
+.album-days > li > p { margin-bottom: var(--s1); }
+.album-links { display: grid; gap: var(--s1); list-style: none; margin: 0; padding: 0; }
+.album-links > li { gap: var(--s1); }
+.album-links .row-tap { padding-left: 0; }
+.album-links .row-tap > svg { flex: none; color: var(--green); }
+.album-title { font-weight: 600; overflow-wrap: anywhere; }
+.moment { align-items: flex-start; padding-top: var(--s2); }
+
+/* Pengaturan ------------------------------------------------------------- */
+
+.push-panel { display: grid; gap: var(--s3); margin-top: var(--s5); }
+.test-sends { display: grid; gap: var(--s4); list-style: none; margin: var(--s3) 0 0; padding: 0; }
+
+/* Persiapan: help for the Admin trip choice sits above the rows it explains. */
+.prep-admin-hint { margin: 0 0 var(--s2); }

@@ -18,16 +18,23 @@ function safeNext(raw: string | null): string {
   return raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/';
 }
 
-function AuthFrame({ title, intro, children }: { title: string; intro?: string; children: React.ReactNode }) {
+/**
+ * Signed-out screens and the invite page share one ticket: a deep green stub with the wordmark and the
+ * title, notches at the seam, the form on cream below. Links that leave the screen sit under the ticket.
+ */
+export function AuthFrame({ title, intro, children, links }: { title: string; intro?: string; children: React.ReactNode; links?: React.ReactNode }) {
   return (
     <main className="auth-page">
       <div className="auth-inner">
-        <p className="wordmark">Jalan Bareng</p>
-        <div>
-          <h1>{title}</h1>
-          {intro && <p className="muted" style={{ marginTop: 8 }}>{intro}</p>}
+        <div className="auth-ticket">
+          <div className="auth-ticket-head">
+            <p className="wordmark">Jalan Bareng</p>
+            <h1>{title}</h1>
+            {intro && <p className="auth-intro">{intro}</p>}
+          </div>
+          <div className="auth-ticket-body">{children}</div>
         </div>
-        {children}
+        {links && <div className="auth-links">{links}</div>}
       </div>
     </main>
   );
@@ -62,12 +69,19 @@ export function Masuk() {
   return (
     <AuthFrame
       title={params.get('ganti') ? 'Masuk dengan akun lain' : 'Masuk'}
-      intro="Khusus teman yang diundang. Pakai email yang sama dengan undanganmu."
+      intro="Khusus teman yang diundang."
+      links={
+        <>
+          <p>Belum punya akun? <Link className="tap-link" to={`/daftar?lanjut=${encodeURIComponent(next)}`}>Buat akun</Link></p>
+          <p><Link className="tap-link" to="/lupa-sandi">Lupa kata sandi</Link></p>
+        </>
+      }
     >
       <form className="form" onSubmit={submit} noValidate>
         <div className="field">
           <label htmlFor="email">Email</label>
-          <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <input id="email" type="email" autoComplete="email" aria-describedby="email-hint" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <span id="email-hint" className="hint">Pakai email yang menerima undangan.</span>
         </div>
         <div className="field">
           <label htmlFor="password">Kata sandi</label>
@@ -78,11 +92,6 @@ export function Masuk() {
           {busy ? 'Masuk…' : 'Masuk'}
         </button>
       </form>
-      <p className="small">
-        Belum punya akun? <Link to={`/daftar?lanjut=${encodeURIComponent(next)}`}>Buat akun</Link>
-        <br />
-        <Link to="/lupa-sandi">Lupa kata sandi</Link>
-      </p>
     </AuthFrame>
   );
 }
@@ -119,7 +128,10 @@ export function Daftar() {
   }
 
   return (
-    <AuthFrame title="Buat akun" intro="Kami kirim tautan verifikasi ke emailmu. Undangan hanya bisa diterima setelah email terverifikasi.">
+    <AuthFrame
+      title="Buat akun"
+      links={<p>Sudah punya akun? <Link className="tap-link" to={`/masuk?lanjut=${encodeURIComponent(next)}`}>Masuk</Link></p>}
+    >
       <form className="form" onSubmit={submit} noValidate>
         <div className="field">
           <label htmlFor="name">Nama panggilan</label>
@@ -127,21 +139,19 @@ export function Daftar() {
         </div>
         <div className="field">
           <label htmlFor="email">Email</label>
-          <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <input id="email" type="email" autoComplete="email" aria-describedby="email-hint" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <span id="email-hint" className="hint">Kami kirim tautan verifikasi ke sini.</span>
         </div>
         <div className="field">
           <label htmlFor="password">Kata sandi</label>
-          <input id="password" type="password" autoComplete="new-password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <span className="hint">Minimal 6 karakter.</span>
+          <input id="password" type="password" autoComplete="new-password" minLength={6} aria-describedby="password-hint" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <span id="password-hint" className="hint">Minimal 6 karakter.</span>
         </div>
         {error && <p className="error-text" role="alert">{error}</p>}
         <button className="btn btn-primary btn-wide" disabled={busy || !name.trim() || !email || password.length < 6}>
           {busy ? 'Membuat akun…' : 'Buat akun'}
         </button>
       </form>
-      <p className="small">
-        Sudah punya akun? <Link to={`/masuk?lanjut=${encodeURIComponent(next)}`}>Masuk</Link>
-      </p>
     </AuthFrame>
   );
 }
@@ -210,7 +220,7 @@ export function Verifikasi() {
           </button>
         )}
         {message && <p role="status">{message}</p>}
-        <button className="link-btn" onClick={() => signOutClean()}>
+        <button className="link-btn" style={{ justifySelf: 'start' }} onClick={() => signOutClean()}>
           Pakai akun lain
         </button>
       </div>
@@ -235,16 +245,15 @@ export function LupaSandi() {
   }
 
   return (
-    <AuthFrame title="Atur ulang kata sandi" intro="Kami kirim tautan untuk membuat kata sandi baru.">
+    <AuthFrame title="Atur ulang kata sandi" links={<p><Link className="tap-link" to="/masuk">Kembali ke Masuk</Link></p>}>
       {sent ? (
-        <p className="notice" role="status">
-          Kalau email itu terdaftar, tautannya sudah dikirim. Cek kotak masuk dan folder spam.
-        </p>
+        <p role="status">Kalau email itu terdaftar, tautannya sudah dikirim. Cek juga folder spam.</p>
       ) : (
         <form className="form" onSubmit={submit} noValidate>
           <div className="field">
             <label htmlFor="email">Email</label>
-            <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <input id="email" type="email" autoComplete="email" aria-describedby="email-hint" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <span id="email-hint" className="hint">Kami kirim tautan untuk membuat kata sandi baru.</span>
           </div>
           {error && <p className="error-text" role="alert">{error}</p>}
           <button className="btn btn-primary btn-wide" disabled={!email}>
@@ -252,9 +261,6 @@ export function LupaSandi() {
           </button>
         </form>
       )}
-      <p className="small">
-        <Link to="/masuk">Kembali ke Masuk</Link>
-      </p>
     </AuthFrame>
   );
 }

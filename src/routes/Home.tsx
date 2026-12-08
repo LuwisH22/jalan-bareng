@@ -6,6 +6,7 @@ import { saveStatus } from '../data/trips';
 import type { Checkin, Item, Member, Rsvp, WithId } from '../data/types';
 import { mapsHref, safeHttpUrl } from '../lib/links';
 import { prepStatus, type PrepStatus } from '../lib/prep';
+import { clampProgress } from '../lib/progress';
 import { nextUpcoming } from '../lib/schedule';
 import { CHECKIN_LABEL, RSVP_LABEL, checkinChoices, normalizeStatus, statusSummary } from '../lib/status';
 import {
@@ -275,14 +276,15 @@ function Prep() {
   );
 }
 
-/** Compact way back to Persiapan for owners and trip admins once Home is open. */
+/** Compact way back to Persiapan for owners and trip admins once Home is open; sits under the member's own status. */
 function ManagePrep({ prep }: { prep: PrepStatus }) {
   const { tripId } = useTripCtx();
+  const count = clampProgress(prep.paid, prep.total);
   return (
     <Link className="row-tap" to={`/t/${tripId}/persiapan`}>
       <span className="grow">
         <strong>Kelola persiapan</strong>
-        {prep.total > 0 && <span className="small muted nums" style={{ display: 'block' }}>{prep.paid}/{prep.total} lunas</span>}
+        {count.total > 0 && <span className="small muted nums" style={{ display: 'block' }}>{count.shown}/{count.total} lunas</span>}
       </span>
     </Link>
   );
@@ -380,8 +382,8 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
         </div>
         <aside className="home-aside" aria-label="Status dan rombongan">
           <div className="home-stack">
-            {prep && <ManagePrep prep={prep} />}
             <MyStatus />
+            {prep && <ManagePrep prep={prep} />}
             <People />
             {phase !== 'selesai' && <Prep />}
           </div>

@@ -326,7 +326,7 @@ export function Patungan() {
       )}
 
       <div className="fab-bar">
-        <button className="btn btn-primary" onClick={() => setEditing('new')}>
+        <button className="btn btn-primary" aria-label="Tambah pengeluaran" onClick={() => setEditing('new')}>
           <Icon name="plus" size={20} /> Pengeluaran
         </button>
       </div>

@@ -132,7 +132,8 @@ try {
   await step('owner removes the invitee and their open screen loses access live', async () => {
     await owner.page.goto(`${BASE}/t/demo-bangkok/orang`);
     owner.page.once('dialog', (d) => d.accept());
-    await owner.page.locator('.rows li', { hasText: temanEmail }).getByRole('button', { name: 'Keluarkan' }).click();
+    await owner.page.locator('.rows li', { hasText: temanEmail }).getByRole('button').click();
+    await owner.page.getByRole('dialog').getByRole('button', { name: 'Keluarkan dari trip' }).click();
     await teman.page.getByRole('heading', { name: 'Kamu sudah tidak punya akses ke trip ini' }).waitFor({ timeout: 10000 });
   });
 
@@ -176,7 +177,7 @@ try {
   await step('owner records an uneven custom split and the member sees their debt live', async () => {
     const o = owner.page;
     await Promise.all([o.goto(`${BASE}/t/demo-bangkok/patungan`), dewi.page.goto(`${BASE}/t/demo-bangkok/patungan`)]);
-    await o.getByRole('button', { name: 'Pengeluaran', exact: true }).click();
+    await o.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
     const sheet = o.getByRole('dialog');
     await sheet.getByLabel('Nama pengeluaran').fill(`Grab ${stamp}`);
     await sheet.getByLabel('Jumlah').fill('100.000');

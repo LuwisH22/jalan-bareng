@@ -192,7 +192,9 @@ function NewPoll({ onDone }: { onDone: () => void }) {
         {kind === 'date' && <span className="hint">Untuk tanggal, tulis dalam format 2027-01-17 supaya bisa langsung masuk ke hari yang tepat.</span>}
       </div>
       {create.error && <p className="error-text" role="alert">{create.error}</p>}
-      <button className="btn btn-primary" disabled={create.busy}>Buat voting</button>
+      <div className="sheet-actions">
+        <button className="btn btn-primary btn-wide" disabled={create.busy}>Buat voting</button>
+      </div>
     </form>
   );
 }

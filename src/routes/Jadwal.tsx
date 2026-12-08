@@ -85,7 +85,7 @@ function ItemForm({
         <textarea id="i-notes" value={v.notes} maxLength={2000} onChange={(e) => set('notes', e.target.value)} />
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <div className="chips">
+      <div className="chips sheet-actions">
         <button className="btn btn-primary" disabled={busy || !v.title.trim()}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
         <button type="button" className="btn" onClick={onCancel}>Batal</button>
       </div>
