@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useBookings } from '../data/hooks';
 import type { Booking as BookingT, WithId } from '../data/types';
+import { isMine, ownPayState } from '../lib/bookingView';
 import { isDriveUrl, mapsHref, safeHttpUrl } from '../lib/links';
 import { formatStub } from '../lib/time';
 import { StateBlock } from '../ui/feedback';
@@ -29,17 +30,6 @@ const START_LABEL: Record<BookingT['type'], string> = {
 const TYPE_ICON = { flight: 'plane', hotel: 'bed', ferry: 'ticket', rental: 'ticket', ticket: 'ticket' } as const;
 
 type Filter = 'semua' | 'punyaku';
-
-function isMine(b: BookingT, uid: string): boolean {
-  return b.forUids.includes(uid) || b.payerUid === uid || (b.shares ? uid in b.shares : false);
-}
-
-/** Own payment state only: shown for required bookings where this member owes something to someone else. */
-function ownPayState(b: BookingT, uid: string): 'Lunas' | 'Belum' | null {
-  if (!b.required || b.payerUid === uid) return null;
-  if (!((b.shares?.[uid] ?? 0) > 0)) return null;
-  return b.paid?.[uid] ? 'Lunas' : 'Belum';
-}
 
 function PayChip({ state }: { state: 'Lunas' | 'Belum' }) {
   return <span className={state === 'Lunas' ? 'booking-chip is-paid' : 'booking-chip'}>{state}</span>;
