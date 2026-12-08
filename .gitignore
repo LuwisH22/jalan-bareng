@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dev-dist/
+.env
+.env.local
+*.log
+.superpowers/
+test-results/
+playwright-report/
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+apps-script/.clasp.json
