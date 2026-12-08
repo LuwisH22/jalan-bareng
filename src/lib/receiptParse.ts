@@ -28,9 +28,11 @@ const NUMISH = /^[-(]?[\d.,?'*]*\d[\d.,?'*]*[-)]?$/;
 
 const KW = {
   subtotal: /\bsub\s*-?\s*total\b|รวมย่อย/i,
-  startsTotal:
-    /^(?:grand\s*|net\s*)?total\b|^(?:jumlah|tagihan|net|netto|balance\s*due|amount\s*due)\b|^(?:ยอด)?(?:รวม|สุทธิ)/i,
-  total: /\b(?:grand\s*total|net\s*total|total|jumlah|tagihan|netto|balance\s*due|amount\s*due)\b/i,
+  startsTotal: /^(?:grand\s*|net\s*)?total\b|^(?:jumlah|tagihan|balance\s*due|amount\s*due)\b|^(?:ยอด)?(?:รวม|สุทธิ)/i,
+  total: /\b(?:grand\s*total|net\s*total|total|jumlah|tagihan|balance\s*due|amount\s*due)\b/i,
+  // "Net" and "Netto" are totals only as the whole label ("Net Burger", "Susu Netto 1L" are items).
+  netLabel: /^(?:net(?:\s+(?:total|amount|sales))?|netto)\s*:?$/i,
+  net: /^(?:net|netto)\b|สุทธิ/i,
   count: /\b(?:items?|qty|pcs)\b/i,
   cashier: /\b(?:tunai|cash|kembali(?:an)?|change|kartu|card)\b/i,
   payment:
@@ -42,9 +44,12 @@ const KW = {
   service: /\b(?:service|servis|srv|svc|s\/c)\b|ค่าบริการ/i,
   included: /\b(?:incl\.?|including|included|termasuk|sudah)\b|แล้ว/i,
   excluded: /\b(?:belum|tidak|not|excl\.?|excluding)\b|ยังไม่/i,
-  // Weak prefixes ("No Sugar Latte", "Bill") are info only on a line without a readable price.
+  // Weak prefixes ("No Sugar Latte", "Bill") are info only on a line without a readable price; with a
+  // price the line stays an item but is flagged.
   weakInfo: /^(?:no|meja|table|pelayan|server|order|invoice|struk|receipt|bill|jam|time|pax)\b/i,
-  info: /^(?:jl|jln|jalan|alamat|telp?|phone|hp|wa|npwp|kasir|cashier|tgl|tanggal|date|terima\s+kasih|thank|wifi)\b|^(?:โต๊ะ|พนักงาน|ใบเสร็จ|ขอบคุณ|วันที่|เลขที่|โทร)|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\b\d{1,2}:\d{2}\b/i,
+  // Column headings printed above the items.
+  columns: /^(?:(?:items?|qty|description|desc|harga|price|amount|nama|menu|jml)\s*)+$/i,
+  info: /^no\s*[.:#]|^(?:bill|order|invoice|receipt|struk)\s*(?:no\b|#)|^(?:dine\s*in|take\s*away|takeaway|dibungkus)\b|^(?:jl|jln|jalan|alamat|telp?|phone|hp|wa|npwp|kasir|cashier|tgl|tanggal|date|terima\s+kasih|thank|wifi)\b|^(?:โต๊ะ|พนักงาน|ใบเสร็จ|ขอบคุณ|วันที่|เลขที่|โทร)|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\b\d{1,2}:\d{2}\b/i,
 };
 type Kind = 'item' | 'subtotal' | 'total' | 'payment' | 'info' | 'skip' | Adjustment['kind'];
 
@@ -146,6 +151,8 @@ function readLine(line: string, exp: number): Read {
 
 function classify(line: string, r: Read): Kind {
   if (KW.subtotal.test(line)) return 'subtotal';
+  if (KW.netLabel.test(r.name)) return 'total';
+  if (KW.columns.test(r.name)) return 'info';
   const adjustment = KW.discount.test(line) || KW.tax.test(line) || KW.service.test(line);
   if (KW.startsTotal.test(line) && !KW.cashier.test(line) && (!adjustment || isIncluded(line))) {
     return KW.count.test(line) ? 'skip' : 'total';
@@ -174,6 +181,7 @@ export function parseReceipt(text: string, currency: string): ReceiptDraft {
   const tieCandidates: Adjustment[] = [];
   let totalMinor: number | null = null;
   let sawTotal = false;
+  let paid = false; // a payment or change line after the total: later totals are footer
   let taxIncluded = false;
   let lastItem: ReceiptLine | null = null;
   let pending: { read: Read; raw: string; kind: Kind } | null = null;
@@ -193,8 +201,13 @@ export function parseReceipt(text: string, currency: string): ReceiptDraft {
     lastItem = null;
     if (kind === 'subtotal') {
       tieCandidates.length = 0; // a subtotal below confirms the discounts tied so far
-    } else if (kind === 'total') {
-      if (r.amount !== null) totalMinor = r.amount;
+    } else if (kind === 'payment') {
+      if (sawTotal) paid = true;
+    } else if (kind === 'total' && !paid) {
+      // The last total before payment wins, except that a net line ("Net Amount", ยอดสุทธิ) never
+      // lowers a total already read: it is then the pre-tax amount, not the bill.
+      const lowerNet = totalMinor !== null && r.amount !== null && r.amount < totalMinor && KW.net.test(r.name);
+      if (r.amount !== null && !lowerNet) totalMinor = r.amount;
       if (isIncluded(raw) && KW.tax.test(raw)) taxIncluded = true;
       sawTotal = true;
     } else if (kind === 'discount' || kind === 'tax' || kind === 'service') {
@@ -211,8 +224,10 @@ export function parseReceipt(text: string, currency: string): ReceiptDraft {
         tieCandidates.push(adj);
       }
       adjustments.push(adj);
+    } else if (kind === 'item' && !sawTotal && r.name && r.amount === null && !lines.length) {
+      early?.push(r); // "Cabang 12" above the items is header unless a boundary came before it
     } else if (kind === 'item' && !sawTotal && r.name) {
-      pushLine(r.name, r.qty, r.amount, r.flagged || KW.weakDiscount.test(raw));
+      pushLine(r.name, r.qty, r.amount, r.flagged || KW.weakDiscount.test(raw) || KW.weakInfo.test(raw));
     } else if (kind === 'item' && !sawTotal && lines.length) {
       pushLine('', r.qty, r.amount, true);
     }
@@ -238,7 +253,7 @@ export function parseReceipt(text: string, currency: string): ReceiptDraft {
     if (!r.numeric) {
       flush();
       pending = { read: r, raw, kind: r.name ? classify(raw, r) : 'skip' };
-      if (pending.kind === 'subtotal') dispatch('subtotal', raw, r);
+      if (pending.kind === 'subtotal' || pending.kind === 'payment') dispatch(pending.kind, raw, r);
       if (pending.kind === 'info' && !lines.length) early = [];
     } else if (!r.name && pending) {
       const p: { read: Read; raw: string; kind: Kind } = pending;

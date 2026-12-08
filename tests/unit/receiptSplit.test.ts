@@ -231,6 +231,32 @@ function rng(seed: number) {
   };
 }
 
+/** Independent floating-point model of the split rules, used to check why a split was refused. */
+function reference(lines: ReceiptLine[], assignments: LineAssignment[], adjustments: Adjustment[], people: string[]) {
+  const signedAmount = (a: Adjustment) => (a.kind === 'discount' ? -a.amountMinor : a.amountMinor);
+  const tied: Record<string, number> = {};
+  let prop = 0;
+  for (const a of adjustments) {
+    if (a.mode === 'included') continue;
+    if (typeof a.mode === 'object') tied[a.mode.lineId] = (tied[a.mode.lineId] ?? 0) + signedAmount(a);
+    else prop += signedAmount(a);
+  }
+  const net: Record<string, number> = Object.fromEntries(people.map((p) => [p, 0]));
+  const negativeHolders = new Set<string>();
+  for (const l of lines) {
+    const a = assignments.find((x) => x.lineId === l.id) as LineAssignment;
+    const amount = l.amountMinor + (tied[l.id] ?? 0);
+    const holders = people.filter((p) => (a.portions[p] ?? 0) > 0);
+    for (const p of holders) {
+      net[p] += a.mode === 'units' ? (amount * a.portions[p]) / (l.qty ?? 1) : amount / holders.length;
+      if (amount < 0) negativeHolders.add(p);
+    }
+  }
+  const T = Object.values(net).reduce((x, y) => x + y, 0);
+  const exact = Object.fromEntries(people.map((p) => [p, net[p] + (T > 0 ? (prop * net[p]) / T : prop / people.length)]));
+  return { negativeHolders, exact };
+}
+
 describe('splitReceipt properties (seeded)', () => {
   const rand = rng(20261208);
   const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
@@ -263,12 +289,16 @@ describe('splitReceipt properties (seeded)', () => {
       }));
       const totalMinor = receiptDiff(lines, adjustments, 0);
       const r = splitReceipt({ lines, assignments, adjustments, totalMinor, people });
+      const ref = reference(lines, assignments, adjustments, people);
       if (!r.ok && r.reason === 'negative') {
         negativeCases++;
         expect(r.personIds.length).toBeGreaterThan(0);
+        // Every refused person holds a line pushed below zero or has an exact share below zero.
+        for (const p of r.personIds) expect(ref.negativeHolders.has(p) || ref.exact[p] < 1e-6).toBe(true);
       } else {
         if (!r.ok) throw new Error(`case ${n}: ${JSON.stringify(r)}`);
         okCases++;
+        expect(ref.negativeHolders.size).toBe(0);
         expect(sum(r.shares)).toBe(totalMinor);
         expect(Object.values(r.shares).every((v) => Number.isSafeInteger(v) && v >= 0)).toBe(true);
         for (const l of lines) {
