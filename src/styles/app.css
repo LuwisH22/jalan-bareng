@@ -1318,3 +1318,29 @@ select { max-width: 100%; }
   font-weight: 700;
   gap: var(--s2);
 }
+
+/* Onboarding (/mulai): three inline steps, each with one action. */
+.onb { display: grid; gap: var(--s4); align-content: start; padding-bottom: calc(var(--safe-bottom) + var(--s6)); }
+.onb-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.onb-step {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper-raised);
+}
+.onb-head { display: flex; align-items: center; gap: var(--s3); }
+.onb-head h2 { flex: 1; min-width: 0; font-size: 18px; }
+.onb-num {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--paper-sunk);
+  font-weight: 700;
+}
+.onb-state { font-weight: 700; color: var(--ink-soft); }
+.onb-step[data-done] .onb-state { color: var(--green); }
+.onb-step[data-done] .onb-num { background: var(--green); color: var(--on-green); }

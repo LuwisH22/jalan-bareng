@@ -12,6 +12,7 @@ import { Jadwal } from './routes/Jadwal';
 import { Orang } from './routes/Orang';
 import { Undangan } from './routes/Undangan';
 import { TripNew, TripSettings } from './routes/TripForm';
+import { Mulai, useOnboarding } from './routes/Mulai';
 
 const Booking = lazy(() => import('./routes/Booking').then((m) => ({ default: m.Booking })));
 const Patungan = lazy(() => import('./routes/Patungan').then((m) => ({ default: m.Patungan })));
@@ -28,14 +29,27 @@ function Splash() {
 }
 
 /** Private pages need a signed-in, verified account; anything else goes to Masuk with a way back. */
-function Private({ children }: { children: (user: User) => ReactNode }) {
+function Onboarded({ user, children }: { user: User; children: ReactNode }) {
+  const location = useLocation();
+  const ob = useOnboarding(user);
+  if (ob.checking) return <Splash />;
+  if (!ob.state.done) {
+    // Keyed by the location so a late navigate elsewhere (the verify screen) cannot leave this redirect spent.
+    return <Navigate key={location.key} to={`/mulai?lanjut=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+  }
+  return <>{children}</>;
+}
+
+/** Every private page except /mulai also needs this account to have finished onboarding on this device. */
+function Private({ children, onboarding = true }: { children: (user: User) => ReactNode; onboarding?: boolean }) {
   const { user, loading } = useAuthUser();
   const location = useLocation();
   const back = encodeURIComponent(location.pathname + location.search);
   if (loading) return <Splash />;
   if (!user) return <Navigate to={`/masuk?lanjut=${back}`} replace />;
   if (!user.emailVerified) return <Navigate to={`/verifikasi?lanjut=${back}`} replace />;
-  return <>{children(user)}</>;
+  if (!onboarding) return <>{children(user)}</>;
+  return <Onboarded user={user}>{children(user)}</Onboarded>;
 }
 
 export function App() {
@@ -49,6 +63,7 @@ export function App() {
             <Route path="/daftar" element={<Daftar />} />
             <Route path="/verifikasi" element={<Verifikasi />} />
             <Route path="/lupa-sandi" element={<LupaSandi />} />
+            <Route path="/mulai" element={<Private onboarding={false}>{(u) => <Mulai user={u} />}</Private>} />
             <Route path="/" element={<Private>{(u) => <TripList user={u} />}</Private>} />
             <Route path="/trip-baru" element={<Private>{(u) => <TripNew user={u} />}</Private>} />
             <Route path="/pengaturan" element={<Private>{(u) => <Pengaturan user={u} />}</Private>} />

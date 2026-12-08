@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { build, preview } from 'vite';
 import { useEmulatorEnv } from './emulator-env.mjs';
+import { onboard } from './onboard.mjs';
 
 const PORT = 4174;
 const BASE = `http://localhost:${PORT}`;
@@ -30,13 +31,14 @@ async function step(name, fn) {
 }
 
 async function phone(email) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'id-ID', timezoneId: 'Asia/Jakarta' });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'id-ID', timezoneId: 'Asia/Jakarta', permissions: ['notifications'] });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => results.push(`PAGE ERROR ${e.message}`));
   await page.goto(`${BASE}/masuk`);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Kata sandi').fill(PASSWORD);
   await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+  await onboard(page);
   await page.getByRole('heading', { name: 'Trip kamu' }).or(page.locator('#trip-title')).first().waitFor();
   // Wait until the service worker controls the page, so an offline reload is served from precache.
   // The worker does not claim open pages (updates wait for the user), so the first page needs one reload.
@@ -50,7 +52,6 @@ try {
   await step('a trusted device reads the itinerary offline after a reload and saves offline without hanging', async () => {
     const { ctx, page } = await phone('raka@contoh.test');
     await page.goto(`${BASE}/pengaturan`);
-    await Promise.all([page.waitForEvent('load'), page.getByLabel(/Simpan data trip di perangkat ini/).check()]);
     await page.getByText('Sedang aktif: data tersimpan di perangkat ini.').waitFor();
     await page.goto(`${BASE}/t/demo-bangkok/jadwal`);
     await page.getByText('Check-in hotel, taruh tas').waitFor();
@@ -71,14 +72,11 @@ try {
     await ctx.close();
   });
 
-  await step('an untrusted device offline says the trip is not saved here, not "no access"', async () => {
+  await step('a trusted device offline says the trip is not saved here, not "no access"', async () => {
     const { ctx, page } = await phone('dewi@contoh.test');
-    await page.goto(`${BASE}/t/demo-bangkok/jadwal`);
-    await page.getByText('Check-in hotel, taruh tas').waitFor();
     await ctx.setOffline(true);
-    // Memory cache only: the offline line warns that unsent changes die with the app.
-    await page.getByText(/hilang kalau aplikasi ditutup/).waitFor();
-    await page.reload();
+    // Onboarding made this device trusted, so a trip never opened here is "not saved", not "no access".
+    await page.goto(`${BASE}/t/demo-bangkok/jadwal`);
     await page.getByRole('heading', { name: 'Trip ini belum tersimpan di perangkat ini' }).waitFor({ timeout: 20000 });
     if (await page.getByText('Kamu sudah tidak punya akses').count()) throw new Error('showed the no-access screen offline');
     await ctx.close();

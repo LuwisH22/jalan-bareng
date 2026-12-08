@@ -56,6 +56,10 @@ export function getDb(): Firestore {
   return db;
 }
 
+export function trustedUid(): string | null {
+  return localStorage.getItem(TRUSTED_KEY);
+}
+
 export function isTrustedDevice(uid: string): boolean {
   return localStorage.getItem(TRUSTED_KEY) === uid;
 }

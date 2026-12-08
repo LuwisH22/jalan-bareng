@@ -19,6 +19,11 @@ function isStandalone(): boolean {
 
 /** What this browser can do; the decision itself lives in support.ts so it can be tested. */
 export async function pushSupport(): Promise<PushSupport> {
+  // Local emulator runs have no FCM: only the browser pieces are checked and enablePush writes a stand-in token.
+  if (usingEmulators) {
+    if (isIos() && !isStandalone()) return 'ios-needs-install';
+    return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window ? 'ok' : 'unsupported';
+  }
   const configured = !usingEmulators && Boolean(VAPID);
   return classifyPush({
     configured,
@@ -66,8 +71,13 @@ export class PushDenied extends Error {
 export async function enablePush(uid: string): Promise<void> {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new PushDenied();
-  const reg = await registration();
-  const token = await getToken(getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: reg });
+  let token: string;
+  if (usingEmulators) {
+    token = `emulator-${deviceId()}`;
+  } else {
+    const reg = await registration();
+    token = await getToken(getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: reg });
+  }
   await setDoc(doc(getDb(), 'users', uid, 'devices', deviceId()), {
     token,
     label: deviceLabel(),

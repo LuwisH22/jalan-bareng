@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { useEmulatorEnv } from './emulator-env.mjs';
+import { onboard } from './onboard.mjs';
 
 const PORT = 5174;
 const BASE = `http://localhost:${PORT}`;
@@ -33,7 +34,7 @@ async function step(name, fn) {
 }
 
 async function newPhone() {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'id-ID', timezoneId: 'Asia/Tokyo' });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'id-ID', timezoneId: 'Asia/Tokyo', permissions: ['notifications'] });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => results.push(`PAGE ERROR ${e.message}`));
   return { ctx, page };
@@ -44,6 +45,7 @@ async function login(page, email) {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Kata sandi').fill(PASSWORD);
   await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+  await onboard(page);
   await page.getByRole('heading', { name: 'Trip kamu' }).or(page.locator('#trip-title')).first().waitFor();
 }
 
@@ -85,18 +87,20 @@ try {
     await p.getByLabel('Kata sandi').fill(PASSWORD);
     await p.getByRole('button', { name: 'Buat akun' }).click();
     await p.getByRole('button', { name: 'Verifikasi otomatis (khusus emulator)' }).click();
+    await onboard(p);
     await p.getByRole('button', { name: 'Terima undangan' }).click();
     await p.locator('#trip-title').waitFor();
   });
 
   await step('owner changes the meetup time and the invitee sees it without reload', async () => {
-    const before = await teman.page.locator('.stub-line').first().textContent();
+    const meetup = teman.page.getByText(/\d\d\.\d\d WIB/).first();
+    const before = await meetup.textContent();
     await owner.page.goto(`${BASE}/t/demo-bangkok/atur`);
-    await owner.page.getByLabel('Jam', { exact: true }).first().fill('06:15');
+    await owner.page.getByLabel('Jam titik kumpul', { exact: true }).fill('06:15');
     await owner.page.getByRole('button', { name: 'Simpan perubahan' }).click();
     await owner.page.locator('#trip-title').waitFor();
-    await teman.page.locator('.stub-line', { hasText: '06.15 WIB' }).waitFor({ timeout: 10000 });
-    assert.notEqual(before, await teman.page.locator('.stub-line').first().textContent());
+    await teman.page.getByText(/06\.15 WIB/).first().waitFor({ timeout: 10000 });
+    assert.notEqual(before, await meetup.textContent());
   });
 
   await step('two editors add activities at the same time and both see both', async () => {
@@ -135,6 +139,7 @@ try {
     await p.getByLabel('Email').fill('dewi@contoh.test');
     await p.getByLabel('Kata sandi').fill(PASSWORD);
     await p.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await onboard(p);
     await p.getByRole('heading', { name: 'Trip kamu' }).waitFor();
     await p.getByRole('button', { name: 'Akun dan pengaturan' }).click();
     await p.getByRole('menu').getByText('Masuk sebagai dewi@contoh.test').waitFor();
@@ -155,7 +160,8 @@ try {
     await sheet.getByLabel('Pilihan, satu per baris').fill(`Som Tam ${stamp}\nJay Fai ${stamp}`);
     await sheet.getByRole('button', { name: 'Buat voting' }).click();
     await sheet.waitFor({ state: 'hidden' });
-    await dewi.page.getByLabel(`Jay Fai ${stamp}`).check();
+    // The device is trusted after onboarding, so the local echo comes from IndexedDB a moment after the click.
+    await dewi.page.getByLabel(`Jay Fai ${stamp}`).click();
     const row = o.locator('.rows li', { hasText: `Jay Fai ${stamp}` });
     await row.getByText('Dewi').waitFor({ timeout: 10000 });
     await row.getByRole('button', { name: 'Masukkan' }).click();
