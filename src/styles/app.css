@@ -1222,3 +1222,13 @@ details[open] > summary::before { transform: rotate(90deg); }
 /* Fieldsets default to min-width: min-content, so a long option (time zone names) widens the whole form. */
 fieldset { min-width: 0; }
 select { max-width: 100%; }
+
+.photo-preview {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--paper-sunk);
+}
+.photo-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
