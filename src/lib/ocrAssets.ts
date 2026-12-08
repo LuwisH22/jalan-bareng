@@ -32,6 +32,16 @@ export function ocrDownloadBytes(langs: OcrLang[], cached: ReadonlySet<string>, 
   return bytes;
 }
 
+/**
+ * Whether the service worker may keep a response for an OCR file. Hosting answers a missing file with the
+ * app page (index.html, 200), and the OCR cache name only changes with the tesseract versions, so a page
+ * stored there would break OCR on that phone for good: only a plain 200 that is not HTML is kept.
+ */
+export function isCacheableOcrResponse(res: Pick<Response, 'ok' | 'status' | 'headers'>): boolean {
+  const type = res.headers.get('content-type') ?? '';
+  return res.ok && res.status === 200 && !type.toLowerCase().includes('text/html');
+}
+
 /** "7,8 MB", "0,9 MB": one decimal, Indonesian comma. */
 export function formatMb(bytes: number): string {
   return `${(bytes / 1048576).toFixed(1).replace('.', ',')} MB`;

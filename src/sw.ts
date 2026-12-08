@@ -3,7 +3,7 @@ import { initializeApp } from 'firebase/app';
 import { getMessaging } from 'firebase/messaging/sw';
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { OCR_CACHE, OCR_CHUNK_PREFIX, OCR_DIR } from './lib/ocrAssets';
+import { isCacheableOcrResponse, OCR_CACHE, OCR_CHUNK_PREFIX, OCR_DIR } from './lib/ocrAssets';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
@@ -25,8 +25,13 @@ registerRoute(
     const hit = await cache.match(request);
     if (hit) return hit;
     const res = await fetch(request);
-    if (res.ok && res.status === 200) await cache.put(request, res.clone());
-    return res;
+    if (isCacheableOcrResponse(res)) {
+      await cache.put(request, res.clone());
+      return res;
+    }
+    // A 200 that may not be kept is the app page Hosting serves for a missing file: it is neither stored
+    // nor handed to the OCR, and fails like a network error. Other statuses pass through as they are.
+    return res.status === 200 ? Response.error() : res;
   },
 );
 

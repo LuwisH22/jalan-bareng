@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatMb, OCR_CACHE, OCR_SIZES, ocrDownloadBytes } from '../../src/lib/ocrAssets';
+import { formatMb, isCacheableOcrResponse, OCR_CACHE, OCR_SIZES, ocrDownloadBytes } from '../../src/lib/ocrAssets';
 import { createScanRuns } from '../../src/lib/scanRuns';
 import { loadUnlessAborted, OcrError } from '../../src/ocr/workerGuard';
 
@@ -74,5 +74,29 @@ describe('loading the OCR worker', () => {
     await expect(loadUnlessAborted(load, ctrl.signal)).rejects.toMatchObject({ kind: 'aborted' });
     expect(load).not.toHaveBeenCalled();
     await expect(loadUnlessAborted(() => Promise.reject(new Error('offline')))).rejects.toMatchObject({ kind: 'load' });
+  });
+});
+
+describe('isCacheableOcrResponse', () => {
+  const res = (status: number, type: string | null) => new Response('x', { status, headers: type ? { 'content-type': type } : {} });
+
+  it('keeps a real OCR file', () => {
+    expect(isCacheableOcrResponse(res(200, 'application/javascript'))).toBe(true);
+    expect(isCacheableOcrResponse(res(200, 'application/wasm'))).toBe(true);
+    expect(isCacheableOcrResponse(res(200, 'application/gzip'))).toBe(true);
+    expect(isCacheableOcrResponse(res(200, 'application/octet-stream'))).toBe(true);
+    expect(isCacheableOcrResponse(res(200, null))).toBe(true);
+  });
+
+  it('refuses the app page Hosting serves with 200 for a missing file', () => {
+    expect(isCacheableOcrResponse(res(200, 'text/html'))).toBe(false);
+    expect(isCacheableOcrResponse(res(200, 'text/html; charset=utf-8'))).toBe(false);
+    expect(isCacheableOcrResponse(res(200, 'TEXT/HTML'))).toBe(false);
+  });
+
+  it('refuses anything but a plain 200', () => {
+    expect(isCacheableOcrResponse(res(404, 'application/javascript'))).toBe(false);
+    expect(isCacheableOcrResponse(res(206, 'application/javascript'))).toBe(false);
+    expect(isCacheableOcrResponse(res(500, null))).toBe(false);
   });
 });
