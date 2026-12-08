@@ -355,6 +355,32 @@ describe('expense private docs', () => {
     await assertFails(setDoc(doc(db('e'), pay), { account: '1'.repeat(65) }));
   });
 
+  it('the payer saves a bank name with the account; nobody else may, and a long bank name is refused', async () => {
+    const pay = 'trips/t1/expenses/e1/private/pay';
+    // e paid e1: the payer writes both fields, leading zeros kept.
+    await assertSucceeds(setDoc(doc(db('e'), pay), { account: '0012345678', bank: 'BCA' }));
+    const saved = await getDoc(doc(db('m'), pay));
+    if (saved.data()?.account !== '0012345678' || saved.data()?.bank !== 'BCA') throw new Error('pay doc not saved as typed');
+    // The admin who created e1 and a participant are not the payer.
+    await assertFails(setDoc(doc(db('a'), pay), { account: '0012345678', bank: 'BCA' }));
+    await assertFails(setDoc(doc(db('m'), pay), { account: '0012345678', bank: 'BCA' }));
+    // Bank up to 40 characters, a string, and nothing else in the doc.
+    await assertSucceeds(setDoc(doc(db('e'), pay), { account: '0012345678', bank: 'B'.repeat(40) }));
+    await assertFails(setDoc(doc(db('e'), pay), { account: '0012345678', bank: 'B'.repeat(41) }));
+    await assertFails(setDoc(doc(db('e'), pay), { account: '0012345678', bank: 123 }));
+    await assertFails(setDoc(doc(db('e'), pay), { account: '0012345678', bank: 'BCA', name: 'Editor' }));
+    await assertFails(setDoc(doc(db('e'), pay), { bank: 'BCA' }));
+  });
+
+  it('a pay doc saved before the bank field stays readable and editable', async () => {
+    const pay = 'trips/t1/expenses/e1/private/pay';
+    // Seeded as { account: '0081234' } with no bank.
+    const old = await getDoc(doc(db('m'), pay));
+    if (old.data()?.account !== '0081234' || 'bank' in (old.data() ?? {})) throw new Error('legacy pay doc changed');
+    await assertSucceeds(getDoc(doc(db('a'), pay)));
+    await assertSucceeds(setDoc(doc(db('e'), pay), { account: '0081234' }));
+  });
+
   it('private docs go with the expense for its creator or an editor; a stranger cannot delete them', async () => {
     await seed(async (d) => {
       // Created by m, paid by n: m is the creator only, e an editor outside it.

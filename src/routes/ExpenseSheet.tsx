@@ -35,6 +35,7 @@ function ExpenseForm({
   setBusy,
   onConflict,
   onDone,
+  onSaved,
 }: {
   expense: WithId<Expense> | null;
   categories: string[];
@@ -42,6 +43,7 @@ function ExpenseForm({
   setBusy: (b: boolean) => void;
   onConflict: (by: string) => void;
   onDone: () => void;
+  onSaved: (id: string) => void;
 }) {
   const { tripId, trip, members, me, actor, nameOf, isManager } = useTripCtx();
   const people = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
@@ -58,6 +60,7 @@ function ExpenseForm({
           payerUid: me.uid,
           mode: 'equal',
           account: '',
+          bank: '',
           members: people.filter((m) => m.rsvp !== 'tidak').map((m) => m.uid),
           custom: {},
           receiptUrl: '',
@@ -68,21 +71,22 @@ function ExpenseForm({
   const toast = useToast();
   const queued = useQueuedWrite();
 
-  // Nomor rekening is the payer's own number: only the selected payer sets it (the Rules agree).
+  // Bank and Nomor rekening are the payer's own: only the selected payer sets them (the Rules agree).
   const mayAccount = f.payerUid === me.uid;
-  // null until someone types, so an untouched edit leaves the stored account alone.
-  const [accountTyped, setAccountTyped] = useState<string | null>(null);
+  // null until someone types in either field, so an untouched edit leaves the stored pay doc alone.
+  const [payTyped, setPayTyped] = useState<{ account: string; bank: string } | null>(null);
   const pay = useExpensePay(
     tripId,
     expense?.id ?? null,
     // Read only by the stored payer while they are still the payer: nobody else may edit it.
     isEdit && expense.hasAccount === true && expense.payerUid === me.uid && mayAccount,
+    expense?.version,
   );
   const payStatus: PayLoadStatus = !isEdit ? 'idle' : expense.hasAccount ? pay.status : 'missing';
   const payerChanged = isEdit && f.payerUid !== expense.payerUid;
   // On edit the field opens once the stored number is known, or right away for a new payer (it is not theirs).
   const accountLoaded = !isEdit || payerChanged || payStatus === 'ok' || payStatus === 'missing';
-  const accountShown = accountTyped ?? pay.account ?? '';
+  const payShown = payTyped ?? { account: pay.account ?? '', bank: pay.bank ?? '' };
   const accountFailed = mayAccount && !accountLoaded && (payStatus === 'error' || payStatus === 'denied');
 
   const [receipt, setReceipt] = useState<Photo>(expense?.hasReceipt ? 'keep' : null);
@@ -114,8 +118,8 @@ function ExpenseForm({
 
   function setPayer(uid: string) {
     set({ payerUid: uid });
-    // Back to the stored payer restores the stored account; anyone else starts empty.
-    setAccountTyped(isEdit && uid === expense.payerUid ? null : '');
+    // Back to the stored payer restores the stored bank and account; anyone else starts empty.
+    setPayTyped(isEdit && uid === expense.payerUid ? null : { account: '', bank: '' });
   }
 
   function setMode(mode: ExpenseFormState['mode']) {
@@ -136,12 +140,12 @@ function ExpenseForm({
     e.preventDefault();
     if (busy) return;
     setError(null);
-    const built = buildExpense({ ...f, account: accountShown }, trip.tz);
+    const built = buildExpense({ ...f, ...(mayAccount ? payShown : { account: '', bank: '' }) }, trip.tz);
     if (!built.ok) return setError(built.error);
     const account = accountToSend({
       isEdit,
       status: payStatus,
-      typed: mayAccount && accountLoaded ? accountTyped : null,
+      typed: mayAccount && accountLoaded ? payTyped : null,
       payerChanged,
     });
     setBusy(true);
@@ -151,15 +155,18 @@ function ExpenseForm({
         // A transaction needs the server, so this one waits for a real answer.
         await updateExpense(tripId, expense.id, expense.version, built.input, actor, { account, receipt: photo });
         toast('Pengeluaran disimpan');
+        onSaved(expense.id);
       } else {
-        const r = await queued(
-          createExpense(tripId, built.input, actor, {
-            // The creator typed it for themselves only if they are still the payer.
-            account: mayAccount ? built.account : null,
-            receipt: receipt && receipt !== 'keep' ? receipt : null,
-          }),
-        );
-        if (r === 'saved') toast('Pengeluaran disimpan');
+        const created = createExpense(tripId, built.input, actor, {
+          // The creator typed it for themselves only if they are still the payer.
+          account: mayAccount ? built.account : null,
+          receipt: receipt && receipt !== 'keep' ? receipt : null,
+        });
+        // Offer the WhatsApp messages only once the server has the expense, never for a queued one.
+        if ((await queued(created.write)) === 'saved') {
+          toast('Pengeluaran disimpan');
+          onSaved(created.id);
+        }
       }
       onDone();
     } catch (err) {
@@ -270,23 +277,41 @@ function ExpenseForm({
       </div>
 
       <div className="field">
-        <label htmlFor="e-account">Nomor rekening</label>
-        <input
-          id="e-account"
-          type="text"
-          inputMode="numeric"
-          autoComplete="off"
-          maxLength={60}
-          value={mayAccount ? accountShown : ''}
-          disabled={!mayAccount || !accountLoaded}
-          onChange={(e) => setAccountTyped(e.target.value)}
-          aria-describedby="e-account-hint"
-          placeholder={mayAccount ? 'Opsional' : undefined}
-        />
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="e-bank">Bank</label>
+            <input
+              id="e-bank"
+              type="text"
+              autoComplete="off"
+              maxLength={40}
+              value={mayAccount ? payShown.bank : ''}
+              disabled={!mayAccount || !accountLoaded}
+              onChange={(e) => setPayTyped({ ...payShown, bank: e.target.value })}
+              aria-describedby="e-account-hint"
+              placeholder={mayAccount ? 'Contoh: BCA' : undefined}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="e-account">Nomor rekening</label>
+            <input
+              id="e-account"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={60}
+              value={mayAccount ? payShown.account : ''}
+              disabled={!mayAccount || !accountLoaded}
+              onChange={(e) => setPayTyped({ ...payShown, account: e.target.value })}
+              aria-describedby="e-account-hint"
+              placeholder={mayAccount ? 'Opsional' : undefined}
+            />
+          </div>
+        </div>
         {!mayAccount ? (
-          <span className="hint" id="e-account-hint">Hanya yang bayar yang bisa isi nomor rekening.</span>
+          <span className="hint" id="e-account-hint">Hanya yang bayar yang bisa isi bank dan nomor rekening.</span>
         ) : accountFailed ? (
-          <span className="error-text" id="e-account-hint">Nomor rekening gagal dimuat, jadi tidak diubah. Coba lagi saat online.</span>
+          <span className="error-text" id="e-account-hint">Bank dan nomor rekening gagal dimuat, jadi tidak diubah. Coba lagi saat online.</span>
         ) : (
           <span className="hint" id="e-account-hint">Terlihat oleh yang bayar, pencatat, member pengeluaran ini, dan admin.</span>
         )}
@@ -337,11 +362,14 @@ export function ExpenseSheet({
   expense,
   categories,
   onClose,
+  onSaved,
 }: {
   open: boolean;
   expense: WithId<Expense> | null;
   categories: string[];
   onClose: () => void;
+  /** Called with the expense id once the server has the save. */
+  onSaved: (id: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<string | null>(null);
@@ -379,6 +407,7 @@ export function ExpenseSheet({
           setBusy={setBusy}
           onConflict={setConflict}
           onDone={close}
+          onSaved={onSaved}
         />
       )}
     </Sheet>

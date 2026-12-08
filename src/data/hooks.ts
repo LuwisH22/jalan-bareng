@@ -19,6 +19,7 @@ import type {
   BudgetLine,
   Comment,
   Expense,
+  ExpensePayDetail,
   Highlight,
   Invite,
   Item,
@@ -70,13 +71,15 @@ type OnceState<T> = { status: PayDetailState['status']; data: T | null };
  * One getDoc of a private doc while `path` is set. No listener and no prefetch: account numbers
  * are fetched when someone asks to see them.
  */
-function useDocOnce<T>(path: string[] | null, present: (d: T) => boolean): OnceState<T> {
-  const key = path ? path.join('/') : null;
+function useDocOnce<T>(path: string[] | null, present: (d: T) => boolean, rev?: number): OnceState<T> {
+  const docPath = path ? path.join('/') : null;
+  // `rev` only tells reads apart: the same doc at a later revision is fetched again.
+  const key = docPath && (rev === undefined ? docPath : `${docPath}#${rev}`);
   const [res, setRes] = useState<(OnceState<T> & { key: string }) | null>(null);
   useEffect(() => {
-    if (!key) return;
+    if (!key || !docPath) return;
     let live = true;
-    getDoc(doc(getDb(), key)).then(
+    getDoc(doc(getDb(), docPath)).then(
       (s) => {
         if (!live) return;
         const d = s.data() as T | undefined;
@@ -89,7 +92,7 @@ function useDocOnce<T>(path: string[] | null, present: (d: T) => boolean): OnceS
     return () => {
       live = false;
     };
-    // `present` is a pure check; the key alone decides when to read.
+    // `present` is a pure check; the key (path plus rev) alone decides when to read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   if (!key) return { status: 'idle', data: null };
@@ -105,15 +108,19 @@ export function usePayDetail(tripId: string, bookingId: string | null, enabled: 
   );
 }
 
-export type ExpensePayState = { status: PayDetailState['status']; account: string | null };
+export type ExpensePayState = { status: PayDetailState['status']; account: string | null; bank: string | null };
 
-/** trips/{t}/expenses/{e}/private/pay, read once while `enabled` (someone asked to see or edit it). */
-export function useExpensePay(tripId: string, expenseId: string | null, enabled: boolean): ExpensePayState {
-  const r = useDocOnce<{ account: string }>(
+/**
+ * trips/{t}/expenses/{e}/private/pay, read once while `enabled` (someone asked to see or edit it).
+ * Pass the expense `version` to read again after every save: the pay doc only changes with a new version.
+ */
+export function useExpensePay(tripId: string, expenseId: string | null, enabled: boolean, version?: number): ExpensePayState {
+  const r = useDocOnce<ExpensePayDetail>(
     enabled && tripId && expenseId ? ['trips', tripId, 'expenses', expenseId, 'private', 'pay'] : null,
     (d) => Boolean(d.account),
+    version,
   );
-  return { status: r.status, account: r.data?.account ?? null };
+  return { status: r.status, account: r.data?.account ?? null, bank: r.data?.bank ?? null };
 }
 
 export function useExpenses(tripId: string | undefined) {

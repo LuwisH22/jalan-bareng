@@ -14,7 +14,7 @@ import { getDb } from '../firebase/app';
 import { zonedToInstant } from '../lib/time';
 import type { Actor } from './items';
 import { mediaPayload, receiptRef, type PhotoBytes } from './media';
-import type { AlbumLink, Booking, BudgetLine, Expense, ExpenseInput, Poll, Task } from './types';
+import type { AlbumLink, Booking, BudgetLine, Expense, ExpenseInput, ExpensePayDetail, Poll, Task } from './types';
 
 const col = (tripId: string, name: string) => collection(getDb(), 'trips', tripId, name);
 const ref = (tripId: string, name: string, id: string) => doc(getDb(), 'trips', tripId, name, id);
@@ -98,14 +98,21 @@ export function expensePayRef(tripId: string, expenseId: string) {
 }
 
 /** Private parts of an expense. 'keep' (edits only) leaves the stored doc as it is, null removes it. */
-export type ExpenseExtras = { account: string | null; receipt: PhotoBytes | null };
-export type ExpenseEditExtras = { account: string | null | 'keep'; receipt: PhotoBytes | null | 'keep' };
+export type ExpensePayInput = { account: string; bank: string | null };
+export type ExpenseExtras = { account: ExpensePayInput | null; receipt: PhotoBytes | null };
+export type ExpenseEditExtras = { account: ExpensePayInput | null | 'keep'; receipt: PhotoBytes | null | 'keep' };
+
+/** The pay doc as stored: no `bank` key when none was given. */
+function payDoc(p: ExpensePayInput): ExpensePayDetail {
+  return p.bank ? { account: p.account, bank: p.bank } : { account: p.account };
+}
 
 /**
  * One batch: the expense with its hasReceipt/hasAccount flags and the private docs, so a receipt or
- * account never exists without its expense. An empty account writes no pay doc.
+ * account never exists without its expense. An empty account writes no pay doc. The id is known before
+ * the write settles, so the caller can find the saved expense afterwards.
  */
-export function createExpense(tripId: string, input: ExpenseInput, actor: Actor, extras: ExpenseExtras) {
+export function createExpense(tripId: string, input: ExpenseInput, actor: Actor, extras: ExpenseExtras): { id: string; write: Promise<void> } {
   const r = doc(col(tripId, 'expenses'));
   const batch = writeBatch(getDb());
   batch.set(r, {
@@ -117,9 +124,9 @@ export function createExpense(tripId: string, input: ExpenseInput, actor: Actor,
     version: 1,
     updatedAt: serverTimestamp(),
   });
-  if (extras.account) batch.set(expensePayRef(tripId, r.id), { account: extras.account });
+  if (extras.account) batch.set(expensePayRef(tripId, r.id), payDoc(extras.account));
   if (extras.receipt) batch.set(receiptRef(tripId, r.id), mediaPayload(extras.receipt, actor));
-  return batch.commit();
+  return { id: r.id, write: batch.commit() };
 }
 
 /**
@@ -147,7 +154,7 @@ export async function updateExpense(
     // a payer change that leaves the old pay doc in place, so it goes even when hasAccount says none.
     const account = extras.account === 'keep' && current.payerUid !== input.payerUid ? null : extras.account;
     if (account !== 'keep') {
-      if (account) tx.set(expensePayRef(tripId, id), { account });
+      if (account) tx.set(expensePayRef(tripId, id), payDoc(account));
       else tx.delete(expensePayRef(tripId, id));
       flags.hasAccount = Boolean(account);
     }

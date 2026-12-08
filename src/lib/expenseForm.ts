@@ -13,6 +13,7 @@ export type ExpenseFormState = {
   payerUid: string;
   mode: 'equal' | 'custom';
   account: string;
+  bank: string;
   members: string[];
   custom: Record<string, string>;
   /** Legacy receipt link of an older expense; kept unless removed. */
@@ -22,7 +23,7 @@ export type ExpenseFormState = {
 /** Suggestions for Kategori; any text is allowed and stored categories are offered too. */
 export const EXPENSE_CATEGORIES = ['Makan', 'Transport', 'Penginapan', 'Tiket & masuk', 'Belanja', 'Lainnya'];
 
-/** An existing expense (legacy ones included) as the sheet's starting state. The account loads separately. */
+/** An existing expense (legacy ones included) as the sheet's starting state. Bank and account load separately. */
 export function formFromExpense(e: Expense): ExpenseFormState {
   return {
     title: e.title,
@@ -33,6 +34,7 @@ export function formFromExpense(e: Expense): ExpenseFormState {
     payerUid: e.payerUid,
     mode: e.splitMode === 'custom' ? 'custom' : 'equal',
     account: '',
+    bank: '',
     members: [...e.participants],
     custom: Object.fromEntries(Object.entries(e.shares).map(([uid, v]) => [uid, amountToInput(v, e.currency)])),
     receiptUrl: e.receiptUrl ?? '',
@@ -77,18 +79,31 @@ export function equalPreview(form: ExpenseFormState): Record<string, number> | n
   return amount === null ? null : splitEqual(amount, form.members);
 }
 
+/** The payer's transfer detail as the pay doc stores it. */
+export type PayInput = { account: string; bank: string | null };
+
+/**
+ * Bank and Nomor rekening as saved: the account as text without spaces (leading zeros kept, so it pastes
+ * as one number), the bank trimmed. No account means no pay doc, whatever the bank says.
+ */
+function payInput(account: string, bank: string): PayInput | null {
+  const digits = account.replace(/\s+/g, '');
+  return digits ? { account: digits, bank: bank.trim() || null } : null;
+}
+
 /**
  * Turns the sheet into the stored expense. Equal splits use splitEqual; Pembagian needs an amount for
  * every selected member and the exact total. Members not selected get no share key, so they owe nothing.
- * The account is returned as typed (leading zeros kept), or null when left empty.
+ * The account comes back with its bank (see payInput), or null when left empty.
  */
 export function buildExpense(
   form: ExpenseFormState,
   tz: string,
   now: Date = new Date(),
-): { ok: true; input: ExpenseInput; account: string | null } | { ok: false; error: string } {
+): { ok: true; input: ExpenseInput; account: PayInput | null } | { ok: false; error: string } {
   const title = form.title.trim();
   if (!title) return { ok: false, error: 'Isi nama pengeluaran.' };
+  if (form.bank.trim() && !form.account.trim()) return { ok: false, error: 'Isi juga nomor rekeningnya, atau kosongkan Bank.' };
   const amount = parseAmount(form.amount, form.currency);
   if (amount === null || amount <= 0) {
     return { ok: false, error: `Jumlah belum benar. Contoh: ${amountExample(form.currency)}.` };
@@ -123,14 +138,14 @@ export function buildExpense(
       receiptUrl: form.receiptUrl ?? '',
       date: /^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : todayInTz(now, tz),
     },
-    account: form.account.trim() ? form.account : null,
+    account: payInput(form.account, form.bank),
   };
 }
 
 /**
- * The account the sheet sends. 'keep' leaves the stored pay doc alone (untouched, or it failed to load),
- * null deletes it, a string replaces it. A new payer without a typed account clears the old payer's number.
- * `typed` is null until someone types in the field.
+ * The pay doc the sheet sends. 'keep' leaves the stored one alone (untouched, or it failed to load),
+ * null deletes it, a value replaces it. A new payer without a typed account clears the old payer's number.
+ * `typed` (both fields as shown) is null until someone types in Bank or Nomor rekening.
  */
 export function accountToSend({
   isEdit,
@@ -140,14 +155,25 @@ export function accountToSend({
 }: {
   isEdit: boolean;
   status: PayLoadStatus;
-  typed: string | null;
+  typed: { account: string; bank: string } | null;
   payerChanged: boolean;
-}): string | null | 'keep' {
-  const value = typed !== null && typed.trim() ? typed : null;
+}): PayInput | null | 'keep' {
+  const value = typed ? payInput(typed.account, typed.bank) : null;
   // New expense, or a new payer: the stored number (if any) is not theirs, so send exactly what was typed.
   if (!isEdit || payerChanged) return value;
   const loaded = status === 'ok' || status === 'missing';
   return typed !== null && loaded ? value : 'keep';
+}
+
+/**
+ * One WhatsApp row per saved share, in the order the shares are stored, with the exact saved minor units.
+ * Guest shares (none yet) would follow the members.
+ */
+export function summaryRows(
+  e: Pick<Expense, 'shares'>,
+  nameOf: (uid: string | null | undefined) => string,
+): { name: string; amountMinor: number }[] {
+  return Object.entries(e.shares).map(([uid, amountMinor]) => ({ name: nameOf(uid), amountMinor }));
 }
 
 /** Same people the Rules let read an expense's receipt and account. */

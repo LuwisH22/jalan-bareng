@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Timestamp } from 'firebase/firestore';
-import type { Booking, WithId } from '../../src/data/types';
+import type { Booking, Expense, WithId } from '../../src/data/types';
+import { copyText, shareText } from '../../src/lib/share';
 import {
+  accountPayload,
   bookingUpdateBookings,
   bookingUpdateText,
+  expenseMessages,
   expenseSummaryText,
   normalizeWhatsappGroupUrl,
   sanitizeWa,
@@ -304,5 +307,115 @@ describe('group messages carry no private data', () => {
     expect(text).toContain('- Luwis : Rp1.250.000');
     expect(text).not.toContain('KODE123');
     expect(leaks(text)).toEqual([false, false, false, false, false]);
+  });
+});
+
+describe('accountPayload', () => {
+  it('is the saved account string, unchanged', () => {
+    expect(accountPayload('0012345678')).toBe('0012345678');
+    expect(accountPayload('0000')).toBe('0000');
+  });
+});
+
+describe('expenseMessages', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Saved as Firestore returns it: Dewi paid, a custom split over three members.
+  const expense: Expense = {
+    title: 'Taksi bandara',
+    category: 'Transport',
+    amountMinor: 100000,
+    currency: 'IDR',
+    payerUid: 'dewi',
+    participants: ['dewi', 'luwis', 'rafi'],
+    splitMode: 'custom',
+    shares: { dewi: 33334, luwis: 33333, rafi: 33333 },
+    receiptUrl: '',
+    date: '2026-12-09',
+    createdBy: 'dewi',
+    version: 2,
+    updatedAt: ts(),
+    hasAccount: true,
+  };
+  const saved = { account: '0012345678', bank: 'BCA' };
+  const build = (pay: { account: string | null; bank: string | null } | null, mayRead = true) =>
+    expenseMessages({ tripName: 'Lesgow', expense, nameOf, pay, mayRead });
+
+  it('with bank and account saved: the summary gets a transfer line and the number is its own message', () => {
+    const m = build(saved);
+    expect(m.summary).toBe(
+      [
+        '💸 *LESGOW · PENGELUARAN BARU*',
+        '*Taksi bandara* · Rab 9 Des',
+        'Total Rp100.000 · Dibayar oleh Dewi',
+        '',
+        '*Pembagian*',
+        '- Dewi : Rp33.334',
+        '- Luwis : Rp33.333',
+        '- Rafi : Rp33.333',
+        '',
+        'Transfer ke Dewi · BCA',
+      ].join('\n'),
+    );
+    expect(m.account).toBe('0012345678');
+  });
+
+  it('never puts the account number in the summary', () => {
+    for (const pay of [saved, { account: '0012345678', bank: null }, null]) {
+      for (const mayRead of [true, false]) {
+        const { summary } = build(pay, mayRead);
+        expect(summary).not.toContain('0012345678');
+        expect(summary).not.toMatch(/\d{6,}/);
+      }
+    }
+  });
+
+  it('a saved number with leading zeros survives the preview, the share and the copy', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { share, clipboard: { writeText } });
+    const m = build({ account: '0012345678', bank: 'Jago' });
+    expect(m.account).toBe('0012345678');
+    expect(await shareText(m.account!)).toBe('shared');
+    expect(await copyText(m.account!)).toBe(true);
+    expect(share).toHaveBeenCalledWith({ text: '0012345678' });
+    expect(writeText).toHaveBeenCalledWith('0012345678');
+  });
+
+  it('the summary and the number go out as two separate share calls with different texts', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { share });
+    const m = build(saved);
+    await shareText(m.summary);
+    await shareText(m.account!);
+    expect(share).toHaveBeenCalledTimes(2);
+    const [first, second] = share.mock.calls.map(([d]) => d.text as string);
+    expect(first).toBe(m.summary);
+    expect(second).toBe('0012345678');
+    expect(first).not.toBe(second);
+    expect(first.includes(second)).toBe(false);
+    expect(second).not.toMatch(/\s|BCA|Dewi|\*/);
+  });
+
+  it('an expense missing a bank name: no transfer line and no number message', () => {
+    const m = build({ account: '0012345678', bank: null });
+    expect(m.summary).not.toContain('Transfer');
+    expect(m.account).toBeNull();
+  });
+
+  it('an expense missing the account: no transfer line and no number message', () => {
+    const m = build({ account: null, bank: 'BCA' });
+    expect(m.summary).not.toContain('Transfer');
+    expect(m.account).toBeNull();
+  });
+
+  it('a member who may not read the pay detail gets the summary only', () => {
+    const m = build(saved, false);
+    expect(m.summary).toBe(build(null).summary);
+    expect(m.summary).not.toContain('Transfer');
+    expect(m.summary).not.toContain('BCA');
+    expect(m.account).toBeNull();
   });
 });

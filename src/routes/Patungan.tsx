@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useBudget, useExpenses, useSettlements } from '../data/hooks';
 import { addBudget, confirmSettlement, deleteBudget, deleteSettlement, recordSettlement } from '../data/contrib';
 import { setFxRate } from '../data/trips';
@@ -9,7 +9,7 @@ import { formatDateShort } from '../lib/time';
 import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Segmented } from '../ui/Segmented';
-import { AccountReveal, ExpenseDetail } from './ExpenseDetail';
+import { AccountReveal, ExpenseDetail, ExpenseShareSheet } from './ExpenseDetail';
 import { ExpenseSheet } from './ExpenseSheet';
 import { useTripCtx } from './TripShell';
 
@@ -281,15 +281,38 @@ export function Patungan() {
   const [detailId, setDetailId] = useState<string | null>(null);
   // A snapshot: the version the sheet opened with is what the edit checks against.
   const [editing, setEditing] = useState<WithId<Expense> | 'new' | null>(null);
+  // After a save: offer the WhatsApp messages of that expense, read live from the saved records.
+  const [offerId, setOfferId] = useState<string | null>(null);
+  const [sharingId, setSharingId] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const list = expenses.data ?? [];
   const detail = detailId ? list.find((e) => e.id === detailId) ?? null : null;
+  const offer = offerId ? list.find((e) => e.id === offerId) ?? null : null;
+  const sharing = sharingId ? list.find((e) => e.id === sharingId) ?? null : null;
   const categories = [...new Set([...EXPENSE_CATEGORIES, ...list.map((e) => e.category).filter(Boolean)])];
 
   return (
     <main className="app-main">
       <div className="page-head">
-        <h1>Patungan</h1>
+        <h1 ref={heading} tabIndex={-1}>Patungan</h1>
       </div>
+      {offer && (
+        <div className="card share-offer">
+          <span className="grow">Kabari grup soal {offer.title}?</span>
+          <button className="btn btn-sm" aria-haspopup="dialog" onClick={() => setSharingId(offer.id)}>Bagikan ke WhatsApp</button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Tutup tawaran bagikan"
+            onClick={() => {
+              setOfferId(null);
+              heading.current?.focus();
+            }}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
       <ShareHero expenses={list} loading={expenses.status === 'loading'} />
       <Settlements expenses={list} />
 
@@ -338,13 +361,19 @@ export function Patungan() {
           setDetailId(null);
           setEditing(e);
         }}
+        onShare={(e) => {
+          setDetailId(null);
+          setSharingId(e.id);
+        }}
       />
       <ExpenseSheet
         open={editing !== null}
         expense={editing === 'new' ? null : editing}
         categories={categories}
         onClose={() => setEditing(null)}
+        onSaved={setOfferId}
       />
+      <ExpenseShareSheet expense={sharing} onClose={() => setSharingId(null)} />
     </main>
   );
 }

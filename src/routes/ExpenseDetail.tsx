@@ -6,10 +6,13 @@ import type { Expense, WithId } from '../data/types';
 import { canReadPrivate } from '../lib/expenseForm';
 import { safeHttpUrl } from '../lib/links';
 import { formatAmount } from '../lib/money';
+import { copyText, shareText } from '../lib/share';
 import { formatDateShort } from '../lib/time';
+import { expenseMessages } from '../lib/waMessage';
 import { useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
+import { ShareSheet } from '../ui/ShareSheet';
 import { useTripCtx } from './TripShell';
 
 /**
@@ -47,6 +50,7 @@ export function AccountReveal({ expenseId, payerName }: { expenseId: string; pay
       {pay.status === 'error' && <p className="notice is-error">Nomor rekening gagal dimuat. Coba lagi saat online.</p>}
       {pay.status === 'ok' && pay.account && (
         <>
+          {pay.bank && <span className="muted">{pay.bank}</span>}
           <span className="pay-account nums">{pay.account}</span>
           <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={() => copy(pay.account!)}>
             <Icon name="copy" size={18} /> Salin nomor
@@ -57,6 +61,89 @@ export function AccountReveal({ expenseId, payerName }: { expenseId: string; pay
         {copied === 'ok' ? 'Nomor disalin.' : copied === 'fail' ? 'Tidak bisa menyalin otomatis. Tekan lama nomornya untuk menyalin.' : ''}
       </p>
     </div>
+  );
+}
+
+type AccountStatus = 'copied' | 'copy-failed' | 'no-share' | null;
+
+const ACCOUNT_STATUS: Record<Exclude<AccountStatus, null>, string> = {
+  copied: 'Nomor tersalin',
+  'copy-failed': 'Tidak bisa menyalin otomatis. Tekan lama nomornya untuk menyalin.',
+  'no-share': 'Menu bagikan tidak terbuka. Salin nomornya, lalu tempel di grup.',
+};
+
+/**
+ * The second message: the saved account number alone, so it lands as its own bubble. Its own
+ * Bagikan and Salin, never joined with the summary.
+ */
+function AccountMessage({ account }: { account: string }) {
+  const [status, setStatus] = useState<AccountStatus>(null);
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  async function share() {
+    setStatus(null);
+    if ((await shareText(account)) === 'unsupported') setStatus('no-share');
+  }
+
+  async function copy() {
+    setStatus((await copyText(account)) ? 'copied' : 'copy-failed');
+  }
+
+  return (
+    <section className="wa-message" aria-label="Nomor rekening">
+      <h3 className="detail-sub">Nomor rekening</h3>
+      <p className="wa-preview nums">{account}</p>
+      <p className="small muted">Kirim sebagai pesan kedua, supaya gampang disalin dari chat.</p>
+      <div className="share-fallbacks">
+        {canShare && (
+          <button type="button" className="btn" onClick={() => void share()}>
+            Bagikan nomor rekening
+          </button>
+        )}
+        <button type="button" className="btn" onClick={() => void copy()}>
+          Salin nomor rekening
+        </button>
+      </div>
+      <p className={status === 'copied' || status === null ? 'small' : 'error-text'} role="status">
+        {status ? ACCOUNT_STATUS[status] : ''}
+      </p>
+    </section>
+  );
+}
+
+/**
+ * WhatsApp messages of one saved expense, read from the live expense and its saved pay doc (fetched
+ * again for each new version), never from a form. Readers of the pay detail get the transfer line and,
+ * when both bank and account are saved, the number as a second message.
+ */
+export function ExpenseShareSheet({ expense, onClose }: { expense: WithId<Expense> | null; onClose: () => void }) {
+  const { tripId, trip, me, isManager, nameOf } = useTripCtx();
+  const mayRead = expense !== null && canReadPrivate(expense, me.uid, isManager);
+  const needPay = mayRead && expense.hasAccount === true;
+  const pay = useExpensePay(tripId, expense?.id ?? null, needPay, expense?.version);
+  const pending = needPay && pay.status === 'loading';
+  const msg = expense
+    ? expenseMessages({ tripName: trip.name, expense, nameOf, pay: pay.status === 'ok' ? pay : null, mayRead })
+    : null;
+
+  return (
+    <ShareSheet
+      open={expense !== null}
+      onClose={onClose}
+      title="Bagikan ke WhatsApp"
+      text={msg?.summary ?? ''}
+      groupUrl={trip.whatsappUrl}
+      previewLabel="Ringkasan"
+      shareLabel="Bagikan ringkasan"
+      copyLabel="Salin ringkasan"
+      pending={pending}
+    >
+      {pending && <p className="loading-line">Memuat…</p>}
+      {needPay && (pay.status === 'error' || pay.status === 'denied') && (
+        <p className="error-text">Bank dan nomor rekening gagal dimuat, jadi belum ikut. Coba lagi saat online.</p>
+      )}
+      {expense && msg?.account && <AccountMessage key={`${expense.id}:${expense.version}`} account={msg.account} />}
+    </ShareSheet>
   );
 }
 
@@ -99,10 +186,12 @@ export function ExpenseDetail({
   expense,
   onClose,
   onEdit,
+  onShare,
 }: {
   expense: WithId<Expense> | null;
   onClose: () => void;
   onEdit: (e: WithId<Expense>) => void;
+  onShare: (e: WithId<Expense>) => void;
 }) {
   const { tripId, me, canEdit, isManager, nameOf } = useTripCtx();
   const remove = useAction((id: string) => deleteExpense(tripId, id), 'Pengeluaran dihapus');
@@ -142,6 +231,9 @@ export function ExpenseDetail({
                 ))}
             </ul>
           </section>
+          <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} aria-haspopup="dialog" onClick={() => onShare(expense)}>
+            Bagikan ke WhatsApp
+          </button>
           {expense.hasReceipt && reader && <ReceiptView expense={expense} />}
           {legacy && (
             <a className="btn btn-sm" style={{ justifySelf: 'start' }} href={legacy} target="_blank" rel="noreferrer noopener">

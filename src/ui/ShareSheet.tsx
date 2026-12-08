@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { copyText, shareText } from '../lib/share';
 import { normalizeWhatsappGroupUrl } from '../lib/waMessage';
 import { Sheet } from './Sheet';
@@ -14,6 +14,8 @@ const STATUS_TEXT: Record<Exclude<Status, null>, string> = {
 /**
  * Manual WhatsApp delivery: the phone's share sheet first, then Salin pesan and Buka grup.
  * The person presses Send in WhatsApp, so nothing here ever says the message was sent.
+ * `children` sits under the preview (a second message with its own actions); `pending` holds the
+ * actions while the text may still change.
  */
 export function ShareSheet({
   open,
@@ -21,12 +23,22 @@ export function ShareSheet({
   title,
   text,
   groupUrl,
+  previewLabel,
+  shareLabel = 'Bagikan',
+  copyLabel = 'Salin pesan',
+  pending = false,
+  children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   text: string;
   groupUrl?: string | null;
+  previewLabel?: string;
+  shareLabel?: string;
+  copyLabel?: string;
+  pending?: boolean;
+  children?: ReactNode;
 }) {
   const [status, setStatus] = useState<Status>(null);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -54,13 +66,13 @@ export function ShareSheet({
       footer={
         <div className="share-actions">
           {canShare && (
-            <button type="button" className="btn btn-primary btn-wide" onClick={() => void share()}>
-              Bagikan
+            <button type="button" className="btn btn-primary btn-wide" disabled={pending} onClick={() => void share()}>
+              {shareLabel}
             </button>
           )}
           <div className="share-fallbacks">
-            <button type="button" className={canShare ? 'btn' : 'btn btn-primary'} onClick={() => void copy()}>
-              Salin pesan
+            <button type="button" className={canShare ? 'btn' : 'btn btn-primary'} disabled={pending} onClick={() => void copy()}>
+              {copyLabel}
             </button>
             {group && (
               <a className="btn" href={group} target="_blank" rel="noreferrer">
@@ -74,7 +86,15 @@ export function ShareSheet({
         </div>
       }
     >
-      <p className="wa-preview">{text}</p>
+      {previewLabel ? (
+        <section className="wa-message" aria-label={previewLabel}>
+          <h3 className="detail-sub">{previewLabel}</h3>
+          <p className="wa-preview">{text}</p>
+        </section>
+      ) : (
+        <p className="wa-preview">{text}</p>
+      )}
+      {children}
     </Sheet>
   );
 }

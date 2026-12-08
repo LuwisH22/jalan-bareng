@@ -694,6 +694,83 @@ try {
     }
     await m.setViewportSize({ width: 390, height: 844 });
   });
+
+  await step('Patungan WhatsApp: the payer bank and number go out as two separate messages; others get the summary only', async () => {
+    // Records what the page hands to the share sheet and the clipboard.
+    const stub = (page) =>
+      page.evaluate(() => {
+        window.__wa = { shared: [], copied: [] };
+        Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => void window.__wa.shared.push(d.text) });
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => void window.__wa.copied.push(t) } });
+      });
+    const add = async (page, title, bank, account) => {
+      await page.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
+      const sheet = page.getByRole('dialog', { name: 'Catat pengeluaran' });
+      await sheet.getByLabel('Nama pengeluaran').fill(title);
+      await sheet.getByLabel('Jumlah').fill('100.000');
+      await sheet.getByRole('button', { name: 'Sari', exact: true }).click();
+      await sheet.getByLabel('Bank').fill(bank);
+      await sheet.getByLabel('Nomor rekening').fill(account);
+      await sheet.getByRole('button', { name: 'Simpan' }).click();
+      await sheet.waitFor({ state: 'hidden' });
+    };
+    const openShare = async (page, title) => {
+      await page.locator('.expense-row', { hasText: title }).click();
+      await page.getByRole('dialog', { name: title }).getByRole('button', { name: 'Bagikan ke WhatsApp' }).click();
+      const share = page.getByRole('dialog', { name: 'Bagikan ke WhatsApp' });
+      await share.getByRole('button', { name: 'Bagikan ringkasan' }).waitFor();
+      return share;
+    };
+
+    const o = org.page;
+    await o.goto(`${lombok}/patungan`);
+    await stub(o);
+    await add(o, 'Tiket kapal Gili', 'BCA', '0012345678');
+    const id = await docIdBy('trips/demo-lombok/expenses', 'title', 'Tiket kapal Gili');
+    const pay = await adminGet(`trips/demo-lombok/expenses/${id}/private/pay`);
+    assert.deepEqual(pay.fields, { account: { stringValue: '0012345678' }, bank: { stringValue: 'BCA' } });
+
+    // The offer after saving opens the messages of the saved expense.
+    await o.locator('.share-offer').getByRole('button', { name: 'Bagikan ke WhatsApp' }).click();
+    const share = o.getByRole('dialog', { name: 'Bagikan ke WhatsApp' });
+    await share.getByRole('region', { name: 'Ringkasan' }).getByText(/Transfer ke Raka · BCA/).waitFor();
+    const summary = share.getByRole('region', { name: 'Ringkasan' }).locator('.wa-preview');
+    const summaryText = await summary.textContent();
+    assert.match(summaryText, /^💸 \*LOMBOK BARENG · PENGELUARAN BARU\*\n\*Tiket kapal Gili\* · /);
+    assert.ok(!summaryText.includes('0012345678'), 'the summary carries the account number');
+    const number = share.getByRole('region', { name: 'Nomor rekening' });
+    assert.equal(await number.locator('.wa-preview').textContent(), '0012345678');
+    await share.getByRole('button', { name: 'Bagikan ringkasan' }).click();
+    await number.getByRole('button', { name: 'Bagikan nomor rekening' }).click();
+    await number.getByRole('button', { name: 'Salin nomor rekening' }).click();
+    await number.getByText('Nomor tersalin').waitFor();
+    const calls = await o.evaluate(() => window.__wa);
+    assert.deepEqual(calls.shared, [summaryText, '0012345678']);
+    assert.deepEqual(calls.copied, ['0012345678']);
+    await share.getByRole('button', { name: 'Tutup' }).click();
+
+    // An account without a bank name: no transfer line and no number message.
+    await add(o, 'Bensin motor', '', '0012345678');
+    const noBank = await openShare(o, 'Bensin motor');
+    assert.ok(!(await noBank.locator('.wa-preview').first().textContent()).includes('Transfer'));
+    assert.equal(await noBank.getByRole('region', { name: 'Nomor rekening' }).count(), 0);
+    await noBank.getByRole('button', { name: 'Tutup' }).click();
+
+    // A participant reads the pay detail and gets both messages.
+    await mem.page.goto(`${lombok}/patungan`);
+    const dewi = await openShare(mem.page, 'Tiket kapal Gili');
+    await dewi.getByRole('region', { name: 'Nomor rekening' }).getByText('0012345678').waitFor();
+    await dewi.getByRole('button', { name: 'Tutup' }).click();
+
+    // Sari is outside the split and may not read it: the summary only.
+    await sari.page.goto(`${lombok}/patungan`);
+    const outside = await openShare(sari.page, 'Tiket kapal Gili');
+    const outsideText = await outside.locator('.wa-preview').first().textContent();
+    assert.match(outsideText, /- Raka : Rp50\.000/);
+    assert.ok(!outsideText.includes('Transfer') && !outsideText.includes('0012345678'));
+    assert.equal(await outside.getByRole('region', { name: 'Nomor rekening' }).count(), 0);
+    await outside.getByRole('button', { name: 'Tutup' }).click();
+  });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);
 } finally {

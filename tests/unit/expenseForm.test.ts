@@ -8,6 +8,7 @@ import {
   formFromExpense,
   myShare,
   shareCheck,
+  summaryRows,
   type ExpenseFormState,
 } from '../../src/lib/expenseForm';
 
@@ -23,6 +24,7 @@ function form(extra: Partial<ExpenseFormState> = {}): ExpenseFormState {
     payerUid: 'a',
     mode: 'equal',
     account: '',
+    bank: '',
     members: ['a', 'b', 'c'],
     custom: {},
     ...extra,
@@ -81,11 +83,25 @@ describe('buildExpense', () => {
   it("account keeps leading zeros '0081234'", () => {
     const r = buildExpense(form({ account: '0081234' }), TZ);
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.account).toBe('0081234');
+    if (r.ok) expect(r.account).toEqual({ account: '0081234', bank: null });
 
     const blank = buildExpense(form({ account: '   ' }), TZ);
     expect(blank.ok).toBe(true);
     if (blank.ok) expect(blank.account).toBeNull();
+  });
+
+  it('saves the bank trimmed with the account, and the account without spaces so it pastes as one number', () => {
+    const r = buildExpense(form({ account: ' 0012 3456 78 ', bank: '  BCA ' }), TZ);
+    expect(r.ok && r.account).toEqual({ account: '0012345678', bank: 'BCA' });
+    // A blank bank is no bank.
+    const noBank = buildExpense(form({ account: '0012345678', bank: '   ' }), TZ);
+    expect(noBank.ok && noBank.account).toEqual({ account: '0012345678', bank: null });
+  });
+
+  it('a bank without an account number is refused', () => {
+    const r = buildExpense(form({ account: '  ', bank: 'BCA' }), TZ);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe('Isi juga nomor rekeningnya, atau kosongkan Bank.');
   });
 
   it('amount parsing per currency (IDR no decimals, USD cents)', () => {
@@ -131,21 +147,30 @@ describe('shareCheck', () => {
 });
 
 describe('accountToSend', () => {
+  const pay = (account: string, bank = '') => ({ account, bank });
   it('new expense sends only a typed account; edits keep, replace or clear it', () => {
     expect(accountToSend({ isEdit: false, status: 'idle', typed: null, payerChanged: false })).toBeNull();
-    expect(accountToSend({ isEdit: false, status: 'idle', typed: '0081234', payerChanged: false })).toBe('0081234');
+    expect(accountToSend({ isEdit: false, status: 'idle', typed: pay('0081234'), payerChanged: false })).toEqual({ account: '0081234', bank: null });
     // Untouched edit: the stored account stays.
     expect(accountToSend({ isEdit: true, status: 'ok', typed: null, payerChanged: false })).toBe('keep');
     // Emptied on edit: delete the pay doc.
-    expect(accountToSend({ isEdit: true, status: 'ok', typed: '', payerChanged: false })).toBeNull();
-    expect(accountToSend({ isEdit: true, status: 'missing', typed: '0011', payerChanged: false })).toBe('0011');
+    expect(accountToSend({ isEdit: true, status: 'ok', typed: pay(''), payerChanged: false })).toBeNull();
+    expect(accountToSend({ isEdit: true, status: 'missing', typed: pay('0011'), payerChanged: false })).toEqual({ account: '0011', bank: null });
     // A detail that failed to load is never overwritten.
-    expect(accountToSend({ isEdit: true, status: 'error', typed: '0011', payerChanged: false })).toBe('keep');
+    expect(accountToSend({ isEdit: true, status: 'error', typed: pay('0011'), payerChanged: false })).toBe('keep');
     // The account belongs to the payer: a new payer without a typed account clears the old one.
     expect(accountToSend({ isEdit: true, status: 'denied', typed: null, payerChanged: true })).toBeNull();
-    expect(accountToSend({ isEdit: true, status: 'ok', typed: '777', payerChanged: true })).toBe('777');
+    expect(accountToSend({ isEdit: true, status: 'ok', typed: pay('777'), payerChanged: true })).toEqual({ account: '777', bank: null });
     // The old payer's stored number is irrelevant to the new payer, loaded or not.
-    expect(accountToSend({ isEdit: true, status: 'denied', typed: '0555', payerChanged: true })).toBe('0555');
+    expect(accountToSend({ isEdit: true, status: 'denied', typed: pay('0555'), payerChanged: true })).toEqual({ account: '0555', bank: null });
+  });
+
+  it('sends the bank with the account, trimmed, leading zeros and all', () => {
+    expect(accountToSend({ isEdit: false, status: 'idle', typed: pay('0012345678', ' BCA '), payerChanged: false })).toEqual({ account: '0012345678', bank: 'BCA' });
+    // Editing only the bank still rewrites the pay doc with both fields.
+    expect(accountToSend({ isEdit: true, status: 'ok', typed: pay('0012345678', 'Jago'), payerChanged: false })).toEqual({ account: '0012345678', bank: 'Jago' });
+    // No account means no pay doc, whatever the bank says.
+    expect(accountToSend({ isEdit: true, status: 'ok', typed: pay('', 'BCA'), payerChanged: false })).toBeNull();
   });
 });
 
@@ -217,10 +242,33 @@ describe('private detail readers', () => {
 describe('formFromExpense', () => {
   it('opens a legacy expense with its shares as typed amounts and an empty account', () => {
     const f = formFromExpense(exp('old', { currency: 'THB', amountMinor: 4550, splitMode: 'custom', shares: { a: 4000, b: 550 }, participants: ['a', 'b'], receiptUrl: 'https://x.test/s' }));
-    expect(f).toMatchObject({ title: 'old', amount: '45,50', currency: 'THB', mode: 'custom', members: ['a', 'b'], account: '', receiptUrl: 'https://x.test/s' });
+    expect(f).toMatchObject({ title: 'old', amount: '45,50', currency: 'THB', mode: 'custom', members: ['a', 'b'], account: '', bank: '', receiptUrl: 'https://x.test/s' });
     expect(f.custom).toEqual({ a: '40,00', b: '5,50' });
     // Saving it unchanged gives back the same shares.
     const r = buildExpense(f, TZ);
     expect(r.ok && r.input.shares).toEqual({ a: 4000, b: 550 });
+  });
+});
+
+describe('summaryRows', () => {
+  const names: Record<string, string> = { a: 'Dewi', b: 'Luwis', c: 'Rafi' };
+  const nameOf = (uid: string | null | undefined) => (uid ? names[uid] ?? 'Mantan member' : '');
+
+  it('lists every saved share in share order with display names', () => {
+    expect(summaryRows(exp('e1', { shares: { c: 30000, a: 30000, b: 30000 } }), nameOf)).toEqual([
+      { name: 'Rafi', amountMinor: 30000 },
+      { name: 'Dewi', amountMinor: 30000 },
+      { name: 'Luwis', amountMinor: 30000 },
+    ]);
+  });
+
+  it('keeps custom and rounded shares exactly as saved, and skips members outside the split', () => {
+    const rows = summaryRows(exp('e2', { amountMinor: 100000, splitMode: 'custom', participants: ['a', 'b'], shares: { a: 66667, b: 33333 } }), nameOf);
+    expect(rows).toEqual([{ name: 'Dewi', amountMinor: 66667 }, { name: 'Luwis', amountMinor: 33333 }]);
+    expect(rows.reduce((s, r) => s + r.amountMinor, 0)).toBe(100000);
+  });
+
+  it('names a former member through nameOf and works without any guest data', () => {
+    expect(summaryRows(exp('e3', { shares: { gone: 90000 } }), nameOf)).toEqual([{ name: 'Mantan member', amountMinor: 90000 }]);
   });
 });

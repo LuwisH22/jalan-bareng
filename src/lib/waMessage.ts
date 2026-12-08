@@ -1,6 +1,8 @@
-import type { Booking, WithId } from '../data/types';
+import type { Booking, Expense, WithId } from '../data/types';
+import { summaryRows } from './expenseForm';
 import { formatAmount } from './money';
 import { obligations, requiredBookings } from './prep';
+import { formatDateShort } from './time';
 
 /**
  * WhatsApp group messages, built only from saved records. Plain text: single asterisks for bold
@@ -108,4 +110,40 @@ export function expenseSummaryText(i: {
   }
   if (i.transfer) lines.push('', `Transfer ke ${sanitizeWa(i.transfer.payerName)} · ${sanitizeWa(i.transfer.bank)}`);
   return lines.join('\n');
+}
+
+/**
+ * The account-number message: exactly the saved string, so the chat bubble holds the number alone and a
+ * long press copies just that. Never joined with the summary.
+ */
+export function accountPayload(account: string): string {
+  return account;
+}
+
+/**
+ * The two WhatsApp messages of one saved expense. `pay` is that expense's saved pay doc (null while
+ * unknown); with `mayRead` false nothing of it is used. Only when both bank and account are saved does
+ * the summary get `Transfer ke <payer> · <bank>` and the number become a message of its own.
+ */
+export function expenseMessages(i: {
+  tripName: string;
+  expense: Expense;
+  nameOf: (uid: string | null | undefined) => string;
+  pay: { account: string | null; bank: string | null } | null;
+  mayRead: boolean;
+}): { summary: string; account: string | null } {
+  const e = i.expense;
+  const payerName = i.nameOf(e.payerUid);
+  const pay = i.mayRead && i.pay?.account && i.pay.bank ? { account: i.pay.account, bank: i.pay.bank } : null;
+  const summary = expenseSummaryText({
+    tripName: i.tripName,
+    title: e.title,
+    dateLabel: formatDateShort(e.date),
+    currency: e.currency,
+    totalMinor: e.amountMinor,
+    payerName,
+    rows: summaryRows(e, i.nameOf),
+    transfer: pay ? { payerName, bank: pay.bank } : undefined,
+  });
+  return { summary, account: pay ? accountPayload(pay.account) : null };
 }

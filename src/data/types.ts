@@ -30,8 +30,10 @@ export type MediaDoc = {
   updatedAt: Timestamp;
 };
 
-/** trips/{t}/bookings/{b}/private/pay and trips/{t}/expenses/{e}/private/pay. Account kept as text for leading zeros. */
+/** trips/{t}/bookings/{b}/private/pay. Account kept as text for leading zeros. */
 export type PayDetail = { account: string; note?: string };
+/** trips/{t}/expenses/{e}/private/pay, written by the payer only. Docs saved before the bank field have no `bank`. */
+export type ExpensePayDetail = { account: string; bank?: string };
 
 export function tripIdFromPath(path: string | undefined): string {
   return path?.split('/')[1] ?? '';
