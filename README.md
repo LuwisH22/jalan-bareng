@@ -2,7 +2,7 @@
 
 A private trip planner for a small group of friends. It's invite-only and installs as an app on your phone, with the UI in Indonesian. Home counts down to the meetup. During the trip it shows today's plan, what's next and how to get there. Jadwal, Booking and Patungan (shared costs and who pays whom) update live on everyone's phone.
 
-Everything runs on free tiers: Firebase Spark (Hosting, Auth, Firestore, Cloud Messaging) and a Google Apps Script for reminders. There's no billing account, no Cloud Functions, no Cloud Storage and no paid email or push provider.
+Everything runs on free tiers: Firebase Spark (Hosting, Auth, Firestore, Cloud Messaging) and a Google Apps Script for reminders. There's no billing account, no Cloud Functions, no Cloud Storage and no paid email or push provider. Receipts are read on the phone, never by an outside OCR service, and WhatsApp messages go out through the phone's own share sheet, not a bot.
 
 ## Run it locally (no accounts needed)
 
@@ -58,24 +58,34 @@ In emulator mode, email verification links appear in the emulator UI at http://l
 | `npm run test:worker` | The whole Apps Script worker run against the Firestore emulator, with FCM and MailApp faked |
 | `npm run test:e2e` | Two signed-in browsers (owner and member) checking live sync end to end |
 | `npm run test:redesign` | Raka, Dewi and Sari on three phone-sized browsers: onboarding states, Persiapan gating and paying, trip admins, photos, receipts and bank accounts. Prints one PASS/FAIL line per step and saves screenshots to `docs/screenshots/redesign/` |
+| `npm run test:followup` | The follow-up pass on phone-sized browsers with Android and iPhone user agents: install-first onboarding, the Jadwal status selector, the WhatsApp group link and messages, app admin roles and trip deletion, and Foto struk with on-device OCR. Prints one PASS/FAIL line per step and saves screenshots to `docs/screenshots/followup/`. Runs against emulators that are already running (`npm run emulators`) |
 | `npm run test:offline` | Builds its own production copy (into `dist-offline-test/`, so `dist/` is untouched) and checks the service worker: offline reading on a trusted device, and the not-saved screen on an untrusted one |
 | `npm run icons` | Re-renders the PNG icons from `scripts/icon.html` |
 
-The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to use Chrome instead. `test:e2e` and `test:offline` always run against the emulators with the demo project settings, even when `.env.local` holds your live config. `test:rules`, `test:worker`, `test:e2e`, `test:offline` and `test:redesign` start their own emulators, so stop `npm run emulators` first.
+The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to use Chrome instead. `test:e2e` and `test:offline` always run against the emulators with the demo project settings, even when `.env.local` holds your live config. `test:rules`, `test:worker`, `test:e2e`, `test:offline` and `test:redesign` start their own emulators, so stop `npm run emulators` first. `test:followup` is the other way round: it needs `npm run emulators` running and reseeds them itself.
 
 ## How the app behaves now
 
 ### Setting up a phone (/mulai)
 
-After sign-in and email verification, every account on every browser or installed app goes through "Siapkan HP ini" once. Three steps, and "Lanjut" unlocks only when all three have actually completed:
+After sign-in and email verification, every account on every browser or installed app goes through "Siapkan HP ini". Each step has to actually complete before the next one shows.
 
-1. **Pengingat lewat Push**: the Push button sets Pengingat to Push. An account already on Keduanya (push and email) has this step done and stays on Keduanya.
-2. **Notifikasi di HP ini**: "Aktifkan di perangkat ini" asks for notification permission and registers the device for push.
-3. **Bisa dibuka tanpa sinyal**: "Simpan data trip di perangkat" turns on the offline cache for this account.
+On a phone (Android or iPhone) the app has to be installed first, and the screen shows one step at a time:
+
+1. **Pasang Jalan Bareng**. On Android, "Pasang" opens the browser's own install prompt when the browser offers one; otherwise the screen explains the menu (⋮, then Instal aplikasi or Tambahkan ke layar utama). On iPhone it says: in Safari tap Bagikan, pick Tambah ke Layar Utama, then open Jalan Bareng from its Home Screen icon. Another browser or an in-app browser (Instagram, Line and the like) is told to copy the link and open it in Safari or Chrome.
+2. **Pengingat lewat Push**: the Push button sets Pengingat to Push. An account already on Keduanya (push and email) has this step done and stays on Keduanya.
+3. **Notifikasi di HP ini**: "Aktifkan di perangkat ini" asks for notification permission and registers the device for push.
+4. **Bisa dibuka tanpa sinyal**: "Simpan data trip di perangkat" turns on the offline cache for this account.
+
+The install step only counts when the page really runs as the installed app: the standalone display mode, or `navigator.standalone` on iPhone. The browser saying it installed the app is not enough. This is checked again on every launch and whenever the app comes back to the front, so a normal browser tab stays on Pasang even when the installed app on the same phone finished everything.
+
+A computer keeps the three steps from before (Push, Notifikasi, Simpan data) in one list, with no install step.
 
 Pengaturan offers only Push and Keduanya for Pengingat, with a hint that push has to stay on for this phone and that notifications can be muted in the phone's own settings. Email-only and Nonaktif are gone, because both would send the account back to "Siapkan HP ini".
 
-Nothing is stored as "done". The state is derived on each load from the profile, this browser's storage and the device record, so a second account or a wiped browser starts again. If permission is denied or the browser can't do push, the screen explains how to recover. On iPhone, "Tambah ke Layar Utama" has to come first (iOS 16.4 or newer).
+Nothing is stored as "done". The state is derived on each load from the profile, this browser's storage and the device record, so a second account or a wiped browser starts again. If permission is denied or the browser can't do push, the screen explains how to recover right under the step.
+
+The installed iPhone app keeps its own sign-in, separate from Safari, so people sign in once more there and then continue with the steps. An invite link opened in the browser keeps its destination while you set up that browser; the installed app opens at its start page instead, so there the invite waits under "Undangan untukmu" on the trip list.
 
 ### Persiapan and trip admins
 
@@ -88,6 +98,31 @@ Nothing is stored as "done". The state is derived on each load from the profile,
 - The owner grants or revokes **Admin trip** in Orang. The owner and admins manage bookings and mark people paid ("Kelola persiapan").
 - Members see what they owe and the payer's payment detail for their own share only.
 - Booking payments don't create Patungan debts.
+
+### WhatsApp group and messages
+
+- **Link grup WhatsApp** is optional. The owner and trip admins add, change or clear it in the "Grup WhatsApp" card in Persiapan, or when they create a trip. Only WhatsApp group invite links (`https://chat.whatsapp.com/...`) are accepted; anything after `?` is dropped. Members can't set it, and the Rules refuse it from them too. It never blocks preparation.
+- Once it is set, everyone in the trip gets **Buka grup** in Persiapan and on Home next to Rombongan.
+- **Bagikan update trip** is offered after a booking that needs paying is saved in Persiapan. It lists the trip, destination, dates and meetup, then each booking with who paid and what each person owes, from the saved bookings. Shares already ticked lunas say "(lunas)".
+- **Bagikan ke WhatsApp** is offered after an expense is saved, and sits in each expense's detail. It has the trip, title, date, total, who paid and one row per person with their exact saved share, guests included as "(tamu)". A receipt split also lists each person's items under their row.
+
+The messages are plain text for WhatsApp: a bold heading between single asterisks, a blank line between parts and rows like this:
+
+```
+💸 *LOMBOK BARENG · PENGELUARAN BARU*
+*Sewa mobil* · Rab 9 Des
+Total Rp250.000 · Dibayar oleh Raka
+
+*Pembagian*
+- Dewi : Rp150.000
+- Raka : Rp100.000
+```
+
+Names and titles are cleaned first, so a stray `*` or line break in a name can't break the layout. A message never contains an account number, an email address, a receipt, a Drive link or an invite link.
+
+Sending is manual. The button opens the phone's share sheet; you pick WhatsApp and the group, and press Send in WhatsApp yourself. "Salin pesan" and "Buka grup" are there when the share sheet isn't available. The app never says a message was sent, only that it was copied or that the share menu didn't open.
+
+Posting to the existing group automatically, as a bot, is not solved. Meta's official WhatsApp API can only post to groups that were created through the API itself, and it needs an Official Business Account, so it can't reach a group of friends that already exists. The only other way would be an automated WhatsApp session on someone's own number, which breaks WhatsApp's terms and needs a server running all the time, so none was added.
 
 ### Booking
 
@@ -105,17 +140,32 @@ The trip cover ("Foto trip") and the expense receipt ("Foto struk") are re-encod
 
 "+ Pengeluaran" in Patungan offers "Isi manual" (the form) or "Foto struk": photo, Pilih member (with guests), Cek hasil scan, Bagi menu, Review, Simpan, then Bagikan ke WhatsApp. The receipt is read on the phone with Tesseract.js. No photo or OCR text leaves the device; only the compressed receipt is saved, privately, as above.
 
+- **Guests** ("Tambah tamu") are people in this one receipt who aren't in the trip. A guest gets no account, membership, invite or notification, and their share is never moved onto a member: the payer is owed the guest's part outside the app.
+- **Cek hasil scan** shows what was read, every value editable: lines with quantity and price, discount, tax and service, currency and the printed total. If reading fails, "Isi item sendiri" lets you type the lines.
+- **Bagi menu**: pick a person, then tap what they had. A dish tapped by several people is shared equally; a line with a quantity is counted per unit and can't be given out more times than it was bought. Tax, service and discount are spread over each person's items unless they were already in the prices or belong to one item. Simpan stays off while a line has nobody or the lines don't add up to the total. "Bagi rata semua" splits the whole total equally instead.
+- The shares always add up exactly to the total.
+- A saved receipt split is locked in the edit sheet: the amount, currency and shares stay as saved ("Jumlah dan pembagian ikut struk. Untuk mengubahnya, hapus lalu catat ulang."). Title, category, date, bank and number can still be changed. To change the split, delete the expense and record it again.
+- Thai receipts: the Thai letters load only when the trip's latest expense is in THB or "Struk Thailand" is turned on. If a scan finds baht without them, "Baca ulang dengan huruf Thai" reads the photo again.
+
 The OCR files are served by the app itself from `/ocr/`, never from a CDN:
 
 - `public/ocr/` is generated by `scripts/copy-ocr-assets.mjs` from npm packages only: `tesseract.js` 7.0.0 (worker and the three LSTM wasm cores) and `@tesseract.js-data/ind`, `eng` and `tha` 1.0.0 (`4.0.0_best_int` data). It runs on `postinstall`, `predev` and `prebuild`, copies only changed files, and removes stale ones.
 - The folder is about 16 MB, so it is in `.gitignore`. Run `npm install` (or `node scripts/copy-ocr-assets.mjs`) after a fresh clone.
 - Nothing OCR-related loads until "Pakai foto ini". Indonesian and English load by default; Thai loads only for a THB trip or when "Struk Thailand" is on.
 - The files and the `assets/ocr-*` chunks are kept out of the service worker precache. The service worker caches them on first use, so later scans work offline. The cache is named after the installed package versions (`ocr-tesseract-<versions>`, set at build time from `scripts/ocr-assets.mjs`), so an upgrade drops the old files by itself.
-- Before a first scan on a phone, Foto struk says how much it will download (about 7,8 MB for Indonesian, less when part is already stored). The sizes come from the same file list at build time.
+- The first scan on a phone downloads about 7 to 8 MB (one reading engine of about 3.9 MB plus two language files), once. Before that scan, Foto struk says how much it will download (about 7,8 MB for Indonesian, less when part is already stored). The sizes come from the same file list at build time.
+- `npm run build` runs the copy script first (`prebuild`), so `dist/` always holds the OCR files. They add about 16 MB to the Hosting upload.
 
 ### Bank accounts
 
-"Nomor rekening" on an expense can be set only by that expense's payer. It sits in a private document and is visible only to the people involved in the expense and to trip managers. When the payer changes, the old number is removed in the same save (the Rules refuse a payer change that keeps it), unless the new payer enters their own.
+"Bank" and "Nomor rekening" on an expense can be set only by that expense's payer (in the form, in Ubah, and in the Review step of Foto struk). They sit in a private document and are visible only to the people involved in the expense and to trip managers. The number is kept as text, so leading zeros stay. When the payer changes, the old number is removed in the same save (the Rules refuse a payer change that keeps it), unless the new payer enters their own.
+
+When both are saved, Bagikan ke WhatsApp shows two separate messages, each with its own buttons:
+
+1. **Ringkasan**: the summary above plus `Transfer ke Raka · BCA`. It never contains the number.
+2. **Nomor rekening**: just the number, for example `0012345678`, with nothing else around it. "Bagikan nomor rekening" sends it as its own message, so it lands in the group as a second bubble that copies cleanly with a long press, and "Salin nomor rekening" copies the same text.
+
+The number message appears only when the expense is saved on the server, both fields are filled and the person may read the payment detail. A member outside the expense gets the summary only. Expenses saved before the Bank field existed still open fine.
 
 ### Admin aplikasi and deleting a trip
 
@@ -132,6 +182,8 @@ The OCR files are served by the app itself from `/ocr/`, never from a CDN:
 Barang bawaan (packing) and the ideas inbox are gone from the screens. Their data is kept in Firestore.
 
 Screenshots from the redesign run: [Home](docs/screenshots/redesign/390-home.png), [Persiapan, manager](docs/screenshots/redesign/390-persiapan-manager.png), [Persiapan, member](docs/screenshots/redesign/390-persiapan-member.png), [Siapkan HP ini](docs/screenshots/redesign/390-onboarding.png), [Patungan](docs/screenshots/redesign/390-patungan.png).
+
+Screenshots from the follow-up run: [Pasang on Android](docs/screenshots/followup/360-onboarding-tab-android.png), [Pasang on iPhone](docs/screenshots/followup/360-onboarding-tab-iphone.png), [status selector](docs/screenshots/followup/360-status-selector.png), [Grup WhatsApp](docs/screenshots/followup/390-group-link-manager.png), [Bagikan update trip](docs/screenshots/followup/390-booking-update-share.png), [Bagikan ke WhatsApp](docs/screenshots/followup/390-expense-share.png), [Admin aplikasi](docs/screenshots/followup/390-admin-app.png), [Hapus trip](docs/screenshots/followup/390-delete-trip.png), [Bagi menu](docs/screenshots/followup/390-receipt-split-unassigned.png), [receipt recap](docs/screenshots/followup/390-receipt-share.png).
 
 ## What was done here and what needs your accounts
 
@@ -154,12 +206,16 @@ These need real accounts and devices, so nobody has checked them yet:
 
 - Real verification and password-reset emails from Firebase Auth.
 - A real push notification through FCM, on Android Chrome and on an iPhone with the app added to the Home Screen (iOS 16.4 or newer).
-- Installing the PWA on a real Android phone and a real iPhone.
+- Installing the PWA on a real Android phone and a real iPhone. In particular: the Android install prompt behind "Pasang", and on iPhone the launch from the Home Screen icon and its separate sign-in. The tests only pretend to be the installed app.
 - The label of the iOS share sheet: the app tells people to pick "Tambah ke Layar Utama", which has not been checked on a real iPhone set to Indonesian.
 - HEIC conversion on a real iPhone when picking a cover or receipt photo.
 - How the on-screen keyboard behaves on a real phone (sheets, the amount fields and the bottom bar).
 - A real Apps Script run: OAuth consent, the trigger, MailApp and FCM sends.
 - Drive links opened by a member who wasn't given access in Drive.
+- WhatsApp on a real phone: the share sheet, the account number arriving as its own second bubble, and a long press on it copying just the number. The tests only record what the app hands to the share sheet.
+- The camera in Foto struk, and how fast and how well the OCR reads on a mid-range phone. The tests used a clean receipt drawn on a canvas on a computer.
+- Thai receipts from real photos. Only text fixtures and a drawn receipt were read.
+- Screen readers (TalkBack, VoiceOver) on the new chips, the person picker in Bagi menu and the new dialogs.
 - The reminder worker was not touched in this redesign. Its H-1 push text, "Cek jadwal dan barang bawaan." (`apps-script/Core.js`), still mentions packing, which the UI no longer has. Changing it needs a `clasp push` by the owner.
 
 ## Live setup
@@ -277,6 +333,7 @@ A device marked as trusted keeps trip data for offline use, but never the files 
 | MailApp (personal Gmail) | About 100 recipients | The worker checks the remaining quota before each email. When fewer than 20 are left, only the meetup reminders (H-1 and one hour) may use them; change alerts, plan reminders, invites and tests wait for a later run. If the quota is used up, an email waits for the next run that still falls within its window. |
 | Apps Script triggers | 90 minutes total runtime | A run usually takes a few seconds. |
 | FCM | No message charge | Dead tokens are removed automatically. |
+| Hosting (Spark) | 10 GB stored, 360 MB transferred per day | The app itself is small, but the first receipt scan on each phone downloads about 7 to 8 MB of OCR files (cached on the phone after that). Roughly 40 first scans in one day would use the whole day's transfer, so the OCR files are never part of the normal app load. The OCR files add about 16 MB to the 10 GB. |
 
 ## Credits and placeholders
 
