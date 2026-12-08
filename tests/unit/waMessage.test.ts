@@ -40,6 +40,16 @@ describe('sanitizeWa', () => {
   it('collapses line breaks and runs of spaces to one space, then trims', () => {
     expect(sanitizeWa('  Villa\nSenggigi \r\n\t baru  ')).toBe('Villa Senggigi baru');
   });
+
+  it('keeps a value from opening a quote or a list at the start of a line', () => {
+    expect(sanitizeWa('> Lombok')).toBe('Lombok');
+    expect(sanitizeWa('- Lombok')).toBe('Lombok');
+    expect(sanitizeWa('• Lombok')).toBe('Lombok');
+    expect(sanitizeWa(' >- Lombok')).toBe('Lombok');
+    expect(sanitizeWa('2. Lombok')).toBe('2) Lombok');
+    expect(sanitizeWa('Lombok - Gili 2. hari')).toBe('Lombok - Gili 2. hari');
+    expect(sanitizeWa('2.5 jam')).toBe('2.5 jam');
+  });
 });
 
 describe('waAmount', () => {
@@ -181,14 +191,14 @@ describe('bookingUpdateBookings', () => {
       booking('b3', { title: 'Sewa motor', required: false, payerUid: null, shares: {} }),
     ];
     expect(bookingUpdateBookings(list, ['dewi', 'luwis', 'rafi'], nameOf)).toEqual([
-      { title: 'Kapal cepat', payerName: 'Luwis', currency: 'THB', rows: [{ name: 'Dewi', amountMinor: 4550 }] },
+      { title: 'Kapal cepat', payerName: 'Luwis', currency: 'THB', rows: [{ name: 'Dewi', amountMinor: 4550, paid: true }] },
       {
         title: 'Villa Senggigi',
         payerName: 'Dewi',
         currency: 'IDR',
         rows: [
-          { name: 'Luwis', amountMinor: 500000 },
-          { name: 'Rafi', amountMinor: 500000 },
+          { name: 'Luwis', amountMinor: 500000, paid: false },
+          { name: 'Rafi', amountMinor: 500000, paid: false },
         ],
       },
     ]);
@@ -211,7 +221,7 @@ describe('bookingUpdateText', () => {
           { name: 'Rafi', amountMinor: 500000 },
         ],
       },
-      { title: 'Kapal cepat', payerName: 'Luwis', currency: 'THB', rows: [{ name: 'Dewi', amountMinor: 4550 }] },
+      { title: 'Kapal cepat', payerName: 'Luwis', currency: 'THB', rows: [{ name: 'Dewi', amountMinor: 4550, paid: true }] },
     ],
   };
 
@@ -229,9 +239,13 @@ describe('bookingUpdateText', () => {
         '',
         '*Kapal cepat*',
         'Dibayar oleh Luwis',
-        '- Dewi : THB45,50',
+        '- Dewi : THB45,50 (lunas)',
       ].join('\n'),
     );
+  });
+
+  it('starts the destination line with plain text even when the destination looks like a quote', () => {
+    expect(bookingUpdateText({ ...input, destination: '> Lombok' }).split('\n')[1]).toBe('Lombok · Sab 16 Jan sampai Rab 20 Jan');
   });
 
   it('skips the meetup line when there is none and says so when nobody owes anything', () => {

@@ -20,7 +20,15 @@ function sameAmount(shares: Record<string, number>): number | null {
   return values.length > 0 && values.every((v) => v === values[0]) ? values[0] : null;
 }
 
-function BookingForm({ booking, onDone, onSaved }: { booking: WithId<Booking> | null; onDone: () => void; onSaved?: () => void }) {
+function BookingForm({
+  booking,
+  onDone,
+  onSaved,
+}: {
+  booking: WithId<Booking> | null;
+  onDone: () => void;
+  onSaved?: (required: boolean) => void;
+}) {
   const { tripId, trip, me, members, actor } = useTripCtx();
   const people = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
   const shares0 = booking?.shares ?? {};
@@ -120,7 +128,7 @@ function BookingForm({ booking, onDone, onSaved }: { booking: WithId<Booking> | 
     // and nothing at all when the stored detail could not be loaded. Booking lain has no pay detail.
     const p = needsPay ? payToSend(booking !== null, pay.status, payEdit) : null;
     if (await save.run(input, p)) {
-      onSaved?.();
+      onSaved?.(needsPay);
       onDone();
     }
   }
@@ -275,7 +283,8 @@ function BookingForm({ booking, onDone, onSaved }: { booking: WithId<Booking> | 
 
 /**
  * + Booking, Ubah and Booking lain on Persiapan. Closes by itself when the person stops being a manager.
- * onSaved runs once a save went through (not on delete), before the sheet closes.
+ * onSaved runs once a save went through (not on delete), before the sheet closes; `required` says
+ * whether the saved booking is Perlu dibayar.
  */
 export function PrepBookingSheet({
   open,
@@ -286,7 +295,7 @@ export function PrepBookingSheet({
   open: boolean;
   booking: WithId<Booking> | null;
   onClose: () => void;
-  onSaved?: () => void;
+  onSaved?: (required: boolean) => void;
 }) {
   return (
     <Sheet

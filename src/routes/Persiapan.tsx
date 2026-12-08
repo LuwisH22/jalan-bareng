@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useBookings, usePayDetail } from '../data/hooks';
 import { setPaid, setPrepRequired } from '../data/prep';
@@ -202,6 +202,18 @@ function GroupLink() {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const save = useAction((v: string | null) => setWhatsappUrl(tripId, v), 'Link grup disimpan');
   const clear = useAction(() => setWhatsappUrl(tripId, null), 'Link grup dihapus');
+  // Closing the form (Batal, Simpan, Hapus link) puts focus back on Ubah or Tambah link.
+  const editButton = useRef<HTMLButtonElement>(null);
+  const focusBack = useRef(false);
+  useEffect(() => {
+    if (editing || !focusBack.current) return;
+    focusBack.current = false;
+    editButton.current?.focus();
+  }, [editing]);
+  const close = () => {
+    focusBack.current = true;
+    setEditing(false);
+  };
 
   if (!url && !isManager) return null;
 
@@ -223,6 +235,7 @@ function GroupLink() {
           </span>
           {isManager ? (
             <button
+              ref={editButton}
               type="button"
               className="btn btn-sm btn-quiet"
               aria-label={url ? 'Ubah link grup WhatsApp' : undefined}
@@ -250,7 +263,7 @@ function GroupLink() {
       document.getElementById('wa-url')?.focus();
       return;
     }
-    if (await save.run(next)) setEditing(false);
+    if (await save.run(next)) close();
   }
 
   return (
@@ -288,13 +301,13 @@ function GroupLink() {
               disabled={clear.busy}
               onClick={async () => {
                 if (!confirm('Hapus link grup WhatsApp? Member tidak lagi melihat Buka grup.')) return;
-                if (await clear.run()) setEditing(false);
+                if (await clear.run()) close();
               }}
             >
               Hapus link
             </button>
           )}
-          <button type="button" className="btn btn-sm btn-quiet" onClick={() => setEditing(false)}>Batal</button>
+          <button type="button" className="btn btn-sm btn-quiet" onClick={close}>Batal</button>
         </div>
       </form>
     </section>
@@ -360,6 +373,7 @@ export function Persiapan() {
   // After a booking save: offer the group update, built from the saved bookings when opened.
   const [offerShare, setOfferShare] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const flow = useAction((on: boolean) => setPrepRequired(tripId, on));
 
   const uids = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id')).map((m) => m.uid);
@@ -387,7 +401,7 @@ export function Persiapan() {
   return (
     <main className="app-main">
       <div className="page-head">
-        <h1>Persiapan</h1>
+        <h1 ref={heading} tabIndex={-1}>Persiapan</h1>
         {isManager && (
           <button className={ready ? 'btn' : 'btn btn-primary'} onClick={() => setEditingId('new')}>
             + Booking
@@ -400,7 +414,10 @@ export function Persiapan() {
         <div className="card share-offer">
           <span className="grow">Kabari grup soal update booking?</span>
           <button className="btn btn-sm" aria-haspopup="dialog" onClick={() => setShareOpen(true)}>Bagikan update trip</button>
-          <button type="button" className="icon-btn" aria-label="Tutup tawaran bagikan" onClick={() => setOfferShare(false)}>
+          <button type="button" className="icon-btn" aria-label="Tutup tawaran bagikan" onClick={() => {
+              setOfferShare(false);
+              heading.current?.focus();
+            }}>
             <Icon name="close" />
           </button>
         </div>
@@ -469,7 +486,7 @@ export function Persiapan() {
         </div>
       )}
 
-      <PrepBookingSheet open={editorOpen} booking={editing} onClose={() => setEditingId(null)} onSaved={() => setOfferShare(true)} />
+      <PrepBookingSheet open={editorOpen} booking={editing} onClose={() => setEditingId(null)} onSaved={(required) => required && setOfferShare(true)} />
       <ShareSheet
         open={shareOpen}
         onClose={() => setShareOpen(false)}

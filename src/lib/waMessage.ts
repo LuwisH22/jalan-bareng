@@ -17,9 +17,18 @@ export function normalizeWhatsappGroupUrl(raw: string): string | null {
   return GROUP_URL.test(url) ? url : null;
 }
 
-/** Drops WhatsApp formatting marks and folds line breaks, so a name cannot break the layout. */
+/**
+ * Drops WhatsApp formatting marks and folds line breaks, so a name cannot break the layout. A value
+ * that would open a line as a quote or a list (`>`, `-`, `•`, `2. `) loses that marker; a leading
+ * number keeps its digits as `2)`.
+ */
 export function sanitizeWa(s: string): string {
-  return s.replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim();
+  return s
+    .replace(/[*_~`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:[>•-]\s*)+/, '')
+    .replace(/^(\d+)\.(?= )/, '$1)');
 }
 
 /** formatAmount without the space after the symbol: `Rp240.000`, `THB45,50`. */
@@ -31,11 +40,12 @@ function header(emoji: string, tripName: string, label: string): string {
   return `${emoji} *${sanitizeWa(tripName).toLocaleUpperCase('id')} · ${label}*`;
 }
 
-function row(name: string, amountMinor: number, currency: string): string {
-  return `- ${sanitizeWa(name)} : ${waAmount(amountMinor, currency)}`;
+function row(r: WaRow, currency: string): string {
+  return `- ${sanitizeWa(r.name)} : ${waAmount(r.amountMinor, currency)}${r.paid ? ' (lunas)' : ''}`;
 }
 
-export type WaRow = { name: string; amountMinor: number };
+/** `paid` marks a share already ticked Lunas in Persiapan. */
+export type WaRow = { name: string; amountMinor: number; paid?: boolean };
 export type WaBooking = { title: string; payerName: string; currency: string; rows: WaRow[] };
 
 /**
@@ -52,7 +62,9 @@ export function bookingUpdateBookings(
     title: b.title,
     payerName: nameOf(b.payerUid),
     currency: b.currency ?? 'IDR',
-    rows: obs.filter((o) => o.bookingId === b.id).map((o) => ({ name: nameOf(o.uid), amountMinor: o.amountMinor })),
+    rows: obs
+      .filter((o) => o.bookingId === b.id)
+      .map((o) => ({ name: nameOf(o.uid), amountMinor: o.amountMinor, paid: o.paid })),
   }));
 }
 
@@ -68,7 +80,7 @@ export function bookingUpdateText(i: {
   for (const b of i.bookings) {
     lines.push('', `*${sanitizeWa(b.title)}*`, `Dibayar oleh ${sanitizeWa(b.payerName)}`);
     if (b.rows.length === 0) lines.push('Tidak ada yang perlu transfer.');
-    for (const r of b.rows) lines.push(row(r.name, r.amountMinor, b.currency));
+    for (const r of b.rows) lines.push(row(r, b.currency));
   }
   return lines.join('\n');
 }
@@ -91,7 +103,7 @@ export function expenseSummaryText(i: {
     '*Pembagian*',
   ];
   for (const r of i.rows) {
-    lines.push(row(r.name, r.amountMinor, i.currency));
+    lines.push(row(r, i.currency));
     for (const item of r.items ?? []) lines.push(`  · ${sanitizeWa(item)}`);
   }
   if (i.transfer) lines.push('', `Transfer ke ${sanitizeWa(i.transfer.payerName)} · ${sanitizeWa(i.transfer.bank)}`);

@@ -177,11 +177,11 @@ function NewTripForm({ user }: { user: User }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const problem = validateTripForm(value);
-    if (problem) return setError(problem);
-    // The link sits next to its own message, not in the footer.
+    // The link sits next to its own message, not in the footer; checked every time so a fixed link clears.
     const waProblem = whatsappLinkError(wa);
     setWaError(waProblem);
+    const problem = validateTripForm(value);
+    if (problem) return setError(problem);
     if (waProblem) {
       setError(null);
       document.getElementById('t-wa')?.focus();
