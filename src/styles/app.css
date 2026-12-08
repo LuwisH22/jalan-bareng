@@ -411,6 +411,9 @@ input[type='time']:focus-within {
   white-space: nowrap;
 }
 
+/* A long trip name truncates; the chevron keeps its size. */
+.trip-switch svg { flex: none; }
+
 .trip-switch:hover { background: var(--paper-sunk); }
 .topbar .spacer { flex: 1; }
 
