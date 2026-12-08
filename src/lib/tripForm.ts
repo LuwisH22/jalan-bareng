@@ -1,4 +1,5 @@
 import { addDays, dayIndex, isValidTimeZone, MAX_TRIP_DAYS, zonedToInstant } from './time';
+import { normalizeWhatsappGroupUrl } from './waMessage';
 
 export type TripFormValue = {
   name: string;
@@ -44,4 +45,10 @@ export function validateTripForm(v: TripFormValue, opts: { meetupWindow?: boolea
     return 'Titik kumpul tidak boleh setelah hari terakhir.';
   }
   return null;
+}
+
+/** The optional Link grup WhatsApp: empty is fine, anything else must be a group invite link. */
+export function whatsappLinkError(raw: string): string | null {
+  if (!raw.trim() || normalizeWhatsappGroupUrl(raw)) return null;
+  return 'Pakai link undangan grup, contoh https://chat.whatsapp.com/AbCd1234Ef.';
 }

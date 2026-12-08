@@ -2,6 +2,7 @@ import { statusPatch } from '../lib/status';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   increment,
   serverTimestamp,
@@ -37,6 +38,8 @@ export type TripInput = {
   endDate: string;
   target: TargetInput;
   cover: Trip['cover'];
+  /** New trips only: an already normalized group link, or null for none. */
+  whatsappUrl?: string | null;
 };
 
 export function displayNameFor(user: User): string {
@@ -74,6 +77,7 @@ export async function createTrip(input: TripInput, user: User, cover: PhotoValue
     cover: null,
     ...(cover ? { coverPhoto: { version: Date.now(), width: cover.width, height: cover.height } } : {}),
     prepRequired: true,
+    ...(input.whatsappUrl ? { whatsappUrl: input.whatsappUrl } : {}),
     target,
     extraCountdowns: [],
     fxRates: {},
@@ -135,6 +139,11 @@ export function updateTripInfo(
 
 export function updateCover(tripId: string, cover: Trip['cover']) {
   return updateDoc(doc(getDb(), 'trips', tripId), { cover });
+}
+
+/** Managers only (Rules agree). null removes the link. */
+export function setWhatsappUrl(tripId: string, url: string | null) {
+  return updateDoc(doc(getDb(), 'trips', tripId), { whatsappUrl: url ?? deleteField() });
 }
 
 export function setExtraCountdowns(tripId: string, list: ExtraCountdown[]) {

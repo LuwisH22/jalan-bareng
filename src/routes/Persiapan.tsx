@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useBookings, usePayDetail } from '../data/hooks';
 import { setPaid, setPrepRequired } from '../data/prep';
-import { setRole } from '../data/trips';
+import { setRole, setWhatsappUrl } from '../data/trips';
 import type { Booking, Member, WithId } from '../data/types';
 import { formatAmount } from '../lib/money';
 import { obligations, prepStatus, requiredBookings, type Obligation } from '../lib/prep';
-import { formatStub } from '../lib/time';
+import { formatDateShort, formatStub } from '../lib/time';
+import { whatsappLinkError } from '../lib/tripForm';
+import { bookingUpdateBookings, bookingUpdateText, normalizeWhatsappGroupUrl } from '../lib/waMessage';
 import { Avatar } from '../ui/Avatar';
 import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Progress } from '../ui/Progress';
+import { ShareSheet } from '../ui/ShareSheet';
 import { Sheet } from '../ui/Sheet';
 import { BOOKING_TYPE } from './Booking';
 import { InviteForm, ROLE_LABEL } from './Orang';
@@ -190,6 +193,114 @@ function OtherBookings({ list, onOpen }: { list: WithId<Booking>[]; onOpen: (id:
   );
 }
 
+/** The trip's WhatsApp group: managers save, change or clear the link; everyone gets Buka grup once it is set. */
+function GroupLink() {
+  const { trip, tripId, isManager } = useTripCtx();
+  const url = trip.whatsappUrl ? normalizeWhatsappGroupUrl(trip.whatsappUrl) : null;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const save = useAction((v: string | null) => setWhatsappUrl(tripId, v), 'Link grup disimpan');
+  const clear = useAction(() => setWhatsappUrl(tripId, null), 'Link grup dihapus');
+
+  if (!url && !isManager) return null;
+
+  function startEdit() {
+    setDraft(url ?? '');
+    setFieldError(null);
+    setEditing(true);
+  }
+
+  // Someone who stops being a manager mid-edit drops back to the read-only card.
+  if (!editing || !isManager) {
+    const open = url && <a className="btn btn-sm" href={url} target="_blank" rel="noreferrer">Buka grup</a>;
+    return (
+      <section className="section card wa-card" aria-labelledby="wa-h">
+        <div className="wa-head">
+          <span className="grow">
+            <h2 id="wa-h">Grup WhatsApp</h2>
+            {!url && <span className="small muted" style={{ display: 'block' }}>Opsional</span>}
+          </span>
+          {isManager ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-quiet"
+              aria-label={url ? 'Ubah link grup WhatsApp' : undefined}
+              onClick={startEdit}
+            >
+              {url ? 'Ubah' : 'Tambah link'}
+            </button>
+          ) : (
+            open
+          )}
+        </div>
+        {/* Managers get Ubah in the head, so Buka grup moves under it to fit a 360px phone. */}
+        {isManager && open}
+      </section>
+    );
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (save.busy) return;
+    const next = normalizeWhatsappGroupUrl(draft);
+    const problem = draft.trim() ? whatsappLinkError(draft) : 'Isi link grupnya dulu.';
+    setFieldError(problem);
+    if (problem || !next) {
+      document.getElementById('wa-url')?.focus();
+      return;
+    }
+    if (await save.run(next)) setEditing(false);
+  }
+
+  return (
+    <section className="section card" aria-labelledby="wa-h">
+      <h2 id="wa-h" style={{ fontSize: 20 }}>Grup WhatsApp</h2>
+      <form className="form" style={{ marginTop: 12 }} onSubmit={submit} noValidate>
+        <div className="field">
+          <label htmlFor="wa-url">Link grup WhatsApp</label>
+          <input
+            id="wa-url"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            value={draft}
+            maxLength={200}
+            placeholder="https://chat.whatsapp.com/…"
+            autoFocus
+            aria-invalid={fieldError ? true : undefined}
+            aria-describedby="wa-url-hint"
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          {fieldError ? (
+            <span className="error-text" id="wa-url-hint">{fieldError}</span>
+          ) : (
+            <span className="hint" id="wa-url-hint">Member bisa buka grup langsung dari aplikasi.</span>
+          )}
+        </div>
+        {(save.error || clear.error) && <p className="error-text" role="alert">{save.error || clear.error}</p>}
+        <div className="wa-actions">
+          <button className="btn btn-sm" disabled={save.busy}>Simpan</button>
+          {url && (
+            <button
+              type="button"
+              className="btn btn-sm btn-quiet"
+              disabled={clear.busy}
+              onClick={async () => {
+                if (!confirm('Hapus link grup WhatsApp? Member tidak lagi melihat Buka grup.')) return;
+                if (await clear.run()) setEditing(false);
+              }}
+            >
+              Hapus link
+            </button>
+          )}
+          <button type="button" className="btn btn-sm btn-quiet" onClick={() => setEditing(false)}>Batal</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function PersonRow({ m }: { m: WithId<Member> }) {
   const { tripId, isOwner, me } = useTripCtx();
   const role = useAction((r: 'admin' | 'member') => setRole(tripId, m.uid, r), 'Peran diubah');
@@ -243,9 +354,12 @@ function People() {
 }
 
 export function Persiapan() {
-  const { trip, tripId, members, me, isManager, isOwner } = useTripCtx();
+  const { trip, tripId, members, me, isManager, isOwner, nameOf } = useTripCtx();
   const bookings = useBookings(tripId);
   const [editingId, setEditingId] = useState<string | 'new' | null>(null);
+  // After a booking save: offer the group update, built from the saved bookings when opened.
+  const [offerShare, setOfferShare] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const flow = useAction((on: boolean) => setPrepRequired(tripId, on));
 
   const uids = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id')).map((m) => m.uid);
@@ -259,6 +373,16 @@ export function Persiapan() {
   // A revoked admin, or a booking deleted by someone else, closes the editor instead of breaking it.
   const editorOpen = isManager && (editingId === 'new' || editing !== null);
   const ready = !status.loading && status.complete;
+  const t = trip.target;
+  const updateText = shareOpen
+    ? bookingUpdateText({
+        tripName: trip.name,
+        destination: trip.destination,
+        dateRange: `${formatDateShort(trip.startDate)} sampai ${formatDateShort(trip.endDate)}`,
+        meetup: `${formatStub(t.at.toDate(), t.tz)}${t.place ? ` di ${t.place}` : ''}`,
+        bookings: bookingUpdateBookings(all, uids, nameOf),
+      })
+    : '';
 
   return (
     <main className="app-main">
@@ -271,6 +395,16 @@ export function Persiapan() {
         )}
       </div>
       {required.length > 0 && !status.loading && <Progress value={status.paid} max={status.total} suffix="lunas" />}
+
+      {isManager && offerShare && required.length > 0 && (
+        <div className="card share-offer">
+          <span className="grow">Kabari grup soal update booking?</span>
+          <button className="btn btn-sm" aria-haspopup="dialog" onClick={() => setShareOpen(true)}>Bagikan update trip</button>
+          <button type="button" className="icon-btn" aria-label="Tutup tawaran bagikan" onClick={() => setOfferShare(false)}>
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
 
       {mine.length > 0 && <MyDues list={mine} bookings={required} />}
 
@@ -292,6 +426,8 @@ export function Persiapan() {
       </section>
 
       {isManager && others.length > 0 && <OtherBookings list={others} onOpen={setEditingId} />}
+
+      <GroupLink />
 
       <People />
       {isOwner && <InviteForm compact />}
@@ -333,7 +469,14 @@ export function Persiapan() {
         </div>
       )}
 
-      <PrepBookingSheet open={editorOpen} booking={editing} onClose={() => setEditingId(null)} />
+      <PrepBookingSheet open={editorOpen} booking={editing} onClose={() => setEditingId(null)} onSaved={() => setOfferShare(true)} />
+      <ShareSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title="Bagikan update trip"
+        text={updateText}
+        groupUrl={trip.whatsappUrl}
+      />
     </main>
   );
 }

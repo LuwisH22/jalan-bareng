@@ -68,6 +68,8 @@ export type Trip = {
   coverPhoto?: { version: number; width: number; height: number } | null;
   /** True on new trips; absent on legacy trips, which are never gated. */
   prepRequired?: boolean;
+  /** Optional WhatsApp group invite link (https://chat.whatsapp.com/<code>); managers set or clear it. */
+  whatsappUrl?: string;
   target: Target;
   extraCountdowns: ExtraCountdown[];
   fxRates: Record<string, string>;

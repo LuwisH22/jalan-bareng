@@ -9,6 +9,7 @@ import { gateAction, prepStatus, SERVER_WAIT_MS, type PrepStatus } from '../lib/
 import { clampProgress } from '../lib/progress';
 import { nextUpcoming } from '../lib/schedule';
 import { CHECKIN_LABEL, RSVP_LABEL, checkinChoices, normalizeStatus, statusSummary } from '../lib/status';
+import { normalizeWhatsappGroupUrl } from '../lib/waMessage';
 import {
   dayIndex,
   formatClock,
@@ -252,6 +253,19 @@ function People() {
   );
 }
 
+/** Buka grup beside Rombongan, only when a manager saved the trip's WhatsApp group link. */
+function GroupRow() {
+  const { trip } = useTripCtx();
+  const url = trip.whatsappUrl ? normalizeWhatsappGroupUrl(trip.whatsappUrl) : null;
+  if (!url) return null;
+  return (
+    <a className="card tap-card" href={url} target="_blank" rel="noreferrer">
+      <span className="grow"><strong>Buka grup</strong></span>
+      <span className="small muted">WhatsApp</span>
+    </a>
+  );
+}
+
 /** Shared tasks only. Hidden when there are none; Voting only while a poll is open. */
 function Prep() {
   const { tripId } = useTripCtx();
@@ -400,6 +414,7 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
             <MyStatus />
             {prep && <ManagePrep prep={prep} />}
             <People />
+            <GroupRow />
             {phase !== 'selesai' && <Prep />}
           </div>
           <ExtraCountdownList nowMs={nowMs} />

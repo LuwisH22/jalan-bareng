@@ -75,19 +75,28 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Optional WhatsApp group invite link; absent or exactly one https://chat.whatsapp.com/<code>.
+    function whatsappOk(d) {
+      return !('whatsappUrl' in d)
+        || (d.whatsappUrl is string && d.whatsappUrl.matches('^https://chat[.]whatsapp[.]com/[A-Za-z0-9]{10,40}$'));
+    }
+
     match /trips/{tripId} {
       allow get: if isMember(tripId);
       allow create: if verified()
         && isOrganizer()
         && willBeMine('ownerUid')
         && incoming().archived == false
+        && whatsappOk(incoming())
         && getAfter(memberPath(tripId, me())).data.role == 'owner';
       // ownerUid never changes: the reminder worker trusts it to pick which trips it may mail for.
       // coverPhoto follows canEdit like the rest of the trip. Only the owner turns prepRequired on or
       // off: an admin can neither open Home with nothing paid nor lock a live legacy trip behind it.
+      // Managers set or remove the WhatsApp group link; editors and members cannot touch it.
       allow update: if unchanged('ownerUid')
         && (isOwner(tripId) || (canEdit(tripId) && unchanged('archived')))
-        && (unchanged('prepRequired') || (incoming().prepRequired is bool && isOwner(tripId)));
+        && (unchanged('prepRequired') || (incoming().prepRequired is bool && isOwner(tripId)))
+        && (unchanged('whatsappUrl') || (isManager(tripId) && whatsappOk(incoming())));
 
       function ownerBootstrap(d) {
         return verified()

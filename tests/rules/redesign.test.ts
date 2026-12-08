@@ -503,3 +503,49 @@ describe('trip cover and prep', () => {
     await assertSucceeds(b.commit());
   });
 });
+
+describe('whatsapp group link', () => {
+  const url = 'https://chat.whatsapp.com/AbCdEf123456';
+
+  it('owner and admin set and remove it; editors, members and outsiders cannot', async () => {
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { whatsappUrl: url }));
+    await assertSucceeds(updateDoc(doc(db('a'), 'trips/t1'), { whatsappUrl: 'https://chat.whatsapp.com/ZyXwVu987654' }));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1'), { whatsappUrl: url }));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1'), { whatsappUrl: url }));
+    await assertFails(updateDoc(doc(db('x'), 'trips/t1'), { whatsappUrl: url }));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1'), { whatsappUrl: deleteField() }));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1'), { whatsappUrl: deleteField() }));
+    await assertSucceeds(updateDoc(doc(db('a'), 'trips/t1'), { whatsappUrl: deleteField() }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { whatsappUrl: url }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { whatsappUrl: deleteField() }));
+    // Other trip edits by an editor still go through while a link is set.
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { whatsappUrl: url }));
+    await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1'), { name: 'Lombok Maret' }));
+  });
+
+  it('only a group invite link is accepted', async () => {
+    for (const bad of [
+      'http://chat.whatsapp.com/AbCdEf123456',
+      'https://wa.me/AbCdEf123456',
+      'https://chat.whatsapp.com/Abc123',
+      'https://chat.whatsapp.com/AbCdEf123456?mode=x',
+      '',
+      null,
+      42,
+    ]) {
+      await assertFails(updateDoc(doc(db('o'), 'trips/t1'), { whatsappUrl: bad }));
+    }
+  });
+
+  it('a new trip may carry a valid link, never a bad one', async () => {
+    const create = (id: string, whatsappUrl: unknown) => {
+      const d = db('o');
+      const b = writeBatch(d);
+      b.set(doc(d, `trips/${id}`), { name: 'Baru', ownerUid: 'o', archived: false, prepRequired: true, whatsappUrl });
+      b.set(doc(d, `trips/${id}/members/o`), member('o', 'owner'));
+      return b.commit();
+    };
+    await assertSucceeds(create('t4', url));
+    await assertFails(create('t5', 'https://example.test/grup'));
+  });
+});

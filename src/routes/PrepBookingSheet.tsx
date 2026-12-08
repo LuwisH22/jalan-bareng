@@ -20,7 +20,7 @@ function sameAmount(shares: Record<string, number>): number | null {
   return values.length > 0 && values.every((v) => v === values[0]) ? values[0] : null;
 }
 
-function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onDone: () => void }) {
+function BookingForm({ booking, onDone, onSaved }: { booking: WithId<Booking> | null; onDone: () => void; onSaved?: () => void }) {
   const { tripId, trip, me, members, actor } = useTripCtx();
   const people = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
   const shares0 = booking?.shares ?? {};
@@ -119,7 +119,10 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
     // New booking: send pay only when filled. Edit: send what was typed, even empty (that clears it),
     // and nothing at all when the stored detail could not be loaded. Booking lain has no pay detail.
     const p = needsPay ? payToSend(booking !== null, pay.status, payEdit) : null;
-    if (await save.run(input, p)) onDone();
+    if (await save.run(input, p)) {
+      onSaved?.();
+      onDone();
+    }
   }
 
   return (
@@ -270,8 +273,21 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
   );
 }
 
-/** + Booking, Ubah and Booking lain on Persiapan. Closes by itself when the person stops being a manager. */
-export function PrepBookingSheet({ open, booking, onClose }: { open: boolean; booking: WithId<Booking> | null; onClose: () => void }) {
+/**
+ * + Booking, Ubah and Booking lain on Persiapan. Closes by itself when the person stops being a manager.
+ * onSaved runs once a save went through (not on delete), before the sheet closes.
+ */
+export function PrepBookingSheet({
+  open,
+  booking,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  booking: WithId<Booking> | null;
+  onClose: () => void;
+  onSaved?: () => void;
+}) {
   return (
     <Sheet
       open={open}
@@ -279,7 +295,7 @@ export function PrepBookingSheet({ open, booking, onClose }: { open: boolean; bo
       onClose={onClose}
       footer={<button className="btn btn-primary btn-wide" type="submit" form={FORM_ID}>Simpan</button>}
     >
-      {open && <BookingForm key={booking?.id ?? 'new'} booking={booking} onDone={onClose} />}
+      {open && <BookingForm key={booking?.id ?? 'new'} booking={booking} onDone={onClose} onSaved={onSaved} />}
     </Sheet>
   );
 }

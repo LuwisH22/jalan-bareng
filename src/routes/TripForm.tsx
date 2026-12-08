@@ -14,7 +14,8 @@ import { removeCover, saveCover, useCoverPhoto } from '../data/media';
 import type { Trip } from '../data/types';
 import { zonedParts } from '../lib/time';
 import { safeHttpUrl } from '../lib/links';
-import { defaultTripZone, validateTripForm } from '../lib/tripForm';
+import { defaultTripZone, validateTripForm, whatsappLinkError } from '../lib/tripForm';
+import { normalizeWhatsappGroupUrl } from '../lib/waMessage';
 import { explainError, useQueuedWrite, useToast } from '../ui/feedback';
 import { useOrganizer } from '../data/hooks';
 import { PhotoField, type PhotoValue } from '../ui/PhotoField';
@@ -169,6 +170,8 @@ function NewTripForm({ user }: { user: User }) {
     };
   });
   const [photo, setPhoto] = useState<CoverValue>(null);
+  const [wa, setWa] = useState('');
+  const [waError, setWaError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -176,10 +179,19 @@ function NewTripForm({ user }: { user: User }) {
     e.preventDefault();
     const problem = validateTripForm(value);
     if (problem) return setError(problem);
+    // The link sits next to its own message, not in the footer.
+    const waProblem = whatsappLinkError(wa);
+    setWaError(waProblem);
+    if (waProblem) {
+      setError(null);
+      document.getElementById('t-wa')?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const id = await createTrip(value, user, photo && photo !== 'keep' ? photo : null);
+      const input = { ...value, whatsappUrl: normalizeWhatsappGroupUrl(wa) };
+      const id = await createTrip(input, user, photo && photo !== 'keep' ? photo : null);
       navigate(`/t/${id}/persiapan`, { replace: true });
     } catch (err) {
       setError(explainError(err));
@@ -196,6 +208,26 @@ function NewTripForm({ user }: { user: User }) {
       </div>
       <form className="form" onSubmit={submit} noValidate>
         <TripFields value={value} onChange={setValue} cover={photo} onCover={setPhoto} existingCoverUrl={null} />
+        <div className="field">
+          <label htmlFor="t-wa">Link grup WhatsApp</label>
+          <input
+            id="t-wa"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            value={wa}
+            maxLength={200}
+            placeholder="https://chat.whatsapp.com/…"
+            aria-invalid={waError ? true : undefined}
+            aria-describedby="t-wa-hint"
+            onChange={(e) => setWa(e.target.value)}
+          />
+          {waError ? (
+            <span className="error-text" id="t-wa-hint">{waError}</span>
+          ) : (
+            <span className="hint" id="t-wa-hint">Opsional. Bisa diisi nanti di Persiapan.</span>
+          )}
+        </div>
         <FormFooter error={error} busy={busy} idle="Buat trip" busyText="Membuat…" />
       </form>
     </main>

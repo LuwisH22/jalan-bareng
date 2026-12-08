@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { meetupInstant, validateTripForm, type TripFormValue } from '../../src/lib/tripForm';
+import { meetupInstant, validateTripForm, whatsappLinkError, type TripFormValue } from '../../src/lib/tripForm';
 import { MAX_TRIP_DAYS } from '../../src/lib/time';
 
 function form(over: Partial<TripFormValue> = {}, target: Partial<TripFormValue['target']> = {}): TripFormValue {
@@ -82,5 +82,14 @@ describe('defaultTripZone', () => {
     const { defaultTripZone } = await import('../../src/lib/tripForm');
     const { isValidTimeZone } = await import('../../src/lib/time');
     expect(isValidTimeZone(defaultTripZone())).toBe(true);
+  });
+});
+
+describe('whatsappLinkError', () => {
+  it('lets an empty field and a group link through, and explains anything else', () => {
+    expect(whatsappLinkError('')).toBeNull();
+    expect(whatsappLinkError('   ')).toBeNull();
+    expect(whatsappLinkError(' https://chat.whatsapp.com/AbCdEf123456?mode=ac_t ')).toBeNull();
+    expect(whatsappLinkError('https://wa.me/628123')).toMatch(/link undangan grup/);
   });
 });

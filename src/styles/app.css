@@ -1776,3 +1776,25 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
 
 /* Persiapan: help for the Admin trip choice sits above the rows it explains. */
 .prep-admin-hint { margin: 0 0 var(--s2); }
+
+/* WhatsApp group link and the share sheet ---------------------------------- */
+
+.wa-card { display: grid; justify-items: start; gap: var(--s2); }
+.wa-head { display: flex; align-items: center; gap: var(--s2); width: 100%; }
+.wa-head > .grow { flex: 1; min-width: 0; }
+.wa-card h2 { font-size: 20px; }
+.wa-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.share-offer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.share-offer > .grow { flex: 1 1 14ch; min-width: 0; font-weight: 600; }
+/* The message as it will look in the chat: same face as the app, line breaks kept. */
+.wa-preview {
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  background: var(--paper-sunk);
+  border-radius: var(--r-input);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.share-actions { display: grid; gap: var(--s2); }
+.share-fallbacks { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--s2); }
+.share-actions > [role='status']:empty { margin: 0; }
