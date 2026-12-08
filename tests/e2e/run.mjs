@@ -176,19 +176,19 @@ try {
   await step('owner records an uneven custom split and the member sees their debt live', async () => {
     const o = owner.page;
     await Promise.all([o.goto(`${BASE}/t/demo-bangkok/patungan`), dewi.page.goto(`${BASE}/t/demo-bangkok/patungan`)]);
-    await o.getByRole('button', { name: 'Catat pengeluaran' }).click();
+    await o.getByRole('button', { name: 'Pengeluaran', exact: true }).click();
     const sheet = o.getByRole('dialog');
-    await sheet.getByLabel('Untuk apa').fill(`Grab ${stamp}`);
+    await sheet.getByLabel('Nama pengeluaran').fill(`Grab ${stamp}`);
     await sheet.getByLabel('Jumlah').fill('100.000');
-    await sheet.getByRole('button', { name: 'Atur sendiri' }).click();
+    await sheet.getByRole('radio', { name: 'Pembagian' }).click();
     await sheet.getByLabel('Bagian Raka').fill('70.000');
     await sheet.getByLabel('Bagian Dewi').fill('20.000');
-    await sheet.getByText(/Kurang/).waitFor();
+    await sheet.getByText(/belum pas: kurang/).waitFor();
     await sheet.getByLabel('Bagian Dewi').fill('30.000');
     await sheet.getByRole('button', { name: 'Simpan' }).click();
     await sheet.waitFor({ state: 'hidden' });
     await dewi.page.getByText(`Grab ${stamp}`).waitFor({ timeout: 10000 });
-    const transfer = dewi.page.locator('li', { hasText: /Dewi\s*transfer ke\s*Raka/ }).first();
+    const transfer = dewi.page.locator('.settle-row', { hasText: /Kamu\s*→\s*transfer ke\s*Raka/ }).first();
     assert.match(await transfer.textContent(), /30\.000/);
   });
 } finally {

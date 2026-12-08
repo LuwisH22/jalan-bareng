@@ -1486,3 +1486,87 @@ select { max-width: 100%; }
 .vote-lead { font-size: 13px; font-weight: 700; }
 
 #voting { scroll-margin-top: var(--s4); }
+
+/* Patungan ---------------------------------------------------------------- */
+
+.share-hero { display: grid; gap: var(--s1); }
+.share-label { font: 600 17px/1.3 var(--font-ui); color: var(--on-green); }
+.share-total { font: 800 clamp(34px, 10vw, 44px)/1.1 var(--font-display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.share-other { font-weight: 700; font-size: 18px; }
+
+/* Settlement rows: one tap opens what that transfer needs (record it, the receiver's account). */
+.settle { margin-top: var(--s4); }
+.settle-list { display: grid; gap: var(--s2); list-style: none; margin: 0 0 var(--s2); padding: 0; }
+.settle-row { background: var(--paper-raised); border: 1px solid var(--rule-strong); border-radius: var(--r-card); }
+.settle-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--s2) var(--s4);
+  background: none;
+  border: 0;
+  border-radius: var(--r-card);
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+}
+.settle-btn.is-static { cursor: default; }
+.settle-who { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.chev { display: inline-flex; flex: none; transition: transform 150ms; }
+.chev.is-open { transform: rotate(180deg); }
+.settle-panel { display: grid; gap: var(--s3); padding: 0 var(--s4) var(--s4); }
+.settle-more { margin-top: var(--s2); }
+.settle-more > summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
+
+.section-tight { margin-top: var(--s3); }
+.expense-rows > li { padding: 0; }
+.expense-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 60px;
+  padding: var(--s2) 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.expense-row > svg { flex: none; color: var(--ink-soft); }
+.expense-row > .grow { display: grid; flex: 1; min-width: 0; }
+.expense-row > strong { flex: none; }
+.expense-title { font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
+.expense-row:hover .expense-title { text-decoration: underline; }
+
+/* Expense sheet: the amount is the field people fill first, so it reads large. */
+input.amount-input { min-height: 60px; font: 800 30px/1.2 var(--font-display); }
+.share-list { list-style: none; margin: var(--s2) 0 0; padding: 0; border-top: 1px solid var(--rule); }
+.share-list > li { display: flex; align-items: center; gap: var(--s3); min-height: 48px; padding: var(--s1) 0; border-bottom: 1px solid var(--rule); }
+.share-list .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.share-list input.share-input { flex: none; width: 9em; text-align: right; }
+.legacy-receipt { flex-wrap: wrap; }
+
+/* Expense detail */
+.detail-amount { font: 800 32px/1.15 var(--font-display); overflow-wrap: anywhere; }
+.detail-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin: 0; }
+.detail-facts dt { font-size: 14px; color: var(--ink-soft); }
+.detail-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.detail-sub { font: 600 15px/1.3 var(--font-ui); }
+
+/* Receipt: the whole photo fits first (never cropped); Perbesar doubles it and the box scrolls. */
+.receipt-view {
+  max-height: 65vh;
+  overflow: auto;
+  border-radius: var(--r-input);
+  background: var(--paper-sunk);
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.receipt-view img { display: block; width: 100%; height: auto; max-height: 65vh; object-fit: contain; }
+.receipt-view.is-zoomed img { width: 200%; max-width: none; max-height: none; }

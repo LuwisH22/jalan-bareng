@@ -268,6 +268,50 @@ describe('expense private docs', () => {
     await assertFails(setDoc(doc(db('x'), 'trips/t1/expenses/e1/private/pay'), { account: '999' }));
   });
 
+  it('an edit replaces the account and removes the receipt together with the expense update', async () => {
+    const edit = (who: Who) => {
+      const d = db(who);
+      const b = writeBatch(d);
+      b.update(doc(d, 'trips/t1/expenses/e1'), { version: 2, hasAccount: true, hasReceipt: false });
+      b.set(doc(d, 'trips/t1/expenses/e1/private/pay'), { account: '0099' });
+      b.delete(doc(d, 'trips/t1/expenses/e1/private/receipt'));
+      return b.commit();
+    };
+    await assertFails(edit('m'));
+    await assertSucceeds(edit('e'));
+  });
+
+  it('deleting an expense removes its pay and receipt docs in the same batch; a non-participant member may not', async () => {
+    const remove = (who: Who, id: string) => {
+      const d = db(who);
+      const b = writeBatch(d);
+      b.delete(doc(d, `trips/t1/expenses/${id}/private/pay`));
+      b.delete(doc(d, `trips/t1/expenses/${id}/private/receipt`));
+      b.delete(doc(d, `trips/t1/expenses/${id}`));
+      return b.commit();
+    };
+    // n is a member outside e1: neither the expense nor its private docs go.
+    await assertFails(remove('n', 'e1'));
+    // The payer of e1 (the editor) deletes it with its private docs.
+    await assertSucceeds(remove('e', 'e1'));
+    let gone = false;
+    await seed(async (d) => {
+      const left = await Promise.all(['', '/private/pay', '/private/receipt'].map((p) => getDoc(doc(d, `trips/t1/expenses/e1${p}`))));
+      gone = left.every((s) => !s.exists());
+    });
+    if (!gone) throw new Error('e1 or a private doc survived the batch');
+
+    // A plain member deletes the expense they created, with both private docs.
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/expenses/e4'), expense({ createdBy: 'm', payerUid: 'm' }));
+      await setDoc(doc(d, 'trips/t1/expenses/e4/private/pay'), { account: '0011' });
+      await setDoc(doc(d, 'trips/t1/expenses/e4/private/receipt'), media('m'));
+    });
+    await assertSucceeds(remove('m', 'e4'));
+    // n created e2 alone and deletes it although it never had private docs.
+    await assertSucceeds(remove('n', 'e2'));
+  });
+
   it('receipt over 358400 bytes, wrong mime, or size field mismatch is denied', async () => {
     const path = 'trips/t1/expenses/e1/private/receipt';
     await assertSucceeds(setDoc(doc(db('e'), path), media('e', 358400)));

@@ -64,22 +64,23 @@ export function useBookings(tripId: string | undefined) {
 }
 
 export type PayDetailState = { status: 'idle' | 'loading' | 'ok' | 'missing' | 'denied' | 'error'; data: PayDetail | null };
+type OnceState<T> = { status: PayDetailState['status']; data: T | null };
 
 /**
- * One read of trips/{t}/bookings/{b}/private/pay, only while `enabled` (the sheet is open).
- * No listener and no prefetch: account numbers are fetched when someone asks to see them.
+ * One getDoc of a private doc while `path` is set. No listener and no prefetch: account numbers
+ * are fetched when someone asks to see them.
  */
-export function usePayDetail(tripId: string, bookingId: string | null, enabled: boolean): PayDetailState {
-  const key = enabled && tripId && bookingId ? `${tripId}/${bookingId}` : null;
-  const [res, setRes] = useState<(PayDetailState & { key: string }) | null>(null);
+function useDocOnce<T>(path: string[] | null, present: (d: T) => boolean): OnceState<T> {
+  const key = path ? path.join('/') : null;
+  const [res, setRes] = useState<(OnceState<T> & { key: string }) | null>(null);
   useEffect(() => {
-    if (!key || !bookingId) return;
+    if (!key) return;
     let live = true;
-    getDoc(doc(getDb(), 'trips', tripId, 'bookings', bookingId, 'private', 'pay')).then(
+    getDoc(doc(getDb(), key)).then(
       (s) => {
         if (!live) return;
-        const d = s.data() as PayDetail | undefined;
-        setRes({ key, status: d && (d.account || d.note) ? 'ok' : 'missing', data: d ?? null });
+        const d = s.data() as T | undefined;
+        setRes({ key, status: d && present(d) ? 'ok' : 'missing', data: d ?? null });
       },
       (e: { code?: string }) => {
         if (live) setRes({ key, status: e.code === 'permission-denied' ? 'denied' : 'error', data: null });
@@ -88,10 +89,31 @@ export function usePayDetail(tripId: string, bookingId: string | null, enabled: 
     return () => {
       live = false;
     };
-  }, [key, tripId, bookingId]);
+    // `present` is a pure check; the key alone decides when to read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
   if (!key) return { status: 'idle', data: null };
   if (!res || res.key !== key) return { status: 'loading', data: null };
   return { status: res.status, data: res.data };
+}
+
+/** trips/{t}/bookings/{b}/private/pay, read once while `enabled` (the sheet is open). */
+export function usePayDetail(tripId: string, bookingId: string | null, enabled: boolean): PayDetailState {
+  return useDocOnce<PayDetail>(
+    enabled && tripId && bookingId ? ['trips', tripId, 'bookings', bookingId, 'private', 'pay'] : null,
+    (d) => Boolean(d.account || d.note),
+  );
+}
+
+export type ExpensePayState = { status: PayDetailState['status']; account: string | null };
+
+/** trips/{t}/expenses/{e}/private/pay, read once while `enabled` (someone asked to see or edit it). */
+export function useExpensePay(tripId: string, expenseId: string | null, enabled: boolean): ExpensePayState {
+  const r = useDocOnce<{ account: string }>(
+    enabled && tripId && expenseId ? ['trips', tripId, 'expenses', expenseId, 'private', 'pay'] : null,
+    (d) => Boolean(d.account),
+  );
+  return { status: r.status, account: r.data?.account ?? null };
 }
 
 export function useExpenses(tripId: string | undefined) {

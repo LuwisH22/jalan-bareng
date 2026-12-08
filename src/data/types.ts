@@ -184,6 +184,8 @@ export type Expense = {
   receiptVersion?: number;
   hasAccount?: boolean;
 };
+/** What a form saves; the data layer adds createdBy, version and updatedAt. */
+export type ExpenseInput = Omit<Expense, 'createdBy' | 'version' | 'updatedAt'>;
 export type Settlement = {
   fromUid: string;
   toUid: string;

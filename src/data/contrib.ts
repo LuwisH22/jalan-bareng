@@ -8,11 +8,13 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { getDb } from '../firebase/app';
 import { zonedToInstant } from '../lib/time';
 import type { Actor } from './items';
-import type { AlbumLink, Booking, BudgetLine, Expense, Poll, Task } from './types';
+import { mediaPayload, receiptRef, type PhotoBytes } from './media';
+import type { AlbumLink, Booking, BudgetLine, Expense, ExpenseInput, Poll, Task } from './types';
 
 const col = (tripId: string, name: string) => collection(getDb(), 'trips', tripId, name);
 const ref = (tripId: string, name: string, id: string) => doc(getDb(), 'trips', tripId, name, id);
@@ -83,7 +85,7 @@ export function deletePoll(tripId: string, pollId: string) {
 
 /* Money ---------------------------------------------------------------------- */
 
-export type ExpenseInput = Omit<Expense, 'createdBy' | 'version' | 'updatedAt'>;
+export type { ExpenseInput };
 
 export class EditConflict extends Error {
   constructor(public latestBy: string) {
@@ -91,15 +93,48 @@ export class EditConflict extends Error {
   }
 }
 
-export function createExpense(tripId: string, input: ExpenseInput, actor: Actor) {
-  return addDoc(col(tripId, 'expenses'), { ...input, createdBy: actor.uid, version: 1, updatedAt: serverTimestamp() });
+export function expensePayRef(tripId: string, expenseId: string) {
+  return doc(getDb(), 'trips', tripId, 'expenses', expenseId, 'private', 'pay');
+}
+
+/** Private parts of an expense. 'keep' (edits only) leaves the stored doc as it is, null removes it. */
+export type ExpenseExtras = { account: string | null; receipt: PhotoBytes | null };
+export type ExpenseEditExtras = { account: string | null | 'keep'; receipt: PhotoBytes | null | 'keep' };
+
+/**
+ * One batch: the expense with its hasReceipt/hasAccount flags and the private docs, so a receipt or
+ * account never exists without its expense. An empty account writes no pay doc.
+ */
+export function createExpense(tripId: string, input: ExpenseInput, actor: Actor, extras: ExpenseExtras) {
+  const r = doc(col(tripId, 'expenses'));
+  const batch = writeBatch(getDb());
+  batch.set(r, {
+    ...input,
+    hasReceipt: extras.receipt !== null,
+    ...(extras.receipt ? { receiptVersion: Date.now() } : {}),
+    hasAccount: Boolean(extras.account),
+    createdBy: actor.uid,
+    version: 1,
+    updatedAt: serverTimestamp(),
+  });
+  if (extras.account) batch.set(expensePayRef(tripId, r.id), { account: extras.account });
+  if (extras.receipt) batch.set(receiptRef(tripId, r.id), mediaPayload(extras.receipt, actor));
+  return batch.commit();
 }
 
 /**
  * Optimistic concurrency: the edit only lands if nobody saved since the form was opened.
- * The Rules also require version to advance by exactly one.
+ * The Rules also require version to advance by exactly one. The private docs change in the same
+ * transaction, and the flags follow them.
  */
-export async function updateExpense(tripId: string, id: string, baseVersion: number, input: ExpenseInput, actor: Actor) {
+export async function updateExpense(
+  tripId: string,
+  id: string,
+  baseVersion: number,
+  input: ExpenseInput,
+  actor: Actor,
+  extras: ExpenseEditExtras = { account: 'keep', receipt: 'keep' },
+) {
   const db = getDb();
   await runTransaction(db, async (tx) => {
     const r = ref(tripId, 'expenses', id);
@@ -107,12 +142,32 @@ export async function updateExpense(tripId: string, id: string, baseVersion: num
     if (!snap.exists()) throw new EditConflict('');
     const current = snap.data() as Expense & { updatedBy?: string };
     if (current.version !== baseVersion) throw new EditConflict(current.updatedBy ?? '');
-    tx.update(r, { ...input, version: baseVersion + 1, updatedAt: serverTimestamp(), updatedBy: actor.uid });
+    const flags: Partial<Expense> = {};
+    if (extras.account !== 'keep') {
+      if (extras.account) tx.set(expensePayRef(tripId, id), { account: extras.account });
+      else tx.delete(expensePayRef(tripId, id));
+      flags.hasAccount = Boolean(extras.account);
+    }
+    if (extras.receipt !== 'keep') {
+      if (extras.receipt) {
+        tx.set(receiptRef(tripId, id), mediaPayload(extras.receipt, actor));
+        flags.receiptVersion = Date.now();
+      } else {
+        tx.delete(receiptRef(tripId, id));
+      }
+      flags.hasReceipt = extras.receipt !== null;
+    }
+    tx.update(r, { ...input, ...flags, version: baseVersion + 1, updatedAt: serverTimestamp(), updatedBy: actor.uid });
   });
 }
 
+/** The private docs go in the same batch, so a later expense can never inherit an orphaned receipt or account. */
 export function deleteExpense(tripId: string, id: string) {
-  return deleteDoc(ref(tripId, 'expenses', id));
+  const batch = writeBatch(getDb());
+  batch.delete(expensePayRef(tripId, id));
+  batch.delete(receiptRef(tripId, id));
+  batch.delete(ref(tripId, 'expenses', id));
+  return batch.commit();
 }
 
 export function recordSettlement(tripId: string, s: { fromUid: string; toUid: string; amountMinor: number; currency: string }, actor: Actor) {
