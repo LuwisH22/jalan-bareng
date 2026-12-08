@@ -1,0 +1,237 @@
+rules_version = '2';
+
+// Membership in trips/{tripId}/members/{uid} is the whole access boundary.
+// Invite acceptance is an atomic batch: the member doc and the invite flip must both be present.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function verified() {
+      return signedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+
+    function tripPath(t) { return /databases/$(database)/documents/trips/$(t); }
+    function memberPath(t, uid) { return /databases/$(database)/documents/trips/$(t)/members/$(uid); }
+    function invitePath(t, id) { return /databases/$(database)/documents/trips/$(t)/invites/$(id); }
+
+    function isMember(t) { return signedIn() && exists(memberPath(t, me())); }
+    function myRole(t) { return get(memberPath(t, me())).data.role; }
+    function isOwner(t) { return isMember(t) && myRole(t) == 'owner'; }
+    function canEdit(t) { return isMember(t) && myRole(t) in ['owner', 'editor']; }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function changedKeys() { return incoming().diff(existing()).affectedKeys(); }
+    function onlyChanged(keys) { return changedKeys().hasOnly(keys); }
+    function unchanged(key) { return !changedKeys().hasAny([key]); }
+    function isMine(field) { return existing()[field] == me(); }
+    function willBeMine(field) { return incoming()[field] == me(); }
+
+    match /users/{userId} {
+      allow read, write: if signedIn() && me() == userId;
+      match /devices/{deviceId} {
+        allow read, write: if signedIn() && me() == userId;
+      }
+    }
+
+    // Collection-group listing: my memberships, and invites addressed to my verified email.
+    match /{path=**}/members/{memberId} {
+      allow list: if signedIn() && existing().uid == me();
+    }
+    match /{path=**}/invites/{inviteId} {
+      allow list: if verified() && existing().emailLower == myEmail();
+    }
+
+    // Written only by the Apps Script worker through IAM; clients never see it.
+    match /dispatch/{key} {
+      allow read, write: if false;
+    }
+
+    match /trips/{tripId} {
+      allow get: if isMember(tripId);
+      allow create: if signedIn()
+        && willBeMine('ownerUid')
+        && incoming().archived == false
+        && getAfter(memberPath(tripId, me())).data.role == 'owner';
+      allow update: if isOwner(tripId)
+        || (canEdit(tripId) && unchanged('ownerUid') && unchanged('archived'));
+
+      function ownerBootstrap(d) {
+        return !exists(tripPath(tripId))
+          && getAfter(tripPath(tripId)).data.ownerUid == me()
+          && d.role == 'owner';
+      }
+      function acceptsInvite(d) {
+        let inv = get(invitePath(tripId, d.inviteId)).data;
+        let after = getAfter(invitePath(tripId, d.inviteId)).data;
+        return verified()
+          && inv.status == 'pending'
+          && inv.expiresAt > request.time
+          && inv.emailLower == myEmail()
+          && d.role == inv.role
+          && d.email == myEmail()
+          && after.status == 'accepted'
+          && after.acceptedBy == me();
+      }
+      function validCheckin(d) {
+        return d.rsvp in ['ikut', 'tentatif', 'tidak']
+          && (d.checkin == null || d.checkin in ['siap', 'otw', 'sampai']);
+      }
+
+      match /members/{memberId} {
+        allow read: if isMember(tripId);
+        allow create: if signedIn()
+          && memberId == me()
+          && incoming().uid == me()
+          && incoming().keys().hasOnly(['uid', 'email', 'displayName', 'role', 'rsvp', 'checkin', 'checkinAt', 'joinedAt', 'inviteId'])
+          && validCheckin(incoming())
+          && (ownerBootstrap(incoming()) || (incoming().inviteId is string && acceptsInvite(incoming())));
+        allow update: if (isMember(tripId) && memberId == me()
+            && onlyChanged(['rsvp', 'checkin', 'checkinAt', 'displayName'])
+            && validCheckin(incoming()))
+          || (isOwner(tripId) && memberId != me()
+            && onlyChanged(['role'])
+            && incoming().role in ['editor', 'member']);
+        allow delete: if (isOwner(tripId) && memberId != me())
+          || (isMember(tripId) && memberId == me() && myRole(tripId) != 'owner');
+      }
+
+      match /invites/{inviteId} {
+        allow get: if isOwner(tripId)
+          || (verified() && existing().emailLower == myEmail());
+        allow list: if isOwner(tripId);
+        allow create: if isOwner(tripId)
+          && willBeMine('createdBy')
+          && incoming().status == 'pending'
+          && incoming().role in ['editor', 'member']
+          && incoming().emailLower is string
+          && incoming().emailLower == incoming().emailLower.lower()
+          && incoming().expiresAt > request.time;
+        allow update: if (isOwner(tripId)
+            && existing().status == 'pending'
+            && onlyChanged(['status', 'emailRequested', 'expiresAt'])
+            && incoming().status in ['pending', 'revoked'])
+          || (verified()
+            && existing().emailLower == myEmail()
+            && existing().status == 'pending'
+            && existing().expiresAt > request.time
+            && onlyChanged(['status', 'acceptedBy', 'acceptedAt'])
+            && incoming().status == 'accepted'
+            && incoming().acceptedBy == me()
+            && incoming().acceptedAt == request.time
+            && existsAfter(memberPath(tripId, me())));
+      }
+
+      // Shared plan, maintained by owners and editors.
+      match /items/{itemId} {
+        allow read: if isMember(tripId);
+        allow write: if canEdit(tripId);
+        match /comments/{commentId} {
+          allow read: if isMember(tripId);
+          allow create: if isMember(tripId) && willBeMine('authorUid');
+          allow delete: if isMember(tripId) && (isMine('authorUid') || canEdit(tripId));
+        }
+      }
+      match /activity/{id} {
+        allow read: if isMember(tripId);
+        allow create: if isMember(tripId) && willBeMine('uid');
+      }
+      match /notices/{id} {
+        allow read: if isMember(tripId);
+        allow create: if canEdit(tripId);
+      }
+      match /polls/{pollId} {
+        allow read: if isMember(tripId);
+        allow write: if canEdit(tripId);
+        match /votes/{voterId} {
+          allow read: if isMember(tripId);
+          allow write: if isMember(tripId)
+            && voterId == me()
+            && get(/databases/$(database)/documents/trips/$(tripId)/polls/$(pollId)).data.status == 'open'
+            && (request.resource == null || willBeMine('uid'));
+        }
+      }
+
+      // Member contributions: anyone in the trip adds; author or editors change.
+      match /wishes/{id} {
+        allow read: if isMember(tripId);
+        allow create: if isMember(tripId) && willBeMine('createdBy');
+        allow update, delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
+      }
+      match /bookings/{id} {
+        allow read: if isMember(tripId);
+        allow create: if canEdit(tripId)
+          || (isMember(tripId) && willBeMine('createdBy') && incoming().forUids == [me()]);
+        allow update: if canEdit(tripId)
+          || (isMember(tripId) && isMine('createdBy') && unchanged('createdBy') && incoming().forUids == [me()]);
+        allow delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
+      }
+      match /tasks/{id} {
+        allow read: if isMember(tripId);
+        allow create: if isMember(tripId) && willBeMine('createdBy');
+        allow update: if canEdit(tripId)
+          || (isMember(tripId) && isMine('createdBy') && unchanged('createdBy'))
+          || (isMember(tripId) && isMine('assigneeUid') && onlyChanged(['done', 'doneBy', 'doneAt']));
+        allow delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
+      }
+      match /budget/{id} {
+        allow read: if isMember(tripId);
+        allow create: if canEdit(tripId) || (isMember(tripId) && willBeMine('uid'));
+        allow update, delete: if canEdit(tripId) || (isMember(tripId) && isMine('uid'));
+      }
+      match /expenses/{id} {
+        allow read: if isMember(tripId);
+        allow create: if isMember(tripId)
+          && willBeMine('createdBy')
+          && incoming().version == 1
+          && incoming().amountMinor is int && incoming().amountMinor > 0;
+        allow update: if isMember(tripId)
+          && (canEdit(tripId) || isMine('createdBy') || isMine('payerUid'))
+          && unchanged('createdBy')
+          && incoming().version == existing().version + 1
+          && incoming().amountMinor is int && incoming().amountMinor > 0;
+        allow delete: if isMember(tripId) && (canEdit(tripId) || isMine('createdBy'));
+      }
+      match /settlements/{id} {
+        allow read: if isMember(tripId);
+        allow create: if isMember(tripId)
+          && willBeMine('createdBy')
+          && (willBeMine('fromUid') || willBeMine('toUid'))
+          && incoming().status == 'dicatat'
+          && incoming().amountMinor is int && incoming().amountMinor > 0;
+        allow update: if isMember(tripId)
+          && isMine('toUid')
+          && onlyChanged(['status', 'confirmedAt'])
+          && incoming().status == 'dikonfirmasi';
+        allow delete: if isMember(tripId) && isMine('createdBy') && existing().status == 'dicatat';
+      }
+      match /albums/{id} {
+        allow read: if isMember(tripId);
+        allow create: if isMember(tripId) && willBeMine('createdBy');
+        allow update, delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
+      }
+      match /highlights/{id} {
+        allow read: if isMember(tripId);
+        allow create: if isMember(tripId) && willBeMine('uid');
+        allow update, delete: if isMember(tripId) && isMine('uid');
+      }
+
+      // Private to each person.
+      match /packing/{id} {
+        allow read, delete: if isMember(tripId) && isMine('ownerUid');
+        allow create: if isMember(tripId) && willBeMine('ownerUid');
+        allow update: if isMember(tripId) && isMine('ownerUid') && willBeMine('ownerUid');
+      }
+
+      // Owner asks the worker to send a test to one explicitly chosen member.
+      match /testSends/{id} {
+        allow read: if isOwner(tripId);
+        allow create: if isOwner(tripId)
+          && willBeMine('requestedBy')
+          && exists(memberPath(tripId, incoming().targetUid));
+      }
+    }
+  }
+}

@@ -1,0 +1,256 @@
+import { readFileSync } from 'node:fs';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection,
+  collectionGroup,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+
+let env: RulesTestEnvironment;
+const future = Timestamp.fromMillis(Date.now() + 7 * 86400000);
+const past = Timestamp.fromMillis(Date.now() - 86400000);
+
+type Who = 'owner' | 'ed' | 'mem' | 'outsider' | 'teman' | 'temanUnverified' | 'other';
+const users: Record<Who, { uid: string; email: string; verified: boolean }> = {
+  owner: { uid: 'owner', email: 'owner@contoh.test', verified: true },
+  ed: { uid: 'ed', email: 'ed@contoh.test', verified: true },
+  mem: { uid: 'mem', email: 'mem@contoh.test', verified: true },
+  outsider: { uid: 'outsider', email: 'luar@contoh.test', verified: true },
+  teman: { uid: 'teman', email: 'Teman@Gmail.com', verified: true },
+  temanUnverified: { uid: 'teman2', email: 'teman@gmail.com', verified: false },
+  other: { uid: 'other', email: 'forwarded@contoh.test', verified: true },
+};
+
+function db(who: Who): Firestore {
+  const u = users[who];
+  return env.authenticatedContext(u.uid, { email: u.email, email_verified: u.verified }).firestore() as unknown as Firestore;
+}
+
+function member(uid: string, role: string, email: string) {
+  return { uid, email, displayName: uid, role, rsvp: 'ikut', checkin: null, checkinAt: null, joinedAt: Timestamp.now(), inviteId: null };
+}
+
+function invite(emailLower: string, extra: Record<string, unknown> = {}) {
+  return { emailLower, role: 'member', tripName: 'Bangkok', createdBy: 'owner', createdAt: Timestamp.now(), expiresAt: future, status: 'pending', acceptedBy: null, acceptedAt: null, emailRequested: false, ...extra };
+}
+
+function acceptBatch(d: Firestore, who: Who, inviteId: string, role = 'member') {
+  const u = users[who];
+  const b = writeBatch(d);
+  b.set(doc(d, `trips/t1/members/${u.uid}`), { ...member(u.uid, role, u.email.toLowerCase()), inviteId, joinedAt: serverTimestamp() });
+  b.update(doc(d, `trips/t1/invites/${inviteId}`), { status: 'accepted', acceptedBy: u.uid, acceptedAt: serverTimestamp() });
+  return b.commit();
+}
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-jalan-bareng',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
+  });
+});
+
+afterAll(async () => {
+  await env.cleanup();
+});
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore() as unknown as Firestore;
+    await setDoc(doc(d, 'trips/t1'), { name: 'Bangkok', ownerUid: 'owner', archived: false, tz: 'Asia/Bangkok' });
+    await setDoc(doc(d, 'trips/t1/members/owner'), member('owner', 'owner', 'owner@contoh.test'));
+    await setDoc(doc(d, 'trips/t1/members/ed'), member('ed', 'editor', 'ed@contoh.test'));
+    await setDoc(doc(d, 'trips/t1/members/mem'), member('mem', 'member', 'mem@contoh.test'));
+    await setDoc(doc(d, 'trips/t1/items/i1'), { title: 'Wat Arun', date: '2027-01-17', order: 1000, status: 'fix', version: 1 });
+    await setDoc(doc(d, 'trips/t1/invites/inv1'), invite('teman@gmail.com'));
+    await setDoc(doc(d, 'trips/t1/invites/invExpired'), invite('teman@gmail.com', { expiresAt: past }));
+    await setDoc(doc(d, 'trips/t1/invites/invRevoked'), invite('teman@gmail.com', { status: 'revoked' }));
+    await setDoc(doc(d, 'trips/t1/invites/invEditor'), invite('teman@gmail.com', { role: 'editor' }));
+    await setDoc(doc(d, 'trips/t1/packing/p1'), { ownerUid: 'mem', title: 'Paspor', done: false });
+    await setDoc(doc(d, 'users/mem'), { notifyChannel: 'push' });
+    await setDoc(doc(d, 'users/mem/devices/d1'), { fcmToken: 'tok' });
+    await setDoc(doc(d, 'dispatch/k1'), { status: 'sent' });
+  });
+});
+
+describe('outsiders', () => {
+  it('cannot read the trip, members or itinerary', async () => {
+    const d = db('outsider');
+    await assertFails(getDoc(doc(d, 'trips/t1')));
+    await assertFails(getDocs(collection(d, 'trips/t1/members')));
+    await assertFails(getDocs(collection(d, 'trips/t1/items')));
+  });
+  it('cannot write an item or add themselves as a member', async () => {
+    const d = db('outsider');
+    await assertFails(setDoc(doc(d, 'trips/t1/items/x'), { title: 'hack' }));
+    await assertFails(setDoc(doc(d, 'trips/t1/members/outsider'), member('outsider', 'member', 'luar@contoh.test')));
+  });
+  it('signed-out users cannot read anything', async () => {
+    const d = env.unauthenticatedContext().firestore() as unknown as Firestore;
+    await assertFails(getDoc(doc(d, 'trips/t1')));
+  });
+});
+
+describe('trip creation', () => {
+  it('owner creates a trip and their owner membership in one batch', async () => {
+    const d = db('outsider');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t2'), { name: 'Baru', ownerUid: 'outsider', archived: false });
+    b.set(doc(d, 'trips/t2/members/outsider'), member('outsider', 'owner', 'luar@contoh.test'));
+    await assertSucceeds(b.commit());
+  });
+  it('cannot claim ownership of an existing trip', async () => {
+    const d = db('outsider');
+    const b = writeBatch(d);
+    b.update(doc(d, 'trips/t1'), { ownerUid: 'outsider' });
+    b.set(doc(d, 'trips/t1/members/outsider'), member('outsider', 'owner', 'luar@contoh.test'));
+    await assertFails(b.commit());
+  });
+  it('cannot create a membership for someone else', async () => {
+    const d = db('outsider');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t3'), { name: 'Baru', ownerUid: 'outsider', archived: false });
+    b.set(doc(d, 'trips/t3/members/mem'), member('mem', 'owner', 'mem@contoh.test'));
+    await assertFails(b.commit());
+  });
+});
+
+describe('invites', () => {
+  it('invitee with matching verified email (different case) can read and accept', async () => {
+    const d = db('teman');
+    await assertSucceeds(getDoc(doc(d, 'trips/t1/invites/inv1')));
+    await assertSucceeds(acceptBatch(d, 'teman', 'inv1'));
+    await assertSucceeds(getDoc(doc(d, 'trips/t1')));
+  });
+  it('invitee can list their own pending invites across trips', async () => {
+    const d = db('teman');
+    await assertSucceeds(getDocs(query(collectionGroup(d, 'invites'), where('emailLower', '==', 'teman@gmail.com'), where('status', '==', 'pending'))));
+  });
+  it('a forwarded link grants nothing to another account', async () => {
+    const d = db('other');
+    await assertFails(getDoc(doc(d, 'trips/t1/invites/inv1')));
+    await assertFails(acceptBatch(d, 'other', 'inv1'));
+    await assertFails(getDoc(doc(d, 'trips/t1')));
+  });
+  it('unverified email cannot accept', async () => {
+    await assertFails(acceptBatch(db('temanUnverified'), 'temanUnverified', 'inv1'));
+  });
+  it('expired or revoked invites cannot be accepted', async () => {
+    await assertFails(acceptBatch(db('teman'), 'teman', 'invExpired'));
+    await assertFails(acceptBatch(db('teman'), 'teman', 'invRevoked'));
+  });
+  it('accepting cannot upgrade the role beyond the invite', async () => {
+    await assertFails(acceptBatch(db('teman'), 'teman', 'inv1', 'owner'));
+    await assertFails(acceptBatch(db('teman'), 'teman', 'inv1', 'editor'));
+    await assertSucceeds(acceptBatch(db('teman'), 'teman', 'invEditor', 'editor'));
+  });
+  it('member creation without flipping the invite is refused', async () => {
+    const d = db('teman');
+    await assertFails(setDoc(doc(d, 'trips/t1/members/teman'), { ...member('teman', 'member', 'teman@gmail.com'), inviteId: 'inv1' }));
+  });
+  it('only the owner creates and revokes invites', async () => {
+    await assertFails(setDoc(doc(db('ed'), 'trips/t1/invites/x'), invite('baru@contoh.test', { createdBy: 'ed' })));
+    await assertSucceeds(setDoc(doc(db('owner'), 'trips/t1/invites/x'), invite('baru@contoh.test')));
+    await assertSucceeds(updateDoc(doc(db('owner'), 'trips/t1/invites/inv1'), { status: 'revoked' }));
+    await assertFails(acceptBatch(db('teman'), 'teman', 'inv1'));
+  });
+});
+
+describe('roles', () => {
+  it('a member cannot promote themselves', async () => {
+    await assertFails(updateDoc(doc(db('mem'), 'trips/t1/members/mem'), { role: 'editor' }));
+    await assertFails(updateDoc(doc(db('ed'), 'trips/t1/members/ed'), { role: 'owner' }));
+  });
+  it('a member can update their own RSVP and check-in only', async () => {
+    await assertSucceeds(updateDoc(doc(db('mem'), 'trips/t1/members/mem'), { rsvp: 'tentatif', checkin: 'otw', checkinAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db('mem'), 'trips/t1/members/ed'), { rsvp: 'tidak' }));
+    await assertFails(updateDoc(doc(db('mem'), 'trips/t1/members/mem'), { checkin: 'terbang' }));
+  });
+  it('owner can change roles of others', async () => {
+    await assertSucceeds(updateDoc(doc(db('owner'), 'trips/t1/members/mem'), { role: 'editor' }));
+  });
+  it('members cannot edit the itinerary, editors can', async () => {
+    await assertFails(updateDoc(doc(db('mem'), 'trips/t1/items/i1'), { title: 'x' }));
+    await assertSucceeds(updateDoc(doc(db('ed'), 'trips/t1/items/i1'), { title: 'Wat Arun pagi' }));
+    await assertSucceeds(getDocs(collection(db('mem'), 'trips/t1/items')));
+  });
+  it('members cannot change owner-only trip fields', async () => {
+    await assertFails(updateDoc(doc(db('ed'), 'trips/t1'), { archived: true }));
+    await assertSucceeds(updateDoc(doc(db('ed'), 'trips/t1'), { name: 'Bangkok Januari' }));
+    await assertSucceeds(updateDoc(doc(db('owner'), 'trips/t1'), { archived: true }));
+  });
+});
+
+describe('removal', () => {
+  it('a removed member loses read and write access', async () => {
+    await assertSucceeds(deleteDoc(doc(db('owner'), 'trips/t1/members/mem')));
+    const d = db('mem');
+    await assertFails(getDoc(doc(d, 'trips/t1')));
+    await assertFails(getDocs(collection(d, 'trips/t1/items')));
+    await assertFails(updateDoc(doc(d, 'trips/t1/members/mem'), { rsvp: 'ikut' }));
+  });
+  it('non-owners cannot remove others', async () => {
+    await assertFails(deleteDoc(doc(db('ed'), 'trips/t1/members/mem')));
+  });
+});
+
+describe('private data', () => {
+  it('packing items are visible only to their owner', async () => {
+    await assertSucceeds(getDoc(doc(db('mem'), 'trips/t1/packing/p1')));
+    await assertFails(getDoc(doc(db('ed'), 'trips/t1/packing/p1')));
+    await assertSucceeds(getDocs(query(collection(db('mem'), 'trips/t1/packing'), where('ownerUid', '==', 'mem'))));
+    await assertFails(getDocs(collection(db('ed'), 'trips/t1/packing')));
+  });
+  it('user profile and devices are self-only', async () => {
+    await assertSucceeds(getDoc(doc(db('mem'), 'users/mem/devices/d1')));
+    await assertFails(getDoc(doc(db('owner'), 'users/mem')));
+    await assertFails(getDoc(doc(db('owner'), 'users/mem/devices/d1')));
+  });
+  it('dispatch state is closed to every client', async () => {
+    await assertFails(getDoc(doc(db('owner'), 'dispatch/k1')));
+    await assertFails(setDoc(doc(db('owner'), 'dispatch/k2'), { status: 'sent' }));
+  });
+  it('members can list their own memberships across trips', async () => {
+    await assertSucceeds(getDocs(query(collectionGroup(db('mem'), 'members'), where('uid', '==', 'mem'))));
+    await assertFails(getDocs(collectionGroup(db('mem'), 'members')));
+  });
+});
+
+describe('member contributions', () => {
+  it('a member adds their own booking but not one for someone else', async () => {
+    const base = { type: 'flight', title: 'CGK-DMK', createdBy: 'mem' };
+    await assertSucceeds(setDoc(doc(db('mem'), 'trips/t1/bookings/b1'), { ...base, forUids: ['mem'] }));
+    await assertFails(setDoc(doc(db('mem'), 'trips/t1/bookings/b2'), { ...base, forUids: ['ed'] }));
+  });
+  it('expense edits must bump the version by one', async () => {
+    const e = { title: 'Makan', amountMinor: 90000, currency: 'IDR', payerUid: 'mem', participants: ['mem', 'ed'], shares: { mem: 45000, ed: 45000 }, createdBy: 'mem', version: 1 };
+    await assertSucceeds(setDoc(doc(db('mem'), 'trips/t1/expenses/e1'), e));
+    await assertFails(updateDoc(doc(db('mem'), 'trips/t1/expenses/e1'), { title: 'Makan siang' }));
+    await assertSucceeds(updateDoc(doc(db('mem'), 'trips/t1/expenses/e1'), { title: 'Makan siang', version: 2 }));
+    await assertFails(updateDoc(doc(db('outsider'), 'trips/t1/expenses/e1'), { title: 'x', version: 3 }));
+  });
+  it('a member votes only as themselves', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'trips/t1/polls/p1'), { question: 'Ke mana?', status: 'open', options: [] });
+    });
+    await assertSucceeds(setDoc(doc(db('mem'), 'trips/t1/polls/p1/votes/mem'), { uid: 'mem', optionIds: ['a'] }));
+    await assertFails(setDoc(doc(db('mem'), 'trips/t1/polls/p1/votes/ed'), { uid: 'ed', optionIds: ['a'] }));
+  });
+});
