@@ -27,11 +27,12 @@ let env: RulesTestEnvironment;
 const future = Timestamp.fromMillis(Date.now() + 7 * 86400000);
 const past = Timestamp.fromMillis(Date.now() - 86400000);
 
-type Who = 'owner' | 'ed' | 'mem' | 'outsider' | 'teman' | 'temanUnverified' | 'other';
+type Who = 'owner' | 'ed' | 'mem' | 'org' | 'outsider' | 'teman' | 'temanUnverified' | 'other';
 const users: Record<Who, { uid: string; email: string; verified: boolean }> = {
   owner: { uid: 'owner', email: 'owner@contoh.test', verified: true },
   ed: { uid: 'ed', email: 'ed@contoh.test', verified: true },
   mem: { uid: 'mem', email: 'mem@contoh.test', verified: true },
+  org: { uid: 'org', email: 'penyelenggara@contoh.test', verified: true },
   outsider: { uid: 'outsider', email: 'luar@contoh.test', verified: true },
   teman: { uid: 'teman', email: 'Teman@Gmail.com', verified: true },
   temanUnverified: { uid: 'teman2', email: 'teman@gmail.com', verified: false },
@@ -87,6 +88,9 @@ beforeEach(async () => {
     await setDoc(doc(d, 'users/mem'), { notifyChannel: 'push' });
     await setDoc(doc(d, 'users/mem/devices/d1'), { fcmToken: 'tok' });
     await setDoc(doc(d, 'dispatch/k1'), { status: 'sent' });
+    // Organizer allowlist: managed in the Firebase console, never by clients.
+    await setDoc(doc(d, 'organizers/owner'), { note: 'pemilik trip t1' });
+    await setDoc(doc(d, 'organizers/org'), { note: 'penyelenggara' });
   });
 });
 
@@ -109,12 +113,23 @@ describe('outsiders', () => {
 });
 
 describe('trip creation', () => {
-  it('owner creates a trip and their owner membership in one batch', async () => {
+  it('an approved organizer creates a trip and their owner membership in one batch', async () => {
+    const d = db('org');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t2'), { name: 'Baru', ownerUid: 'org', archived: false });
+    b.set(doc(d, 'trips/t2/members/org'), member('org', 'owner', 'penyelenggara@contoh.test'));
+    await assertSucceeds(b.commit());
+  });
+  it('a verified account that is not on the organizer list cannot create a trip', async () => {
     const d = db('outsider');
     const b = writeBatch(d);
-    b.set(doc(d, 'trips/t2'), { name: 'Baru', ownerUid: 'outsider', archived: false });
-    b.set(doc(d, 'trips/t2/members/outsider'), member('outsider', 'owner', 'luar@contoh.test'));
-    await assertSucceeds(b.commit());
+    b.set(doc(d, 'trips/t6'), { name: 'Baru', ownerUid: 'outsider', archived: false });
+    b.set(doc(d, 'trips/t6/members/outsider'), member('outsider', 'owner', 'luar@contoh.test'));
+    await assertFails(b.commit());
+  });
+  it('a verified outsider cannot bootstrap an owner membership without the trip either', async () => {
+    const d = db('outsider');
+    await assertFails(setDoc(doc(d, 'trips/t7/members/outsider'), member('outsider', 'owner', 'luar@contoh.test')));
   });
   it('an unverified account cannot create a trip', async () => {
     const d = db('temanUnverified');
@@ -134,18 +149,46 @@ describe('trip creation', () => {
     await assertFails(updateDoc(doc(db('owner'), 'trips/t1'), { ownerUid: 'mem' }));
   });
   it('the owner membership carries the verified sign-in email', async () => {
-    const d = db('outsider');
+    const d = db('org');
     const b = writeBatch(d);
-    b.set(doc(d, 'trips/t5'), { name: 'Baru', ownerUid: 'outsider', archived: false });
-    b.set(doc(d, 'trips/t5/members/outsider'), member('outsider', 'owner', 'korban@contoh.test'));
+    b.set(doc(d, 'trips/t5'), { name: 'Baru', ownerUid: 'org', archived: false });
+    b.set(doc(d, 'trips/t5/members/org'), member('org', 'owner', 'korban@contoh.test'));
     await assertFails(b.commit());
   });
   it('cannot create a membership for someone else', async () => {
-    const d = db('outsider');
+    const d = db('org');
     const b = writeBatch(d);
-    b.set(doc(d, 'trips/t3'), { name: 'Baru', ownerUid: 'outsider', archived: false });
+    b.set(doc(d, 'trips/t3'), { name: 'Baru', ownerUid: 'org', archived: false });
     b.set(doc(d, 'trips/t3/members/mem'), member('mem', 'owner', 'mem@contoh.test'));
     await assertFails(b.commit());
+  });
+});
+
+describe('organizer allowlist', () => {
+  it('an account can see whether it is an organizer, but not who else is', async () => {
+    await assertSucceeds(getDoc(doc(db('org'), 'organizers/org')));
+    await assertSucceeds(getDoc(doc(db('outsider'), 'organizers/outsider')));
+    await assertFails(getDoc(doc(db('outsider'), 'organizers/org')));
+    await assertFails(getDocs(collection(db('org'), 'organizers')));
+  });
+  it('nobody can add themselves or anyone else to the list from the app', async () => {
+    await assertFails(setDoc(doc(db('outsider'), 'organizers/outsider'), { note: 'saya' }));
+    await assertFails(setDoc(doc(db('org'), 'organizers/outsider'), { note: 'teman' }));
+    await assertFails(deleteDoc(doc(db('org'), 'organizers/org')));
+  });
+  it('invited members who are not organizers keep using their trip', async () => {
+    // mem and ed were invited earlier; neither is on the organizer list.
+    await assertSucceeds(getDoc(doc(db('mem'), 'trips/t1')));
+    await assertSucceeds(getDocs(collection(db('mem'), 'trips/t1/items')));
+    await assertSucceeds(updateDoc(doc(db('mem'), 'trips/t1/members/mem'), { rsvp: 'tentatif' }));
+    await assertSucceeds(setDoc(doc(db('ed'), 'trips/t1/items/i2'), { title: 'Chatuchak', date: '2027-01-18', order: 2000, status: 'rencana', version: 1 }));
+  });
+  it('a newly invited non-organizer can accept and then use the trip', async () => {
+    const d = db('teman');
+    await assertSucceeds(acceptBatch(d, 'teman', 'inv1'));
+    await assertSucceeds(getDoc(doc(d, 'trips/t1')));
+    await assertSucceeds(getDocs(collection(d, 'trips/t1/items')));
+    await assertSucceeds(updateDoc(doc(d, 'trips/t1/members/teman'), { rsvp: 'ikut', checkin: 'siap', checkinAt: serverTimestamp() }));
   });
 });
 

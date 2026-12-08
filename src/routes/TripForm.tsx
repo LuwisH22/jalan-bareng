@@ -14,6 +14,7 @@ import type { Trip } from '../data/types';
 import { zonedParts } from '../lib/time';
 import { isDriveUrl } from '../lib/links';
 import { explainError, useQueuedWrite, useToast } from '../ui/feedback';
+import { useOrganizer } from '../data/hooks';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
 import { useTripCtx } from './TripShell';
 import { ExtraCountdownEditor } from './ExtraCountdowns';
@@ -146,6 +147,27 @@ function validate(v: TripInput): string | null {
 }
 
 export function TripNew({ user }: { user: User }) {
+  const organizer = useOrganizer(user.uid);
+  if (organizer.status !== 'loading' && !organizer.data) return <NotOrganizer email={user.email} />;
+  return <NewTripForm user={user} />;
+}
+
+function NotOrganizer({ email }: { email: string | null }) {
+  return (
+    <main className="app-main" style={{ paddingBottom: 48 }}>
+      <div className="page-head">
+        <h1>Trip baru</h1>
+      </div>
+      <p>Akun ini belum bisa membuat trip. Hanya penyelenggara yang terdaftar yang bisa memulai trip baru.</p>
+      <p className="muted" style={{ marginTop: 12 }}>
+        Mau ikut trip teman? Minta mereka mengundang {email ?? 'email akunmu'}. Undangannya akan muncul di daftar tripmu.
+      </p>
+      <Link className="btn" style={{ marginTop: 24 }} to="/?pilih=1">Kembali ke daftar trip</Link>
+    </main>
+  );
+}
+
+function NewTripForm({ user }: { user: User }) {
   const navigate = useNavigate();
   const [value, setValue] = useState<TripInput>({
     name: '',

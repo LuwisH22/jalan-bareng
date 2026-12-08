@@ -1,6 +1,6 @@
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
-import { useMyMemberships, usePendingInvites, useTrip } from '../data/hooks';
+import { useMyMemberships, useOrganizer, usePendingInvites, useTrip } from '../data/hooks';
 import { tripIdFromPath, type Member, type WithId } from '../data/types';
 import { normalizeEmail } from '../lib/email';
 import { formatDateShort } from '../lib/time';
@@ -41,6 +41,8 @@ export function TripList({ user }: { user: User }) {
   const [params] = useSearchParams();
   const memberships = useMyMemberships(user.uid);
   const invites = usePendingInvites(normalizeEmail(user.email ?? ''));
+  const organizer = useOrganizer(user.uid);
+  const canCreate = Boolean(organizer.data);
   const last = localStorage.getItem('jb.lastTrip');
 
   if (!params.get('pilih') && last && memberships.data?.some((m) => tripIdFromPath(m.path) === last)) {
@@ -60,7 +62,7 @@ export function TripList({ user }: { user: User }) {
       <main className="app-main" style={{ paddingBottom: 48 }}>
         <div className="page-head">
           <h1>Trip kamu</h1>
-          <Link className="btn btn-primary" to="/trip-baru">Buat trip</Link>
+          {canCreate && <Link className="btn btn-primary" to="/trip-baru">Buat trip</Link>}
         </div>
 
         {pending.length > 0 && (
@@ -87,7 +89,11 @@ export function TripList({ user }: { user: User }) {
         <StateBlock
           status={memberships.status}
           empty={list.length === 0}
-          emptyText="Kamu belum ikut trip apa pun. Buat trip sendiri, atau minta temanmu mengundang email ini."
+          emptyText={
+            canCreate
+              ? 'Kamu belum ikut trip apa pun. Buat trip baru, atau minta temanmu mengundang email ini.'
+              : `Kamu belum ikut trip apa pun. Minta penyelenggara trip mengundang ${user.email ?? 'email ini'}.`
+          }
         >
           <ul className="rows">
             {list.map((m) => (

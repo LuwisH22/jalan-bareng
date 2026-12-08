@@ -134,6 +134,11 @@ export function usePendingInvites(emailLower: string | null) {
   );
 }
 
+/** Present only for accounts the owner listed in the Firebase console; see README "Who can create trips". */
+export function useOrganizer(uid: string | undefined) {
+  return useSnap<WithId<{ note?: string }> | null>(uid ? `organizer:${uid}` : null, () => doc(getDb(), 'organizers', uid!));
+}
+
 export function useProfile(uid: string | undefined) {
   return useSnap<WithId<UserProfile> | null>(uid ? `profile:${uid}` : null, () => doc(getDb(), 'users', uid!));
 }

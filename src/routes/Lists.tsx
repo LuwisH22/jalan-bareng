@@ -20,7 +20,7 @@ import type { Poll, WithId } from '../data/types';
 import { mapsHref } from '../lib/links';
 import { orderBetween } from '../lib/order';
 import { dateRange, formatDateLong, formatDateShort } from '../lib/time';
-import { StateBlock, useAction, useToast } from '../ui/feedback';
+import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
 import { useTripCtx } from './TripShell';
@@ -180,11 +180,11 @@ function Wishes() {
   );
 }
 
-function PollCard({ poll }: { poll: WithId<Poll> }) {
+function PollCard({ poll, onRemove, removing }: { poll: WithId<Poll>; onRemove: (id: string) => Promise<boolean>; removing: boolean }) {
   const { tripId, me, canEdit, members, nameOf, trip, actor } = useTripCtx();
   const votes = useVotes(tripId, poll.id);
   const items = useItems(tripId);
-  const toast = useToast();
+  const close = useAction(() => closePoll(tripId, poll.id), 'Voting ditutup');
   const [inserting, setInserting] = useState<string | null>(null);
   const days = dateRange(trip.startDate, trip.endDate);
   const [day, setDay] = useState(days[0]);
@@ -249,10 +249,21 @@ function PollCard({ poll }: { poll: WithId<Poll> }) {
       {vote.error && <p className="error-text">{vote.error}</p>}
       {canEdit && (
         <div className="chips" style={{ marginTop: 12 }}>
-          {open && <button className="btn btn-sm" onClick={() => closePoll(tripId, poll.id)}>Tutup voting</button>}
-          <button className="btn btn-sm btn-danger" onClick={async () => { if (confirm('Hapus voting ini?')) { await deletePoll(tripId, poll.id); toast('Voting dihapus'); } }}>Hapus</button>
+          {open && (
+            <button className="btn btn-sm" disabled={close.busy} onClick={() => close.run()}>
+              {close.busy ? 'Menutup…' : 'Tutup voting'}
+            </button>
+          )}
+          <button
+            className="btn btn-sm btn-danger"
+            disabled={removing}
+            onClick={() => { if (confirm('Hapus voting ini?')) void onRemove(poll.id); }}
+          >
+            Hapus
+          </button>
         </div>
       )}
+      {close.error && <p className="error-text" role="alert">Voting belum bisa ditutup. {close.error}</p>}
       <Sheet open={inserting !== null} title="Masukkan ke jadwal" onClose={() => setInserting(null)}>
         <form className="form" onSubmit={async (e) => { e.preventDefault(); if (await insert.run()) setInserting(null); }}>
           <p>{poll.options.find((o) => o.id === inserting)?.label}</p>
@@ -322,6 +333,9 @@ function Polls() {
   const { tripId, canEdit } = useTripCtx();
   const polls = usePolls(tripId);
   const [creating, setCreating] = useState(false);
+  // Lives here, not in PollCard: a delete removes the card locally first, so a refused delete
+  // brings back a fresh card that would have lost the error.
+  const remove = useAction((id: string) => deletePoll(tripId, id), 'Voting dihapus');
   const list = [...(polls.data ?? [])].sort((a, b) => Number(a.status === 'closed') - Number(b.status === 'closed'));
   return (
     <section className="section" id="voting" aria-labelledby="poll-h">
@@ -331,9 +345,10 @@ function Polls() {
       </div>
       <StateBlock status={polls.status} empty={list.length === 0} emptyText={canEdit ? 'Belum ada voting. Buat untuk memilih tanggal, tempat, atau rencana.' : 'Belum ada voting dari editor.'}>
         <ul style={{ display: 'grid', gap: 16, padding: 0, margin: 0 }}>
-          {list.map((p) => <PollCard key={p.id} poll={p} />)}
+          {list.map((p) => <PollCard key={p.id} poll={p} onRemove={remove.run} removing={remove.busy} />)}
         </ul>
       </StateBlock>
+      {remove.error && <p className="error-text" role="alert" style={{ marginTop: 12 }}>Voting belum bisa dihapus. {remove.error}</p>}
       <Sheet open={creating} title="Voting baru" onClose={() => setCreating(false)}>
         {creating && <NewPoll onDone={() => setCreating(false)} />}
       </Sheet>

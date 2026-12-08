@@ -91,6 +91,8 @@ const dewi = await user('dewi@contoh.test', 'Dewi');
 await user('luar@contoh.test', 'Orang Luar');
 
 const tripId = 'demo-bangkok';
+// Raka is the only organizer in the fixture; Dewi and Luar can join trips but not start one.
+await put(`organizers/${raka}`, { note: 'Raka (fixture)' });
 await put(`trips/${tripId}`, {
   name: args['long-title'] ? 'Bangkok, Ayutthaya, dan Pattaya bareng anak-anak kantor lama' : 'Bangkok bareng',
   destination: 'Bangkok',

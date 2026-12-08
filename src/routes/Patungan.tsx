@@ -364,8 +364,9 @@ function BudgetSection({ expenses }: { expenses: WithId<Expense>[] }) {
     if (minor === null) throw new Error('invalid');
     return addBudget(tripId, { uid: forAll && canEdit ? null : me.uid, category, amountMinor: minor, currency: 'IDR' });
   });
+  const removeLine = useAction((id: string) => deleteBudget(tripId, id), 'Anggaran dihapus');
   const lines = budget.data ?? [];
-  const spentMine = (cat: string) => expenses.filter((e) => e.currency === 'IDR' && e.category === cat).reduce((s, e) => s + (e.shares[me.uid] ?? 0), 0);
+  const spentMine =(cat: string) => expenses.filter((e) => e.currency === 'IDR' && e.category === cat).reduce((s, e) => s + (e.shares[me.uid] ?? 0), 0);
 
   return (
     <section className="section" aria-labelledby="budget-h">
@@ -384,13 +385,21 @@ function BudgetSection({ expenses }: { expenses: WithId<Expense>[] }) {
                 </span>
                 <strong className="nums">{formatAmount(l.amountMinor, l.currency)}</strong>
                 {(canEdit || l.uid === me.uid) && (
-                  <button className="icon-btn" aria-label={`Hapus anggaran ${l.category}`} onClick={() => deleteBudget(tripId, l.id)}><Icon name="close" size={20} /></button>
+                  <button
+                    className="icon-btn"
+                    aria-label={`Hapus anggaran ${l.category}`}
+                    disabled={removeLine.busy}
+                    onClick={() => void removeLine.run(l.id)}
+                  >
+                    <Icon name="close" size={20} />
+                  </button>
                 )}
               </div>
             </li>
           ))}
         </ul>
       </StateBlock>
+      {removeLine.error && <p className="error-text" role="alert" style={{ marginTop: 12 }}>Anggaran belum bisa dihapus. {removeLine.error}</p>}
       <form className="form" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (await add.run()) setAmount(''); }}>
         <div className="form-row">
           <div className="field">

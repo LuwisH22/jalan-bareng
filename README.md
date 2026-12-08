@@ -25,8 +25,8 @@ Open http://localhost:5173 and sign in with a seed account. Every seed account's
 
 | Email | Role |
 | --- | --- |
-| raka@contoh.test | Trip owner |
-| dewi@contoh.test | Member |
+| raka@contoh.test | Trip owner, and the only organizer (can create trips) |
+| dewi@contoh.test | Member (can't create trips) |
 | luar@contoh.test | Not in the trip (to check the no-access screen) |
 
 `npm run seed` wipes the emulator first, then creates one trip (Jakarta meetup, Bangkok trip) with dates relative to today. Flags:
@@ -61,7 +61,8 @@ The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to 
 Done and checked in this repo, against the emulators:
 
 - The app, Firestore Rules and indexes, the service worker and the install manifest.
-- The Apps Script worker: H-1 and one-hour meetup reminders, an H-1 reminder for each Fix plan, alerts when a Fix plan or the meetup changes, invite emails and owner test sends. Each event has its own delivery key, so it goes out once even when two runs overlap. Several changes (or several plans the next day) found in one run reach each person as one message per channel. The worker only reads trips owned by the accounts in `OWNER_UIDS`. The worker tests cover overlapping runs, retries, dead push tokens, grouping, the email quota and its reserve, strangers' trips and the `ONLY_SEND_TO` allowlist.
+- The organizer allowlist: only accounts you list can create a trip. The Rules tests prove that a listed organizer can, that a verified account outside the list can't, and that invited members keep using their trip.
+- The Apps Script worker: H-1 and one-hour meetup reminders, an H-1 reminder for each Fix plan, alerts when a Fix plan or the meetup changes, invite emails and owner test sends. Each event has its own delivery key, so it goes out once even when two runs overlap. Several changes (or several plans in the next 24 hours) found in one run reach each person as one message per channel. The worker only reads trips owned by the accounts in `OWNER_UIDS`. The worker tests cover overlapping runs, retries, dead push tokens, grouping, the email quota and its reserve, strangers' trips and the `ONLY_SEND_TO` allowlist.
 - Two-account live sync, Jakarta and Bangkok time zones, splits with rounding, settlements, and offline behaviour.
 
 Needs your Google account (steps below):
@@ -108,15 +109,32 @@ npm run build
 npx firebase deploy --only hosting,firestore:rules,firestore:indexes
 ```
 
-The app is then live at `https://<project-id>.web.app`. Sign up there with your own email, verify it, and create the trip. Invite friends from **Rombongan** by email. An invite is accepted only by a signed-in, verified account with that exact address (letter case doesn't matter).
+The app is then live at `https://<project-id>.web.app`. Sign up there with your own email and verify it. Then add yourself as an organizer (next section) before you create the trip. Invite friends from **Rombongan** by email. An invite is accepted only by a signed-in, verified account with that exact address (letter case doesn't matter).
 
 To ship an update, run `npm run build` and deploy hosting again. Open apps show "Versi baru sudah siap" and reload only when the person taps it.
 
-### 3. Reminder worker (Google Apps Script)
+### 3. Who can create trips
+
+Anyone can sign up to the app, so two controls keep strangers out. Both are keyed by Firebase uid, so no email address is written into the repo. Both work on Spark.
+
+**Organizers (Firestore Rules).** A trip can only be created by a verified account that has a document at `organizers/<uid>`. Everyone else can still sign up, accept invites and use the trips they were invited to, but the app hides "Buat trip" for them and explains that an organizer has to invite them.
+
+1. Sign up in the app and verify your email.
+2. Firebase console → **Authentication** → Users. Copy the **User UID** of your account.
+3. **Firestore Database** → Data → **Start collection**. Collection ID `organizers`, document ID the uid you copied. Add any field, for example `note` (string) `saya`. Save.
+4. Reload the app. "Buat trip" appears on the trip list.
+
+To let a friend start their own trips, add a document for their uid the same way. Delete the document to take that right away; trips they already own keep working. Members you invite never need an entry.
+
+The list can only be changed in the Firebase console, which isn't bound by the Rules. The app can read only the signed-in person's own entry, and no account can list, add or edit entries. The rules ship with the normal deploy (`firestore:rules` above), so nothing else needs deploying.
+
+**Reminder worker (`OWNER_UIDS`).** The worker mails from your Gmail and reads Firestore as you, outside the Rules. It only reads trips owned by the uids in its `OWNER_UIDS` script property (next section). Put the same uid(s) there as in `organizers`. A trip owned by anyone else gets no reminders and its members are never read or messaged, even if someone got a trip in some other way.
+
+### 4. Reminder worker (Google Apps Script)
 
 The worker runs every 10 minutes under your Google account. It reads Firestore and sends push (FCM HTTP v1) and email (MailApp). It authenticates as you through Google OAuth, so it bypasses the Firestore Rules. Keep the script private and don't share edit access.
 
-Anyone can sign up to the app and create a trip, and the worker mails from your Gmail. So it only reads trips whose owner is listed in `OWNER_UIDS`; a stranger's trip, its members and its invites are never read or messaged.
+The worker mails from your Gmail, so it only reads trips whose owner is listed in `OWNER_UIDS` (see "Who can create trips" above); a stranger's trip, its members and its invites are never read or messaged.
 
 1. With the same Gmail that owns the Firebase project, create a project at https://script.google.com.
 2. Copy in `apps-script/Core.js`, `FirestoreRest.js`, `Send.js` and `Main.js`. Under Project Settings, turn on **Show "appsscript.json" manifest file**, then replace its contents with `apps-script/appsscript.json`. That file sets the time zone to Asia/Jakarta and lists the scopes:
@@ -137,7 +155,7 @@ Anyone can sign up to the app and create a trip, and the worker mails from your 
    | --- | --- |
    | `FIREBASE_PROJECT_ID` | your project ID |
    | `APP_URL` | `https://<project-id>.web.app` |
-   | `OWNER_UIDS` | required. Your own uid, from Firebase console → Authentication → Users (the User UID column of the account you signed up with in step 2). Comma-separated if a friend also owns trips. Without it every run stops with an error. |
+   | `OWNER_UIDS` | required. Your own uid, from Firebase console → Authentication → Users (the User UID column of the account you signed up with in step 2). Use the same uid(s) as your `organizers` documents. Comma-separated if a friend also owns trips. Without it every run stops with an error. |
    | `ONLY_SEND_TO` | your own email for now; comma-separated emails or uids |
    | `TEST_TRIP_ID`, `TEST_RECIPIENT_UID`, `TEST_CHANNEL` | only for `sendTestToConfiguredUser`; channel is `push`, `email` or `both` |
 
@@ -149,7 +167,7 @@ Anyone can sign up to the app and create a trip, and the worker mails from your 
 
 Find a member's uid in Firebase console → Authentication → Users, or in Firestore under `trips/<tripId>/members`.
 
-### 4. Drive links for tickets and photos
+### 5. Drive links for tickets and photos
 
 The app stores links only, never files. Every Drive link is treated as private:
 

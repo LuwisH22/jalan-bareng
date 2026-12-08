@@ -78,6 +78,12 @@ describe('meetup reminders', () => {
     expect(first[0].body).toContain('Terminal 3 CGK');
     expect(first[0].link).toBe(`${APP}/t/t1`);
   });
+  it('says "Hari ini" when the meetup is later the same day in its own zone', () => {
+    // 02.00 WIB on Saturday, meetup 07.00 WIB the same Saturday: still inside the H-1 window.
+    const out = plan(snapshot(), AT - 5 * H);
+    expect(out[0].kind).toBe('h1');
+    expect(out[0].title).toBe('Hari ini kumpul: Bangkok Januari');
+  });
   it('plans nothing before the H-1 window opens', () => {
     expect(plan(snapshot(), AT - 25 * H)).toEqual([]);
   });
@@ -147,15 +153,29 @@ describe('email quota', () => {
   });
 });
 
-describe('fixed plans the next day', () => {
+describe('fixed plans in the next 24 hours', () => {
   const item = (over: Record<string, unknown> = {}) => ({ id: 'i1', title: 'Wat Arun', status: 'fix', startAtMs: AT + 13 * H, tz: 'Asia/Bangkok', location: 'Bangkok Yai', version: 1, ...over });
   const now = AT; // meetup is behind us, so only item reminders are in play
   it('reminds everyone going about a Fix plan between 24 and 2 hours ahead', () => {
     const out = plan(snapshot({ items: [item()] }), now);
     expect(out.map((d) => [d.kind, d.uid, d.channel])).toEqual([['item_h1', 'raka', 'push'], ['item_h1', 'dewi', 'email']]);
-    expect(out[0].title).toBe('Besok: Wat Arun');
+    // 07.00 WIB Saturday now, plan at 20.00 Bangkok time the same Saturday.
+    expect(out[0].title).toBe('Hari ini: Wat Arun');
     expect(out[0].body).toBe('Bangkok Januari: Sab, 16 Jan 2027 · 20.00 GMT+7 di Bangkok Yai.');
     expect(out[0].link).toBe(`${APP}/t/t1/jadwal`);
+  });
+  it('says "Besok" only when the plan falls on the next calendar day in its own zone', () => {
+    // 03.00 Sunday in Bangkok, 20 hours after now.
+    const out = plan(snapshot({ items: [item({ startAtMs: AT + 20 * H })] }), now);
+    expect(out[0].title).toBe('Besok: Wat Arun');
+  });
+  it('judges "today" in the plan zone, not the device or server zone', () => {
+    // 23.30 Friday in Jakarta is already 01.30 Saturday in Tokyo; a plan at 10.00 Saturday Tokyo is "Hari ini" there.
+    const nowJkt = Date.UTC(2027, 0, 15, 16, 30);
+    const out = plan(snapshot({ items: [item({ startAtMs: Date.UTC(2027, 0, 16, 1, 0), tz: 'Asia/Tokyo' })] }), nowJkt);
+    expect(out.find((d) => d.kind === 'item_h1')!.title).toBe('Hari ini: Wat Arun');
+    // The meetup at 07.00 WIB is judged in Jakarta, where it is still Friday night.
+    expect(out.find((d) => d.kind === 'h1')!.title).toBe('Besok kumpul: Bangkok Januari');
   });
   it('an item saved without a zone falls back to the trip zone instead of failing the run', () => {
     const out = plan(snapshot({ tz: 'Asia/Tokyo', items: [item({ tz: undefined })] }), now);
@@ -215,7 +235,7 @@ describe('grouping', () => {
     const g = group(plan(snapshot({ notices: [notice('n1', 1, 'Satu', 'meetup_change')] }), AT - 29 * H))[0];
     expect(compose(g)).toEqual({ title: 'Titik kumpul berubah: Bangkok Januari', body: 'Satu', link: `${APP}/t/t1` });
   });
-  it('several plans tomorrow become one "Besok" message, in time order', () => {
+  it('several plans later today become one "Hari ini" message, in time order', () => {
     const items = [
       { id: 'b', title: 'Makan malam', status: 'fix', startAtMs: AT + 13 * H, tz: 'Asia/Jakarta', location: '', version: 1 },
       { id: 'a', title: 'Wat Arun', status: 'fix', startAtMs: AT + 10 * H, tz: 'Asia/Jakarta', location: '', version: 1 },
@@ -223,8 +243,24 @@ describe('grouping', () => {
     const groups = group(plan(snapshot({ items }), AT));
     expect(groups.map((g) => [g[0].uid, g.length])).toEqual([['raka', 2], ['dewi', 2]]);
     const msg = compose(groups[0]);
-    expect(msg.title).toBe('Besok: 2 agenda di Bangkok Januari');
+    expect(msg.title).toBe('Hari ini: 2 agenda di Bangkok Januari');
     expect(msg.body).toBe('Wat Arun: Sab, 16 Jan 2027 · 17.00 WIB\nMakan malam: Sab, 16 Jan 2027 · 20.00 WIB');
+  });
+  it('several plans tomorrow become one "Besok" message', () => {
+    const items = [
+      { id: 'a', title: 'Wat Arun', status: 'fix', startAtMs: AT + 18 * H, tz: 'Asia/Jakarta', location: '', version: 1 },
+      { id: 'b', title: 'Pasar apung', status: 'fix', startAtMs: AT + 20 * H, tz: 'Asia/Jakarta', location: '', version: 1 },
+    ];
+    expect(compose(group(plan(snapshot({ items }), AT))[0]).title).toBe('Besok: 2 agenda di Bangkok Januari');
+  });
+  it('a group spanning today and tomorrow gets a title that is true for both', () => {
+    const items = [
+      { id: 'a', title: 'Makan malam', status: 'fix', startAtMs: AT + 13 * H, tz: 'Asia/Jakarta', location: '', version: 1 },
+      { id: 'b', title: 'Pasar apung', status: 'fix', startAtMs: AT + 20 * H, tz: 'Asia/Jakarta', location: '', version: 1 },
+    ];
+    const msg = compose(group(plan(snapshot({ items }), AT))[0]);
+    expect(msg.title).toBe('2 agenda dalam 24 jam ke depan di Bangkok Januari');
+    expect(msg.body).toBe('Makan malam: Sab, 16 Jan 2027 · 20.00 WIB\nPasar apung: Min, 17 Jan 2027 · 03.00 WIB');
   });
   it('meetup reminders, tests and invites are never merged', () => {
     const t = { id: 's1', targetUid: 'raka', channel: 'push', createdAtMs: AT - 23 * H, status: null };

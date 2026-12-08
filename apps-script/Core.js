@@ -49,6 +49,16 @@ function formatWhen(atMs, tz, when) {
   return HARI[p.dow] + ', ' + p.day + ' ' + BULAN[p.month] + ' ' + p.year + ' · ' + p.hm + ' ' + label;
 }
 
+/**
+ * "Hari ini" or "Besok" for an event at most 24 hours away, by calendar date in the event's own
+ * zone: a plan at 20.00 is "Hari ini" when the reminder goes out that morning.
+ */
+function dayWord(atMs, nowMs, tz, when) {
+  var a = when(atMs, tz);
+  var n = when(nowMs, tz);
+  return a.year === n.year && a.month === n.month && a.day === n.day ? 'Hari ini' : 'Besok';
+}
+
 /** Same pattern as plainEmail() in firestore.rules: exactly one address, no list separators. */
 function plainEmail(s) {
   return typeof s === 'string' && /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(s);
@@ -147,7 +157,7 @@ function planDeliveries(snapshot, nowMs, deps) {
           tripName: trip.name,
           ref: 'target',
           version: t.version,
-          title: (kind === 'h1' ? 'Besok kumpul: ' : 'Satu jam lagi kumpul: ') + trip.name,
+          title: (kind === 'h1' ? dayWord(t.atMs, nowMs, t.tz, deps.when) + ' kumpul: ' : 'Satu jam lagi kumpul: ') + trip.name,
           body: when + where + (kind === 'h1' ? '. Cek jadwal dan barang bawaan.' : '. Kabari teman kalau kamu sudah OTW.'),
           link: app + '/t/' + trip.id,
         };
@@ -161,14 +171,17 @@ function planDeliveries(snapshot, nowMs, deps) {
     // Fix plans starting in the H-1 window, to everyone going. The item version is in the key,
     // so a rescheduled plan reminds again.
     (trip.items || []).filter(function (it) { return itemDue(it, nowMs); }).forEach(function (it) {
-      var when = formatWhen(it.startAtMs, it.tz || trip.tz || 'Asia/Jakarta', deps.when);
+      var itemTz = it.tz || trip.tz || 'Asia/Jakarta';
+      var when = formatWhen(it.startAtMs, itemTz, deps.when);
+      var day = dayWord(it.startAtMs, nowMs, itemTz, deps.when);
       var base = {
         kind: 'item_h1',
         tripId: trip.id,
         tripName: trip.name,
         ref: it.id,
         version: it.version || 0,
-        title: 'Besok: ' + it.title,
+        day: day,
+        title: day + ': ' + it.title,
         body: trip.name + ': ' + when + (it.location ? ' di ' + it.location : '') + '.',
         line: it.title + ': ' + when,
         sortMs: it.startAtMs,
@@ -274,9 +287,15 @@ function composeMessage(ds) {
   var lines = sorted.slice(0, GROUP_LINES).map(function (d) { return d.line || d.body; });
   if (sorted.length > GROUP_LINES) lines.push('dan ' + (sorted.length - GROUP_LINES) + ' lainnya');
   var name = ds[0].tripName;
-  var title = ds[0].kind === 'item_h1'
-    ? 'Besok: ' + ds.length + ' agenda di ' + name
-    : ds.length + ' perubahan di jadwal ' + name;
+  var title;
+  if (ds[0].kind === 'item_h1') {
+    var sameDay = ds.every(function (d) { return d.day === ds[0].day; });
+    title = sameDay
+      ? ds[0].day + ': ' + ds.length + ' agenda di ' + name
+      : ds.length + ' agenda dalam 24 jam ke depan di ' + name;
+  } else {
+    title = ds.length + ' perubahan di jadwal ' + name;
+  }
   var schedule = sorted.filter(function (d) { return /\/jadwal$/.test(d.link); })[0];
   return { title: title, body: lines.join('\n'), link: (schedule || sorted[0]).link };
 }

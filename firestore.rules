@@ -16,6 +16,12 @@ service cloud.firestore {
       return s is string && s == s.lower() && s.matches('^[^@\\s,;<>]+@[^@\\s,;<>]+\\.[^@\\s,;<>]+$');
     }
 
+    // Only accounts listed in organizers/{uid} may start a trip. The list is edited in the
+    // Firebase console (console writes skip these Rules); members join through invites instead.
+    function isOrganizer() {
+      return signedIn() && exists(/databases/$(database)/documents/organizers/$(me()));
+    }
+
     function tripPath(t) { return /databases/$(database)/documents/trips/$(t); }
     function memberPath(t, uid) { return /databases/$(database)/documents/trips/$(t)/members/$(uid); }
     function invitePath(t, id) { return /databases/$(database)/documents/trips/$(t)/invites/$(id); }
@@ -48,6 +54,11 @@ service cloud.firestore {
       allow list: if verified() && existing().emailLower == myEmail();
     }
 
+    match /organizers/{uid} {
+      allow get: if signedIn() && me() == uid;
+      allow list, write: if false;
+    }
+
     // Written only by the Apps Script worker through IAM; clients never see it.
     match /dispatch/{key} {
       allow read, write: if false;
@@ -56,6 +67,7 @@ service cloud.firestore {
     match /trips/{tripId} {
       allow get: if isMember(tripId);
       allow create: if verified()
+        && isOrganizer()
         && willBeMine('ownerUid')
         && incoming().archived == false
         && getAfter(memberPath(tripId, me())).data.role == 'owner';
@@ -65,6 +77,7 @@ service cloud.firestore {
 
       function ownerBootstrap(d) {
         return verified()
+          && isOrganizer()
           && !exists(tripPath(tripId))
           && getAfter(tripPath(tripId)).data.ownerUid == me()
           && d.role == 'owner'
