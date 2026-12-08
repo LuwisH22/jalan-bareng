@@ -12,7 +12,10 @@ import type { User } from 'firebase/auth';
 import { getDb } from '../firebase/app';
 import { normalizeEmail } from '../lib/email';
 import { targetChange } from '../lib/target';
-import { formatStub, zonedToInstant } from '../lib/time';
+import { formatStub } from '../lib/time';
+import { meetupInstant } from '../lib/tripForm';
+import type { PhotoValue } from '../ui/PhotoField';
+import { coverRef, mediaPayload } from './media';
 import type { Checkin, ExtraCountdown, Role, Rsvp, Target, TargetKind, Trip } from './types';
 
 export type TargetInput = {
@@ -42,7 +45,7 @@ export function displayNameFor(user: User): string {
 function targetFields(t: TargetInput) {
   return {
     kind: t.kind,
-    at: Timestamp.fromDate(zonedToInstant(t.date, t.time, t.tz)),
+    at: Timestamp.fromDate(meetupInstant(t)),
     tz: t.tz,
     label: t.label.trim(),
     place: t.place.trim(),
@@ -50,8 +53,11 @@ function targetFields(t: TargetInput) {
   };
 }
 
-/** Trip and the creator's owner membership land together, as the Rules require. */
-export async function createTrip(input: TripInput, user: User): Promise<string> {
+/**
+ * Trip, the creator's owner membership and the optional cover photo land together, as the Rules
+ * require. New trips use the gallery cover and the Persiapan flow; the legacy URL cover stays null.
+ */
+export async function createTrip(input: TripInput, user: User, cover: PhotoValue | null): Promise<string> {
   const db = getDb();
   const tripRef = doc(collection(db, 'trips'));
   const target: Target = { ...targetFields(input.target), version: 1 };
@@ -64,7 +70,9 @@ export async function createTrip(input: TripInput, user: User): Promise<string> 
     endDate: input.endDate,
     ownerUid: user.uid,
     archived: false,
-    cover: input.cover,
+    cover: null,
+    ...(cover ? { coverPhoto: { version: Date.now(), width: cover.width, height: cover.height } } : {}),
+    prepRequired: true,
     target,
     extraCountdowns: [],
     fxRates: {},
@@ -81,6 +89,7 @@ export async function createTrip(input: TripInput, user: User): Promise<string> 
     joinedAt: serverTimestamp(),
     inviteId: null,
   });
+  if (cover) batch.set(coverRef(tripRef.id), mediaPayload(cover, { uid: user.uid }));
   await batch.commit();
   return tripRef.id;
 }

@@ -1190,7 +1190,8 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
 
 /* Rows filtered per item render nothing when none match; this note fills the gap. */
 .if-list-empty { margin-top: var(--s3); }
-.rows:not(:empty) + .if-list-empty { display: none; }
+.rows:not(:empty) + .if-list-empty,
+.trip-cards:not(:empty) + .if-list-empty { display: none; }
 
 /* Flex summaries lose the native marker; this keeps the open/closed cue visible. */
 summary { list-style: none; }
@@ -1232,3 +1233,88 @@ select { max-width: 100%; }
   background: var(--paper-sunk);
 }
 .photo-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+/* Trip form -------------------------------------------------------------- */
+
+.form-group {
+  display: grid;
+  gap: var(--s4);
+  margin: 0;
+  padding: var(--s4) 0 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+.form-group > legend { padding: 0; font: 800 18px/1.2 var(--font-display); }
+
+/* The one primary action stays reachable while the form scrolls. It clears the bottom nav in a trip. */
+.form-footer {
+  position: sticky;
+  bottom: calc(var(--nav-h) + var(--safe-bottom));
+  z-index: 5;
+  display: grid;
+  gap: var(--s2);
+  margin: 0 calc(-1 * var(--s4));
+  padding: var(--s3) var(--s4);
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+}
+.app-main.no-nav { padding-bottom: var(--s5); }
+.no-nav .form-footer { bottom: 0; padding-bottom: calc(var(--s3) + var(--safe-bottom)); }
+@media (min-width: 960px) {
+  .form-footer { bottom: 0; }
+}
+
+/* Trip cards ------------------------------------------------------------- */
+
+.trip-cards {
+  display: grid;
+  gap: var(--s3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.trip-card {
+  position: relative;
+  display: grid;
+  align-content: end;
+  min-height: 168px;
+  border-radius: var(--r-card);
+  overflow: hidden;
+  background: var(--green);
+  color: var(--on-photo);
+  text-decoration: none;
+}
+.trip-card:hover { background: var(--green-press); }
+.trip-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.trip-card :focus-visible,
+.trip-card:focus-visible { outline-color: #fff; outline-offset: -4px; }
+
+/*
+ * Scrim sits under the text block, not the whole card, so wrapped names stay covered.
+ * White text over the scrim alone, worst case a pure white photo: 0.9 stop is #2c3934 (12.06:1),
+ * 0.8 stop is #444f4b (8.52:1). Both pass 4.5:1. No photo: white on --green is 10.06:1.
+ */
+.trip-card-body {
+  position: relative;
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s6) var(--s4) var(--s3);
+  background: linear-gradient(to top, rgb(21 35 30 / 0.9) 0%, rgb(21 35 30 / 0.8) calc(100% - var(--s5)), rgb(21 35 30 / 0) 100%);
+}
+.trip-card-name { font: 800 22px/1.2 var(--font-display); overflow-wrap: anywhere; }
+.trip-card-meta { font-size: 15px; line-height: 1.35; }
+.trip-card-open {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: calc(-1 * var(--s2));
+  font-weight: 700;
+  gap: var(--s2);
+}

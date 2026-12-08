@@ -16,9 +16,15 @@ export function isDriveUrl(raw: string): boolean {
   return host === 'drive.google.com' || host === 'docs.google.com';
 }
 
-export function mapsHref(place: string, mapsUrl: string): string | null {
+/**
+ * Buka peta: an explicit saved link wins (older trips); otherwise a Maps search for the place name,
+ * narrowed by the trip destination when given.
+ */
+export function mapsHref(place: string, mapsUrl: string, destination?: string): string | null {
   const saved = safeHttpUrl(mapsUrl);
   if (saved) return saved;
-  const q = place.trim();
-  return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : null;
+  const p = place.trim();
+  if (!p) return null;
+  const d = destination?.trim();
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d ? `${p}, ${d}` : p)}`;
 }

@@ -1,8 +1,10 @@
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
+import { useCoverPhoto } from '../data/media';
 import { useMyMemberships, useOrganizer, usePendingInvites, useTrip } from '../data/hooks';
 import { tripIdFromPath, type Member, type WithId } from '../data/types';
 import { normalizeEmail } from '../lib/email';
+import { safeHttpUrl } from '../lib/links';
 import { formatDateShort } from '../lib/time';
 import { StateBlock } from '../ui/feedback';
 import { AccountMenu } from './TripShell';
@@ -12,18 +14,22 @@ const ROLE_LABEL = { owner: 'Pemilik', admin: 'Admin trip', editor: 'Editor', me
 function TripRow({ m }: { m: WithId<Member> }) {
   const tripId = tripIdFromPath(m.path);
   const trip = useTrip(tripId);
-  if (!trip.data) return null;
   const t = trip.data;
+  // One cover fetch per visible card; the legacy URL cover shows until a gallery photo exists.
+  const photo = useCoverPhoto(tripId, t?.coverPhoto?.version);
+  if (!t) return null;
+  const src = photo.url ?? (t.coverPhoto ? null : safeHttpUrl(t.cover?.url));
   return (
     <li>
-      <Link to={`/t/${tripId}`} className="row-main" style={{ color: 'inherit', textDecoration: 'none' }}>
-        <span className="grow">
-          <span style={{ display: 'block', fontWeight: 700, fontSize: 19 }}>{t.name}</span>
-          <span className="small muted">
+      <Link to={`/t/${tripId}`} className="trip-card">
+        {src && <img src={src} alt="" loading="lazy" decoding="async" />}
+        <span className="trip-card-body">
+          <span className="trip-card-name">{t.name}</span>
+          <span className="trip-card-meta">
             {t.destination} · {formatDateShort(t.startDate)} sampai {formatDateShort(t.endDate)} · {ROLE_LABEL[m.role]}
           </span>
+          <span className="trip-card-open">Buka trip <span aria-hidden="true">›</span></span>
         </span>
-        <span aria-hidden="true">›</span>
       </Link>
     </li>
   );
@@ -95,7 +101,7 @@ export function TripList({ user }: { user: User }) {
               : `Kamu belum ikut trip apa pun. Minta penyelenggara trip mengundang ${user.email ?? 'email ini'}.`
           }
         >
-          <ul className="rows">
+          <ul className="trip-cards">
             {list.map((m) => (
               <ArchivedFilter key={m.id + m.path} m={m} archived={false} />
             ))}
@@ -103,7 +109,7 @@ export function TripList({ user }: { user: User }) {
           <p className="if-list-empty muted">Semua tripmu sudah diarsipkan. Buka arsip di bawah untuk melihatnya.</p>
           <details className="section">
             <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontWeight: 700 }}>Trip yang sudah diarsipkan</summary>
-            <ul className="rows">
+            <ul className="trip-cards">
               {list.map((m) => (
                 <ArchivedFilter key={m.path} m={m} archived />
               ))}
