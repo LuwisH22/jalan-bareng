@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Timestamp } from 'firebase/firestore';
 import type { Booking, Trip, WithId } from '../../src/data/types';
-import { gateAction, obligations, payEditable, payToSend, prepStatus, stalePaid, type PrepStatus } from '../../src/lib/prep';
+import { gateAction, obligations, payEditable, payToSend, prepStatus, stalePaid, type GateContext, type PrepStatus } from '../../src/lib/prep';
 
 const AT = {} as Timestamp;
 const paidBy = (by: string) => ({ at: AT, by });
@@ -141,34 +141,53 @@ describe('prep', () => {
       ...extra,
     });
     const done = status({ paid: 1, complete: true });
+    const before: GateContext = { phase: 'sebelum', serverWaitOver: false };
 
     it('a legacy trip always opens Home', () => {
-      expect(gateAction(status({ applies: false, complete: true }), 'loading', true)).toBe('open');
+      expect(gateAction(status({ applies: false, complete: true }), 'loading', true, before)).toBe('open');
     });
 
     it('waits while bookings load', () => {
-      expect(gateAction(status({ loading: true }), 'loading', true)).toBe('loading');
+      expect(gateAction(status({ loading: true }), 'loading', true, before)).toBe('loading');
     });
 
     it('an online phone waits for the server before acting on a cached "not paid"', () => {
-      expect(gateAction(status({}), 'cache', true)).toBe('loading');
-      expect(gateAction(status({}), 'live', true)).toBe('redirect');
-      expect(gateAction(status({}), 'pending', true)).toBe('redirect');
+      expect(gateAction(status({}), 'cache', true, before)).toBe('loading');
+      expect(gateAction(status({}), 'live', true, before)).toBe('redirect');
+      expect(gateAction(status({}), 'pending', true, before)).toBe('redirect');
     });
 
     it('offline the cache decides', () => {
-      expect(gateAction(status({}), 'cache', false)).toBe('redirect');
-      expect(gateAction(done, 'cache', false)).toBe('open');
+      expect(gateAction(status({}), 'cache', false, before)).toBe('redirect');
+      expect(gateAction(done, 'cache', false, before)).toBe('open');
     });
 
     it('a cached "all paid" opens Home at once', () => {
-      expect(gateAction(done, 'cache', true)).toBe('open');
-      expect(gateAction(done, 'live', true)).toBe('open');
+      expect(gateAction(done, 'cache', true, before)).toBe('open');
+      expect(gateAction(done, 'live', true, before)).toBe('open');
+    });
+
+    it('the gate applies only before departure: from kumpul on, Home opens even with dues unpaid', () => {
+      for (const phase of ['kumpul', 'berlangsung', 'selesai'] as const) {
+        const ctx = { phase, serverWaitOver: false };
+        expect(gateAction(status({}), 'live', true, ctx)).toBe('open');
+        expect(gateAction(status({}), 'cache', false, ctx)).toBe('open');
+        expect(gateAction(status({ loading: true }), 'loading', true, ctx)).toBe('open');
+      }
+      expect(gateAction(status({}), 'live', true, before)).toBe('redirect');
+    });
+
+    it('after the server wait is over, an online cache decides', () => {
+      const over = { phase: 'sebelum' as const, serverWaitOver: true };
+      expect(gateAction(status({}), 'cache', true, over)).toBe('redirect');
+      expect(gateAction(done, 'cache', true, over)).toBe('open');
+      // Nothing read at all yet is still loading: there is no cache to decide with.
+      expect(gateAction(status({ loading: true }), 'loading', true, over)).toBe('loading');
     });
 
     it('a failed read redirects instead of waiting forever', () => {
-      expect(gateAction(status({ loading: true }), 'denied', true)).toBe('redirect');
-      expect(gateAction(status({ loading: true }), 'error', true)).toBe('redirect');
+      expect(gateAction(status({ loading: true }), 'denied', true, before)).toBe('redirect');
+      expect(gateAction(status({ loading: true }), 'error', true, before)).toBe('redirect');
     });
   });
 });

@@ -5,7 +5,7 @@ import { useCoverPhoto } from '../data/media';
 import { saveStatus } from '../data/trips';
 import type { Checkin, Item, Member, Rsvp, WithId } from '../data/types';
 import { mapsHref, safeHttpUrl } from '../lib/links';
-import { gateAction, prepStatus, type PrepStatus } from '../lib/prep';
+import { gateAction, prepStatus, SERVER_WAIT_MS, type PrepStatus } from '../lib/prep';
 import { clampProgress } from '../lib/progress';
 import { nextUpcoming } from '../lib/schedule';
 import { CHECKIN_LABEL, RSVP_LABEL, checkinChoices, normalizeStatus, statusSummary } from '../lib/status';
@@ -291,18 +291,32 @@ function ManagePrep({ prep }: { prep: PrepStatus }) {
   );
 }
 
+/** True once SERVER_WAIT_MS have passed since Home opened this trip. */
+function useServerWaitOver(tripId: string): boolean {
+  const [overFor, setOverFor] = useState<string | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => setOverFor(tripId), SERVER_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [tripId]);
+  return overFor === tripId;
+}
+
 /**
- * New trips open on Persiapan until every required booking is paid; the direct URL follows the same
- * live data. While bookings load nothing of Home shows, and an online phone waits for the server before
- * acting on an older cached "not paid" (see gateAction). Legacy trips (no prepRequired) are never gated.
+ * New trips open on Persiapan until every required booking is paid, but only before departure; the
+ * direct URL follows the same live data. While bookings load nothing of Home shows, and an online phone
+ * waits up to SERVER_WAIT_MS for the server before acting on an older cached "not paid" (see gateAction).
+ * Legacy trips (no prepRequired) are never gated.
  */
 export function Home() {
   const { trip, tripId, members, isManager } = useTripCtx();
   const applies = trip.prepRequired === true;
   const bookings = useBookings(applies ? tripId : undefined);
   const online = useOnline();
+  const nowMs = useNow();
+  const serverWaitOver = useServerWaitOver(tripId);
+  const phase = tripPhase({ targetAt: trip.target.at.toDate(), startDate: trip.startDate, endDate: trip.endDate, tz: trip.tz }, new Date(nowMs));
   const prep = prepStatus(trip, bookings.data, members.map((m) => m.uid));
-  const gate = gateAction(prep, bookings.status, online);
+  const gate = gateAction(prep, bookings.status, online, { phase, serverWaitOver });
   if (gate === 'loading') {
     return (
       <main className="app-main">

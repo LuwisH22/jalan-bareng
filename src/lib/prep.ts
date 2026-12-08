@@ -1,5 +1,6 @@
 import type { SnapStatus } from '../data/store';
 import type { Booking, PayDetail, Trip, WithId } from '../data/types';
+import type { TripPhase } from './time';
 
 /** One member's share of one required booking that they still have to transfer to the payer. */
 export type Obligation = {
@@ -64,17 +65,24 @@ export function prepStatus(trip: Trip, bookings: WithId<Booking>[] | undefined, 
 
 export type GateAction = 'loading' | 'redirect' | 'open';
 
+/** How long an online phone waits for the server before its cached bookings decide the gate. */
+export const SERVER_WAIT_MS = 8000;
+
+/** `phase` is tripPhase(trip, now); `serverWaitOver` turns true SERVER_WAIT_MS after Home opened. */
+export type GateContext = { phase: TripPhase; serverWaitOver: boolean };
+
 /**
- * What Home does with the Persiapan gate. A cache-only snapshot that says "not done" may be an older
- * copy on a trusted phone, so while online it waits for the server instead of sending the person to
- * Persiapan. Offline the cache decides. A failed read never waits forever: it redirects as before.
+ * What Home does with the Persiapan gate. The gate holds only before departure: from the meetup on,
+ * Home is open whatever is still unpaid. A cache-only snapshot that says "not done" may be an older
+ * copy on a trusted phone, so while online it waits for the server, for SERVER_WAIT_MS at most; then,
+ * and always offline, the cache decides. A failed read never waits forever: it redirects as before.
  */
-export function gateAction(prep: PrepStatus, bookingsStatus: SnapStatus, online: boolean): GateAction {
-  if (!prep.applies) return 'open';
+export function gateAction(prep: PrepStatus, bookingsStatus: SnapStatus, online: boolean, ctx: GateContext): GateAction {
+  if (!prep.applies || ctx.phase !== 'sebelum') return 'open';
   const failed = bookingsStatus === 'denied' || bookingsStatus === 'error';
   if (prep.loading && !failed) return 'loading';
   if (prep.complete) return 'open';
-  if (bookingsStatus === 'cache' && online) return 'loading';
+  if (bookingsStatus === 'cache' && online && !ctx.serverWaitOver) return 'loading';
   return 'redirect';
 }
 
