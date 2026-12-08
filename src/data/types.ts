@@ -144,7 +144,6 @@ export type Booking = {
   updatedAt?: Timestamp;
 };
 
-export type PackingItem = { ownerUid: string; title: string; done: boolean; createdAt: Timestamp };
 export type Task = {
   title: string;
   assigneeUid: string | null;
@@ -155,7 +154,6 @@ export type Task = {
   createdBy: string;
   createdAt: Timestamp;
 };
-export type Wish = { title: string; mapsUrl: string; note: string; createdBy: string; createdAt: Timestamp };
 export type Poll = {
   question: string;
   kind: 'date' | 'place' | 'plan';

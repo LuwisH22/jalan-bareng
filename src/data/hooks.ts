@@ -23,7 +23,6 @@ import type {
   Invite,
   Item,
   Member,
-  PackingItem,
   PayDetail,
   Poll,
   Settlement,
@@ -31,7 +30,6 @@ import type {
   Trip,
   UserProfile,
   Vote,
-  Wish,
   WithId,
 } from './types';
 
@@ -112,10 +110,6 @@ export function useTasks(tripId: string | undefined) {
   return useTripCol<Task>(tripId, 'tasks', { limit: 200 });
 }
 
-export function useWishes(tripId: string | undefined) {
-  return useTripCol<Wish>(tripId, 'wishes', { limit: 200 });
-}
-
 export function usePolls(tripId: string | undefined) {
   return useTripCol<Poll>(tripId, 'polls', { limit: 50 });
 }
@@ -135,12 +129,6 @@ export function useInvites(tripId: string | undefined, enabled: boolean) {
 export function useVotes(tripId: string | undefined, pollId: string) {
   return useSnap<WithId<Vote>[]>(tripId ? `votes:${tripId}:${pollId}` : null, () =>
     query(collection(getDb(), 'trips', tripId!, 'polls', pollId, 'votes'), limit(50)),
-  );
-}
-
-export function usePacking(tripId: string | undefined, uid: string | undefined) {
-  return useSnap<WithId<PackingItem>[]>(tripId && uid ? `packing:${tripId}:${uid}` : null, () =>
-    query(collection(getDb(), 'trips', tripId!, 'packing'), where('ownerUid', '==', uid), orderBy('createdAt'), limit(200)),
   );
 }
 

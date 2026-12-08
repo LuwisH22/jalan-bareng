@@ -118,6 +118,13 @@ export function formatDateLong(date: string): string {
   return `${DAY_LONG[weekday]}, ${d} ${MONTH_LONG[m - 1]} ${y}`;
 }
 
+/** "Rab 9" for day chips. */
+export function formatDayChip(date: string): string {
+  const [y, m, d] = parseDate(date);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return `${DAY_SHORT[weekday]} ${d}`;
+}
+
 /** "Sab 16 Jan" for compact day tabs. */
 export function formatDateShort(date: string): string {
   const [y, m, d] = parseDate(date);

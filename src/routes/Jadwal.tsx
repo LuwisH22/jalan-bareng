@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useComments, useItemHistory, useItems } from '../data/hooks';
 import { addComment, createItem, deleteComment, deleteItem, moveItem, pick, updateItem, type ItemInput } from '../data/items';
 import type { Item, ItemStatus, WithId } from '../data/types';
 import { mapsHref } from '../lib/links';
 import { orderBetween } from '../lib/order';
-import { dateRange, dayIndex, formatClock, formatDateLong, formatDateShort, MAX_TRIP_DAYS, todayInTz, tzShortLabel, zonedToInstant } from '../lib/time';
+import { dateRange, dayIndex, formatClock, formatDateLong, formatDayChip, MAX_TRIP_DAYS, todayInTz, tzShortLabel, zonedToInstant } from '../lib/time';
 import { StateBlock, useAction, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
@@ -202,6 +202,50 @@ function ItemDetail({
   );
 }
 
+function DayChips({ days, day, today, onPick }: { days: string[]; day: string; today: string; onPick: (d: string) => void }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const selected = days.indexOf(day);
+
+  useEffect(() => {
+    refs.current[selected]?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  }, [selected]);
+
+  function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, i: number) {
+    const last = days.length - 1;
+    let next: number;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = i === last ? 0 : i + 1;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = i === 0 ? last : i - 1;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = last;
+    else return;
+    e.preventDefault();
+    refs.current[next]?.focus();
+    onPick(days[next]);
+  }
+
+  return (
+    <div className="day-chips" role="tablist" aria-label="Pilih hari">
+      {days.map((d, i) => (
+        <button
+          key={d}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          type="button"
+          role="tab"
+          aria-selected={d === day}
+          aria-current={d === today ? 'date' : undefined}
+          tabIndex={d === day ? 0 : -1}
+          onClick={() => onPick(d)}
+          onKeyDown={(e) => onKeyDown(e, i)}
+        >
+          {formatDayChip(d)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Jadwal() {
   const { trip, tripId, canEdit, actor } = useTripCtx();
   const items = useItems(tripId);
@@ -241,12 +285,23 @@ export function Jadwal() {
     }
   }
 
+  // Past: the item ended (or started, when it has no end), or its whole day is behind us.
+  function isPast(i: WithId<Item>): boolean {
+    if (i.status === 'batal') return false;
+    if (i.date < today) return true;
+    if (i.date > today || !i.startLocal) return false;
+    const end = i.endLocal ? zonedToInstant(i.date, i.endLocal, i.tz) : (i.startAt?.toDate() ?? zonedToInstant(i.date, i.startLocal, i.tz));
+    return end.getTime() < nowMs;
+  }
+
   return (
     <main className="app-main">
       <div className="page-head">
         <h1>Jadwal</h1>
         <div className="chips">
-          <Link className="btn btn-sm" to={`/t/${tripId}/daftar#voting`}>Ide & voting</Link>
+          <Link className="btn btn-sm" to={`/t/${tripId}/daftar#voting`}>
+            <Icon name="vote" size={20} /> Voting
+          </Link>
           {canEdit && list.length > 1 && (
             <button className="btn btn-sm" aria-pressed={arranging} onClick={() => setArranging((a) => !a)}>
               {arranging ? 'Selesai mengatur' : 'Atur urutan'}
@@ -255,49 +310,43 @@ export function Jadwal() {
         </div>
       </div>
 
-      <div className="days" role="tablist" aria-label="Pilih hari">
-        {days.map((d, i) => (
-          <button
-            key={d}
-            role="tab"
-            aria-selected={d === day}
-            onClick={() => setParams({ hari: d }, { replace: true })}
-          >
-            <span className="d-n">H{i + 1}</span>
-            <span>{formatDateShort(d)}</span>
-            {d === today && <span className="d-today">Hari ini</span>}
-          </button>
-        ))}
-      </div>
+      <DayChips days={days} day={day} today={today} onPick={(d) => setParams({ hari: d }, { replace: true })} />
+      <p className="zone-line">
+        {trip.destination} · {tzShortLabel(trip.tz, zonedToInstant(day, '12:00', trip.tz))}
+      </p>
 
       {dayIndex(trip.startDate, trip.endDate) > MAX_TRIP_DAYS && (
         <p className="small muted" style={{ marginBottom: 12 }}>
           Trip ini lebih dari {MAX_TRIP_DAYS} hari. Jadwal hanya menampilkan {MAX_TRIP_DAYS} hari pertama.
         </p>
       )}
-      <h2 style={{ marginBottom: 12 }}>
-        Hari ke-{dayIndex(trip.startDate, day)} · {formatDateLong(day)}
-      </h2>
-      <p className="small muted" style={{ marginBottom: 12 }}>Jam ditulis menurut waktu {trip.destination} ({tzShortLabel(trip.tz, zonedToInstant(day, '12:00', trip.tz))}).</p>
 
       <StateBlock
         status={items.status}
         empty={list.length === 0}
-        emptyText={canEdit ? 'Hari ini masih kosong. Tambah kegiatan pertama, atau ambil dari daftar ide.' : 'Hari ini masih kosong. Editor trip yang mengisi jadwal.'}
+        emptyText={canEdit ? 'Belum ada kegiatan di hari ini.' : 'Belum ada kegiatan di hari ini. Editor trip yang mengisi jadwal.'}
       >
         <ol className="timeline">
-          {list.map((i, idx) => (
-            <li key={i.id} className={`tl-item is-${i.status}`}>
-              <div className="tl-time">
-                {i.startLocal ? formatClock(i.startLocal) : 'Bebas'}
-                {i.endLocal && <span className="tl-end">s/d {formatClock(i.endLocal)}</span>}
-              </div>
-              <div>
-                <button className="tl-open" onClick={() => setOpenId(i.id)}>
-                  <span className="tl-title">{i.title}</span>
-                  {i.location && <span className="tl-meta" style={{ display: 'block' }}>{i.location}</span>}
+          {list.map((i, idx) => {
+            const past = isPast(i);
+            return (
+              <li key={i.id} className={`tl-entry is-${i.status}${past ? ' is-past' : ''}`}>
+                <button type="button" className="tl-row" onClick={() => setOpenId(i.id)}>
+                  <span className="tl-time">
+                    {i.startLocal ? formatClock(i.startLocal) : 'Bebas'}
+                    {i.endLocal && <span className="tl-end">s/d {formatClock(i.endLocal)}</span>}
+                  </span>
+                  <span className="tl-body">
+                    <span className="tl-title">{i.title}</span>
+                    {i.location && <span className="tl-meta">{i.location}</span>}
+                    {i.status !== 'fix' && <span className={`status-word ${i.status}`}>{STATUS_LABEL[i.status]}</span>}
+                  </span>
+                  {past && (
+                    <span className="tl-check" role="img" aria-label="Sudah lewat">
+                      <Icon name="check" size={20} />
+                    </span>
+                  )}
                 </button>
-                {i.status !== 'fix' && <span className={`status-word ${i.status}`}>{STATUS_LABEL[i.status]}</span>}
                 {arranging && (
                   <div className="tl-tools">
                     <button className="icon-btn" disabled={idx === 0 || move.busy} onClick={() => shift(idx, -1)} aria-label={`Naikkan ${i.title}`}>
@@ -320,17 +369,19 @@ export function Jadwal() {
                     </select>
                   </div>
                 )}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       </StateBlock>
       {move.error && <p className="error-text" role="alert">{move.error}</p>}
 
       {canEdit && (
-        <button className="btn btn-primary" style={{ marginTop: 24 }} onClick={() => setAdding(true)}>
-          <Icon name="plus" size={20} /> Tambah kegiatan
-        </button>
+        <div className="fab-bar">
+          <button className="btn btn-primary" onClick={() => setAdding(true)}>
+            <Icon name="plus" size={20} /> Kegiatan
+          </button>
+        </div>
       )}
 
       <Sheet open={adding} title="Kegiatan baru" onClose={() => setAdding(false)}>

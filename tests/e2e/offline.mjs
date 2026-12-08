@@ -64,10 +64,10 @@ try {
 
     // Saving offline finishes instead of hanging on "Menyimpan".
     await page.goto(`${BASE}/t/demo-bangkok/daftar`);
-    await page.getByLabel('Barang baru').fill('Charger cadangan');
-    await page.getByRole('button', { name: 'Tambah', exact: true }).first().click();
+    await page.getByLabel('Tugas baru').fill('Charger cadangan');
+    await page.getByRole('button', { name: 'Tambah tugas', exact: true }).click();
     await page.getByText('Tersimpan di perangkat ini, dikirim saat sinyal kembali').waitFor({ timeout: 8000 });
-    if ((await page.getByLabel('Barang baru').inputValue()) !== '') throw new Error('the form was not cleared');
+    if ((await page.getByLabel('Tugas baru').inputValue()) !== '') throw new Error('the form was not cleared');
     await page.getByText('Charger cadangan').waitFor();
     await ctx.close();
   });

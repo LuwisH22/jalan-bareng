@@ -106,7 +106,7 @@ try {
   await step('two editors add activities at the same time and both see both', async () => {
     await Promise.all([owner.page.goto(`${BASE}/t/demo-bangkok/jadwal`), teman.page.goto(`${BASE}/t/demo-bangkok/jadwal`)]);
     const add = async (page, title) => {
-      await page.getByRole('button', { name: 'Tambah kegiatan' }).click();
+      await page.getByRole('button', { name: 'Kegiatan', exact: true }).click();
       await page.getByLabel('Kegiatan', { exact: true }).fill(title);
       await page.getByRole('button', { name: 'Simpan' }).click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
@@ -155,10 +155,10 @@ try {
   // From here the second phone is Dewi, a plain member of the seeded trip.
   const dewi = teman;
 
-  await step('owner opens a poll, a member votes live, the winner goes into the schedule', async () => {
+  await step('owner opens a poll, a member votes live, the owner closes it', async () => {
     const o = owner.page;
     await Promise.all([o.goto(`${BASE}/t/demo-bangkok/daftar`), dewi.page.goto(`${BASE}/t/demo-bangkok/daftar`)]);
-    await o.getByRole('button', { name: 'Buat voting' }).click();
+    await o.getByRole('button', { name: 'Voting', exact: true }).click();
     const sheet = o.getByRole('dialog');
     await sheet.getByLabel('Pertanyaan').fill(`Makan malam ${stamp}`);
     await sheet.getByLabel('Pilihan, satu per baris').fill(`Som Tam ${stamp}\nJay Fai ${stamp}`);
@@ -168,13 +168,9 @@ try {
     await dewi.page.getByLabel(`Jay Fai ${stamp}`).click();
     const row = o.locator('.rows li', { hasText: `Jay Fai ${stamp}` });
     await row.getByText('Dewi').waitFor({ timeout: 10000 });
-    await row.getByRole('button', { name: 'Masukkan' }).click();
-    await o.getByRole('dialog').getByLabel('Jam (opsional)').fill('19:30');
-    await o.getByRole('button', { name: 'Masukkan dan tutup voting' }).click();
-    await dewi.page.getByText('Selesai, sudah masuk jadwal').waitFor({ timeout: 10000 });
+    await o.locator('li', { hasText: `Makan malam ${stamp}` }).getByRole('button', { name: 'Tutup voting' }).click();
+    await dewi.page.locator('li', { hasText: `Makan malam ${stamp}` }).getByText('Voting ditutup').waitFor({ timeout: 10000 });
     assert.equal(await dewi.page.getByLabel(`Jay Fai ${stamp}`).isDisabled(), true);
-    await dewi.page.goto(`${BASE}/t/demo-bangkok/jadwal`);
-    await dewi.page.locator('.tl-title', { hasText: `Jay Fai ${stamp}` }).waitFor();
   });
 
   await step('owner records an uneven custom split and the member sees their debt live', async () => {

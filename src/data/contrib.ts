@@ -8,12 +8,11 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
-  writeBatch,
 } from 'firebase/firestore';
 import { getDb } from '../firebase/app';
 import { zonedToInstant } from '../lib/time';
-import type { Actor, ItemInput } from './items';
-import type { AlbumLink, Booking, BudgetLine, Expense, Poll, Task, Wish } from './types';
+import type { Actor } from './items';
+import type { AlbumLink, Booking, BudgetLine, Expense, Poll, Task } from './types';
 
 const col = (tripId: string, name: string) => collection(getDb(), 'trips', tripId, name);
 const ref = (tripId: string, name: string, id: string) => doc(getDb(), 'trips', tripId, name, id);
@@ -35,19 +34,7 @@ export function deleteBooking(tripId: string, id: string) {
   return deleteDoc(ref(tripId, 'bookings', id));
 }
 
-/* Packing (private) and tasks (shared) ------------------------------------ */
-
-export function addPacking(tripId: string, uid: string, title: string) {
-  return addDoc(col(tripId, 'packing'), { ownerUid: uid, title: title.trim(), done: false, createdAt: serverTimestamp() });
-}
-
-export function togglePacking(tripId: string, id: string, done: boolean) {
-  return updateDoc(ref(tripId, 'packing', id), { done });
-}
-
-export function deletePacking(tripId: string, id: string) {
-  return deleteDoc(ref(tripId, 'packing', id));
-}
+/* Tasks (shared) ------------------------------------------------------------ */
 
 export function addTask(tripId: string, input: Pick<Task, 'title' | 'assigneeUid' | 'dueDate'>, actor: Actor) {
   return addDoc(col(tripId, 'tasks'), {
@@ -69,15 +56,7 @@ export function deleteTask(tripId: string, id: string) {
   return deleteDoc(ref(tripId, 'tasks', id));
 }
 
-/* Wishlist and polls ------------------------------------------------------- */
-
-export function addWish(tripId: string, input: Pick<Wish, 'title' | 'mapsUrl' | 'note'>, actor: Actor) {
-  return addDoc(col(tripId, 'wishes'), { ...input, title: input.title.trim(), createdBy: actor.uid, createdAt: serverTimestamp() });
-}
-
-export function deleteWish(tripId: string, id: string) {
-  return deleteDoc(ref(tripId, 'wishes', id));
-}
+/* Polls --------------------------------------------------------------------- */
 
 export function createPoll(tripId: string, input: Pick<Poll, 'question' | 'kind' | 'options'>, actor: Actor) {
   return addDoc(col(tripId, 'polls'), {
@@ -100,31 +79,6 @@ export function closePoll(tripId: string, pollId: string) {
 
 export function deletePoll(tripId: string, pollId: string) {
   return deleteDoc(ref(tripId, 'polls', pollId));
-}
-
-/** The winning option becomes an itinerary item and the poll closes, atomically. */
-export async function insertWinner(tripId: string, pollId: string, item: ItemInput, order: number, actor: Actor) {
-  const db = getDb();
-  const itemRef = doc(col(tripId, 'items'));
-  const batch = writeBatch(db);
-  batch.set(itemRef, {
-    ...item,
-    order,
-    startAt: item.startLocal ? toTimestamp(item.date, item.startLocal, item.tz) : null,
-    version: 1,
-    updatedBy: actor.uid,
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(ref(tripId, 'polls', pollId), { status: 'closed', insertedItemId: itemRef.id });
-  batch.set(doc(col(tripId, 'activity')), {
-    uid: actor.uid,
-    name: actor.name,
-    itemId: itemRef.id,
-    summary: `${actor.name} memasukkan hasil voting "${item.title}" ke jadwal`,
-    at: serverTimestamp(),
-  });
-  await batch.commit();
-  return itemRef.id;
 }
 
 /* Money ---------------------------------------------------------------------- */

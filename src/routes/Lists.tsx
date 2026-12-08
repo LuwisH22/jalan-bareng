@@ -1,67 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useItems, usePacking, usePolls, useTasks, useVotes, useWishes } from '../data/hooks';
-import {
-  addPacking,
-  addTask,
-  addWish,
-  closePoll,
-  createPoll,
-  deletePacking,
-  deletePoll,
-  deleteTask,
-  deleteWish,
-  insertWinner,
-  setTaskDone,
-  setVote,
-  togglePacking,
-} from '../data/contrib';
+import { usePolls, useTasks, useVotes } from '../data/hooks';
+import { addTask, closePoll, createPoll, deletePoll, deleteTask, setTaskDone, setVote } from '../data/contrib';
 import type { Poll, WithId } from '../data/types';
-import { mapsHref } from '../lib/links';
-import { orderBetween } from '../lib/order';
-import { dateRange, formatDateLong, formatDateShort } from '../lib/time';
+import { formatDateShort } from '../lib/time';
 import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
+import { Progress } from '../ui/Progress';
 import { Sheet } from '../ui/Sheet';
 import { useTripCtx } from './TripShell';
-
-function Packing() {
-  const { tripId, me } = useTripCtx();
-  const packing = usePacking(tripId, me.uid);
-  const [title, setTitle] = useState('');
-  const add = useAction(() => addPacking(tripId, me.uid, title));
-  const list = packing.data ?? [];
-  const done = list.filter((p) => p.done).length;
-  return (
-    <section aria-labelledby="pack-h">
-      <div className="section-head">
-        <h2 id="pack-h">Barang bawaan</h2>
-        <span className="small nums">{list.length ? `${done}/${list.length}` : ''}</span>
-      </div>
-      <p className="small muted" style={{ marginBottom: 12 }}>Daftar pribadi. Teman tidak bisa melihatnya.</p>
-      <StateBlock status={packing.status} empty={list.length === 0} emptyText="Belum ada barang. Mulai dari paspor, charger, obat pribadi.">
-        <ul className="rows">
-          {list.map((p) => (
-            <li key={p.id}>
-              <div className="row-main">
-                <label className="check grow">
-                  <input type="checkbox" checked={p.done} onChange={(e) => togglePacking(tripId, p.id, e.target.checked)} />
-                  <span style={p.done ? { textDecoration: 'line-through', color: 'var(--ink-soft)' } : undefined}>{p.title}</span>
-                </label>
-                <button className="icon-btn" aria-label={`Hapus ${p.title}`} onClick={() => deletePacking(tripId, p.id)}><Icon name="close" size={20} /></button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </StateBlock>
-      <form className="row-main" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (title.trim() && (await add.run())) setTitle(''); }}>
-        <label htmlFor="pack-new" className="visually-hidden">Barang baru</label>
-        <input id="pack-new" className="grow" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Tambah barang" />
-        <button className="btn" disabled={!title.trim() || add.busy}>Tambah</button>
-      </form>
-    </section>
-  );
-}
 
 function Tasks() {
   const { tripId, members, actor, canEdit, me, nameOf } = useTripCtx();
@@ -75,30 +22,36 @@ function Tasks() {
   const done = list.filter((t) => t.done).length;
 
   return (
-    <section className="section" aria-labelledby="task-h">
+    <section aria-labelledby="task-h">
       <div className="section-head">
-        <h2 id="task-h">Tugas bersama</h2>
-        <span className="small nums">{list.length ? `${done} dari ${list.length} beres` : ''}</span>
+        <h2 id="task-h">Tugas</h2>
       </div>
-      {list.length > 0 && <div className="progress" style={{ marginBottom: 12 }} aria-hidden="true"><span style={{ width: `${(done / list.length) * 100}%` }} /></div>}
-      <StateBlock status={tasks.status} empty={list.length === 0} emptyText="Belum ada tugas. Contoh: tukar uang, beli SIM card, cek visa.">
-        <ul className="rows">
+      {list.length > 0 && <Progress value={done} max={list.length} suffix="beres" />}
+      <StateBlock status={tasks.status} empty={list.length === 0} emptyText="Belum ada tugas. Tambah yang pertama di bawah.">
+        <ul className="rows" style={{ marginTop: 12 }}>
           {list.map((t) => {
             const mayToggle = canEdit || t.createdBy === me.uid || t.assigneeUid === me.uid;
+            const meta = [
+              t.assigneeUid ? nameOf(t.assigneeUid) : 'Siapa saja',
+              t.dueDate ? `paling lambat ${formatDateShort(t.dueDate)}` : null,
+              t.done && t.doneBy ? `dicentang ${nameOf(t.doneBy)}` : null,
+            ].filter(Boolean).join(' · ');
             return (
               <li key={t.id}>
                 <div className="row-main">
-                  <label className="check grow">
-                    <input type="checkbox" checked={t.done} disabled={!mayToggle} onChange={(e) => toggle.run(t.id, e.target.checked)} />
-                    <span>
-                      <span style={t.done ? { textDecoration: 'line-through', color: 'var(--ink-soft)' } : undefined}>{t.title}</span>
-                      <span className="small muted" style={{ display: 'block' }}>
-                        {t.assigneeUid ? nameOf(t.assigneeUid) : 'Siapa saja'}
-                        {t.dueDate ? ` · paling lambat ${formatDateShort(t.dueDate)}` : ''}
-                        {t.done && t.doneBy ? ` · dicentang ${nameOf(t.doneBy)}` : ''}
-                      </span>
-                    </span>
-                  </label>
+                  <input
+                    id={`tk-${t.id}`}
+                    className="task-check"
+                    type="checkbox"
+                    checked={t.done}
+                    disabled={!mayToggle}
+                    aria-describedby={`tk-m-${t.id}`}
+                    onChange={(e) => toggle.run(t.id, e.target.checked)}
+                  />
+                  <div className="grow">
+                    <label htmlFor={`tk-${t.id}`} className={`task-label${t.done ? ' is-done' : ''}`}>{t.title}</label>
+                    <span id={`tk-m-${t.id}`} className="small muted">{meta}</span>
+                  </div>
                   {(canEdit || t.createdBy === me.uid) && (
                     <button className="icon-btn" aria-label={`Hapus tugas ${t.title}`} onClick={() => deleteTask(tripId, t.id)}><Icon name="close" size={20} /></button>
                   )}
@@ -133,89 +86,21 @@ function Tasks() {
   );
 }
 
-function Wishes() {
-  const { tripId, actor, canEdit, me, nameOf } = useTripCtx();
-  const wishes = useWishes(tripId);
-  const [title, setTitle] = useState('');
-  const [mapsUrl, setMapsUrl] = useState('');
-  const add = useAction(() => addWish(tripId, { title, mapsUrl, note: '' }, actor));
-  const list = wishes.data ?? [];
-  return (
-    <section className="section" aria-labelledby="wish-h">
-      <h2 id="wish-h">Ide tempat & kegiatan</h2>
-      <p className="small muted" style={{ margin: '8px 0 12px' }}>Simpan dulu di sini. Kalau perlu diputuskan bareng, buat voting.</p>
-      <StateBlock status={wishes.status} empty={list.length === 0} emptyText="Belum ada ide.">
-        <ul className="rows">
-          {list.map((w) => {
-            const maps = mapsHref(w.title, w.mapsUrl);
-            return (
-              <li key={w.id}>
-                <div className="row-main">
-                  <span className="grow">
-                    {w.title}
-                    <span className="small muted" style={{ display: 'block' }}>dari {nameOf(w.createdBy)}</span>
-                  </span>
-                  {maps && <a className="btn btn-sm" href={maps} target="_blank" rel="noreferrer">Maps</a>}
-                  {(canEdit || w.createdBy === me.uid) && (
-                    <button className="icon-btn" aria-label={`Hapus ide ${w.title}`} onClick={() => deleteWish(tripId, w.id)}><Icon name="close" size={20} /></button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </StateBlock>
-      <form className="form" style={{ marginTop: 12 }} onSubmit={async (e) => { e.preventDefault(); if (title.trim() && (await add.run())) { setTitle(''); setMapsUrl(''); } }}>
-        <div className="field">
-          <label htmlFor="wish-new">Ide baru</label>
-          <input id="wish-new" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="wish-maps">Tautan Maps (opsional)</label>
-          <input id="wish-maps" type="url" value={mapsUrl} onChange={(e) => setMapsUrl(e.target.value)} />
-        </div>
-        <button className="btn" disabled={!title.trim() || add.busy}>Simpan ide</button>
-      </form>
-    </section>
-  );
-}
-
 function PollCard({ poll, onRemove, removing }: { poll: WithId<Poll>; onRemove: (id: string) => Promise<boolean>; removing: boolean }) {
-  const { tripId, me, canEdit, members, nameOf, trip, actor } = useTripCtx();
+  const { tripId, me, canEdit, members, nameOf } = useTripCtx();
   const votes = useVotes(tripId, poll.id);
-  const items = useItems(tripId);
   const close = useAction(() => closePoll(tripId, poll.id), 'Voting ditutup');
-  const [inserting, setInserting] = useState<string | null>(null);
-  const days = dateRange(trip.startDate, trip.endDate);
-  const [day, setDay] = useState(days[0]);
-  const [time, setTime] = useState('');
   const list = votes.data ?? [];
   const mine = list.find((v) => v.uid === me.uid)?.optionIds ?? [];
   const count = (id: string) => list.filter((v) => v.optionIds.includes(id));
   const top = Math.max(0, ...poll.options.map((o) => count(o.id).length));
   const vote = useAction((ids: string[]) => setVote(tripId, poll.id, me.uid, ids));
-  const insert = useAction(async () => {
-    const opt = poll.options.find((o) => o.id === inserting)!;
-    const date = poll.kind === 'date' && opt.date && days.includes(opt.date) ? opt.date : day;
-    const sameDay = (items.data ?? []).filter((i) => i.date === date);
-    return insertWinner(tripId, poll.id, {
-      title: poll.kind === 'date' ? poll.question : opt.label,
-      date,
-      startLocal: time || null,
-      endLocal: null,
-      tz: trip.tz,
-      location: poll.kind === 'place' ? opt.label : '',
-      mapsUrl: opt.mapsUrl ?? '',
-      notes: `Hasil voting: ${poll.question}`,
-      status: 'fix',
-    }, orderBetween(sameDay.at(-1)?.order ?? null, null), actor);
-  }, 'Masuk ke jadwal');
   const open = poll.status === 'open';
 
   return (
     <li className="stub" style={{ listStyle: 'none' }}>
       <h3>{poll.question}</h3>
-      <p className="small muted">{open ? `Voting terbuka · ${list.length} dari ${members.length} sudah memilih · boleh pilih lebih dari satu` : poll.insertedItemId ? 'Selesai, sudah masuk jadwal' : 'Voting ditutup'}</p>
+      <p className="small muted">{open ? `${list.length} dari ${members.length} sudah memilih · boleh lebih dari satu` : poll.insertedItemId ? 'Selesai, sudah masuk jadwal' : 'Voting ditutup'}</p>
       <ul className="rows" style={{ marginTop: 12 }}>
         {poll.options.map((o) => {
           const voters = count(o.id);
@@ -237,10 +122,7 @@ function PollCard({ poll, onRemove, removing }: { poll: WithId<Poll>; onRemove: 
                     </span>
                   </span>
                 </label>
-                <strong className="nums" aria-label={`${voters.length} suara${leading ? ', terbanyak' : ''}`}>{voters.length}{leading ? ' ✓' : ''}</strong>
-                {canEdit && !poll.insertedItemId && voters.length > 0 && (
-                  <button className="btn btn-sm" onClick={() => setInserting(o.id)}>Masukkan</button>
-                )}
+                <strong className="nums" aria-label={`${voters.length} suara${leading ? ', terbanyak' : ''}`}>{voters.length}</strong>
               </div>
             </li>
           );
@@ -264,25 +146,6 @@ function PollCard({ poll, onRemove, removing }: { poll: WithId<Poll>; onRemove: 
         </div>
       )}
       {close.error && <p className="error-text" role="alert">Voting belum bisa ditutup. {close.error}</p>}
-      <Sheet open={inserting !== null} title="Masukkan ke jadwal" onClose={() => setInserting(null)}>
-        <form className="form" onSubmit={async (e) => { e.preventDefault(); if (await insert.run()) setInserting(null); }}>
-          <p>{poll.options.find((o) => o.id === inserting)?.label}</p>
-          {!(poll.kind === 'date') && (
-            <div className="field">
-              <label htmlFor={`pd-${poll.id}`}>Hari</label>
-              <select id={`pd-${poll.id}`} value={day} onChange={(e) => setDay(e.target.value)}>
-                {days.map((d, i) => <option key={d} value={d}>Hari ke-{i + 1}, {formatDateLong(d)}</option>)}
-              </select>
-            </div>
-          )}
-          <div className="field">
-            <label htmlFor={`pt-${poll.id}`}>Jam (opsional)</label>
-            <input id={`pt-${poll.id}`} type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-          </div>
-          {insert.error && <p className="error-text">{insert.error}</p>}
-          <button className="btn btn-primary" disabled={insert.busy}>Masukkan dan tutup voting</button>
-        </form>
-      </Sheet>
     </li>
   );
 }
@@ -341,9 +204,9 @@ function Polls() {
     <section className="section" id="voting" aria-labelledby="poll-h">
       <div className="section-head">
         <h2 id="poll-h">Voting</h2>
-        {canEdit && <button className="btn btn-sm" onClick={() => setCreating(true)}>Buat voting</button>}
+        {canEdit && <button className="btn btn-sm" onClick={() => setCreating(true)}><Icon name="plus" size={20} /> Voting</button>}
       </div>
-      <StateBlock status={polls.status} empty={list.length === 0} emptyText={canEdit ? 'Belum ada voting. Buat untuk memilih tanggal, tempat, atau rencana.' : 'Belum ada voting dari editor.'}>
+      <StateBlock status={polls.status} empty={list.length === 0} emptyText={canEdit ? 'Belum ada voting.' : 'Belum ada voting dari editor.'}>
         <ul style={{ display: 'grid', gap: 16, padding: 0, margin: 0 }}>
           {list.map((p) => <PollCard key={p.id} poll={p} onRemove={remove.run} removing={remove.busy} />)}
         </ul>
@@ -364,17 +227,11 @@ export function Lists() {
   return (
     <main className="app-main">
       <div className="page-head">
-        <h1>Persiapan & voting</h1>
+        <h1>Tugas & voting</h1>
       </div>
       <div className="split-2">
-        <div>
-          <Tasks />
-          <Polls />
-        </div>
-        <div>
-          <Packing />
-          <Wishes />
-        </div>
+        <Tasks />
+        <Polls />
       </div>
     </main>
   );
