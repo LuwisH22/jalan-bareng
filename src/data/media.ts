@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   Bytes,
-  deleteDoc,
   doc,
   getDoc,
-  increment,
   serverTimestamp,
   writeBatch,
   type DocumentReference,
@@ -36,12 +34,15 @@ export function receiptRef(tripId: string, expenseId: string) {
   return doc(getDb(), 'trips', tripId, 'expenses', expenseId, 'private', 'receipt');
 }
 
-/** Replaces the cover photo and bumps `coverPhoto.version` so every client refetches once. */
+/**
+ * Replaces the cover photo. `coverPhoto.version` is a timestamp, so it keeps rising across a remove
+ * and re-add and every client refetches once.
+ */
 export async function saveCover(tripId: string, photo: PhotoBytes, actor: Actor): Promise<void> {
   const batch = writeBatch(getDb());
   batch.set(coverRef(tripId), mediaPayload(photo, actor));
   batch.update(doc(getDb(), 'trips', tripId), {
-    coverPhoto: { version: increment(1), width: photo.width, height: photo.height },
+    coverPhoto: { version: Date.now(), width: photo.width, height: photo.height },
   });
   await batch.commit();
 }
@@ -51,10 +52,6 @@ export async function removeCover(tripId: string): Promise<void> {
   batch.delete(coverRef(tripId));
   batch.update(doc(getDb(), 'trips', tripId), { coverPhoto: null });
   await batch.commit();
-}
-
-export async function removeReceipt(tripId: string, expenseId: string): Promise<void> {
-  await deleteDoc(receiptRef(tripId, expenseId));
 }
 
 export type MediaStatus = 'idle' | 'loading' | 'ready' | 'missing' | 'error';
@@ -93,6 +90,8 @@ function useMediaUrl(ref: () => DocumentReference, key: string | null, enabled: 
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
+      // Never keep a revoked URL in state, or a returning key would render it.
+      setState({ key: null, url: null, status: 'idle' });
     };
     // `ref` closes over the same values that make up `key`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
