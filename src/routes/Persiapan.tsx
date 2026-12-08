@@ -270,7 +270,7 @@ export function Persiapan() {
           <span className="hint">Home baru terbuka setelah semua booking di sini lunas.</span>
         </section>
       )}
-      {isManager && status.applies && (
+      {isOwner && status.applies && (
         <section className="section">
           <button
             className="btn btn-quiet btn-sm"

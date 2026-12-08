@@ -5,6 +5,7 @@ import { deleteRequiredBooking, saveRequiredBooking, type RequiredBookingInput }
 import type { Booking, PayDetail, WithId } from '../data/types';
 import { safeHttpUrl } from '../lib/links';
 import { amountToInput, CURRENCIES, parseAmount } from '../lib/money';
+import { payEditable, payToSend } from '../lib/prep';
 import { zonedParts } from '../lib/time';
 import { useAction } from '../ui/feedback';
 import { Sheet } from '../ui/Sheet';
@@ -42,7 +43,9 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
   const [payEdit, setPayEdit] = useState<PayDetail | null>(null);
   const pay = usePayDetail(tripId, booking?.id ?? null, booking !== null);
   const payShown = payEdit ?? { account: pay.data?.account ?? '', note: pay.data?.note ?? '' };
-  const payWaiting = booking !== null && payEdit === null && pay.status === 'loading';
+  // On edit the fields stay locked until the stored detail is known; a failed load is never overwritten.
+  const payLocked = !payEditable(booking !== null, pay.status);
+  const payFailed = booking !== null && (pay.status === 'error' || pay.status === 'denied');
 
   const [ref, setRef] = useState(booking?.ref ?? '');
   const [date, setDate] = useState(start?.date ?? '');
@@ -102,8 +105,9 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
       currency,
       shares,
     };
-    // New booking: send pay only when filled. Edit: send what was typed, even empty (that clears it).
-    const p = booking ? payEdit : payEdit && (payEdit.account || payEdit.note) ? payEdit : null;
+    // New booking: send pay only when filled. Edit: send what was typed, even empty (that clears it),
+    // and nothing at all when the stored detail could not be loaded.
+    const p = payToSend(booking !== null, pay.status, payEdit);
     if (await save.run(input, p)) onDone();
   }
 
@@ -177,15 +181,19 @@ function BookingForm({ booking, onDone }: { booking: WithId<Booking> | null; onD
           id="pb-account"
           autoComplete="off"
           value={payShown.account}
-          disabled={payWaiting}
+          disabled={payLocked}
           onChange={(e) => editPay('account', e.target.value)}
           aria-describedby="pb-account-hint"
         />
-        <span className="hint" id="pb-account-hint">Hanya terlihat oleh yang bayar, member booking ini, dan admin.</span>
+        {payFailed ? (
+          <span className="error-text" id="pb-account-hint">Cara bayar gagal dimuat, jadi tidak diubah. Coba lagi saat online.</span>
+        ) : (
+          <span className="hint" id="pb-account-hint">Hanya terlihat oleh yang bayar, member booking ini, dan admin.</span>
+        )}
       </div>
       <div className="field">
         <label htmlFor="pb-note">Catatan cara bayar</label>
-        <textarea id="pb-note" value={payShown.note ?? ''} disabled={payWaiting} maxLength={500} onChange={(e) => editPay('note', e.target.value)} placeholder="Contoh: BCA a.n. Raka" />
+        <textarea id="pb-note" value={payShown.note ?? ''} disabled={payLocked} maxLength={500} onChange={(e) => editPay('note', e.target.value)} placeholder="Contoh: BCA a.n. Raka" />
       </div>
       <details>
         <summary className="label" style={{ display: 'flex', alignItems: 'center', minHeight: 44, cursor: 'pointer' }}>Detail tiket (opsional)</summary>

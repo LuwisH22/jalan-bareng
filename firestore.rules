@@ -83,10 +83,13 @@ service cloud.firestore {
         && incoming().archived == false
         && getAfter(memberPath(tripId, me())).data.role == 'owner';
       // ownerUid never changes: the reminder worker trusts it to pick which trips it may mail for.
-      // coverPhoto follows canEdit like the rest of the trip; prepRequired is for managers only.
+      // coverPhoto follows canEdit like the rest of the trip. Managers turn prepRequired on; only the
+      // owner turns it off, so a delegated admin cannot open Home with nothing paid.
       allow update: if unchanged('ownerUid')
         && (isOwner(tripId) || (canEdit(tripId) && unchanged('archived')))
-        && (unchanged('prepRequired') || (isManager(tripId) && incoming().prepRequired is bool));
+        && (unchanged('prepRequired')
+          || (incoming().prepRequired == true && isManager(tripId))
+          || (incoming().prepRequired == false && isOwner(tripId)));
 
       function ownerBootstrap(d) {
         return verified()

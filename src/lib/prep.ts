@@ -1,4 +1,4 @@
-import type { Booking, Trip, WithId } from '../data/types';
+import type { Booking, PayDetail, Trip, WithId } from '../data/types';
 
 /** One member's share of one required booking that they still have to transfer to the payer. */
 export type Obligation = {
@@ -64,4 +64,20 @@ export function prepStatus(trip: Trip, bookings: WithId<Booking>[] | undefined, 
 /** Paid entries of members no longer selected; an edit removes them in the same write. */
 export function stalePaid(paid: Booking['paid'], shares: Record<string, number>): string[] {
   return Object.keys(paid ?? {}).filter((uid) => !(uid in shares));
+}
+
+export type PayLoadStatus = 'idle' | 'loading' | 'ok' | 'missing' | 'denied' | 'error';
+
+/** Editing a booking: the pay fields open only once the stored detail is known (loaded or absent). */
+export function payEditable(isEdit: boolean, status: PayLoadStatus): boolean {
+  return !isEdit || status === 'ok' || status === 'missing';
+}
+
+/**
+ * What the booking sheet sends as `pay`. null leaves the stored pay doc unchanged, so a detail that
+ * failed to load is never overwritten with blanks. A new booking sends pay only when something was typed.
+ */
+export function payToSend(isEdit: boolean, status: PayLoadStatus, typed: PayDetail | null): PayDetail | null {
+  if (!isEdit) return typed && (typed.account || typed.note) ? typed : null;
+  return payEditable(isEdit, status) ? typed : null;
 }

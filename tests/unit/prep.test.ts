@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Timestamp } from 'firebase/firestore';
 import type { Booking, Trip, WithId } from '../../src/data/types';
-import { obligations, prepStatus, stalePaid } from '../../src/lib/prep';
+import { obligations, payEditable, payToSend, prepStatus, stalePaid } from '../../src/lib/prep';
 
 const AT = {} as Timestamp;
 const paidBy = (by: string) => ({ at: AT, by });
@@ -106,5 +106,27 @@ describe('prep', () => {
   it('editing keeps paid only for members still selected', () => {
     expect(stalePaid({ a: paidBy('o'), b: paidBy('o') }, { a: 100, c: 100 })).toEqual(['b']);
     expect(stalePaid(undefined, { a: 100 })).toEqual([]);
+  });
+
+  it('pay fields are editable on edit only once the stored pay detail is known', () => {
+    expect(payEditable(false, 'idle')).toBe(true);
+    expect(payEditable(true, 'ok')).toBe(true);
+    expect(payEditable(true, 'missing')).toBe(true);
+    expect(payEditable(true, 'loading')).toBe(false);
+    expect(payEditable(true, 'error')).toBe(false);
+    expect(payEditable(true, 'denied')).toBe(false);
+  });
+
+  it('a pay detail that failed to load is never overwritten', () => {
+    const typed = { account: '', note: 'x' };
+    expect(payToSend(true, 'error', typed)).toBeNull();
+    expect(payToSend(true, 'denied', typed)).toBeNull();
+    expect(payToSend(true, 'loading', typed)).toBeNull();
+    expect(payToSend(true, 'ok', null)).toBeNull();
+    expect(payToSend(true, 'ok', { account: '', note: '' })).toEqual({ account: '', note: '' });
+    expect(payToSend(true, 'missing', { account: '0081', note: '' })).toEqual({ account: '0081', note: '' });
+    expect(payToSend(false, 'idle', null)).toBeNull();
+    expect(payToSend(false, 'idle', { account: '', note: '' })).toBeNull();
+    expect(payToSend(false, 'idle', { account: '0081', note: '' })).toEqual({ account: '0081', note: '' });
   });
 });

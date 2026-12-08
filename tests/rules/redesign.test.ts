@@ -317,8 +317,16 @@ describe('trip cover and prep', () => {
   it('prepRequired can be changed by managers only, editors cannot', async () => {
     await assertFails(updateDoc(doc(db('e'), 'trips/t1'), { prepRequired: false }));
     await assertFails(updateDoc(doc(db('m'), 'trips/t1'), { prepRequired: false }));
-    await assertSucceeds(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: false }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { prepRequired: false }));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1'), { prepRequired: true }));
     await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { prepRequired: true }));
     await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1'), { name: 'Lombok Maret' }));
+  });
+
+  it('an admin turns prepRequired on but only the owner turns it off', async () => {
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: false }));
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: 'off' }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { prepRequired: false }));
+    await assertSucceeds(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: true }));
   });
 });
