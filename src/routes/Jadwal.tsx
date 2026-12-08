@@ -8,6 +8,7 @@ import { orderBetween } from '../lib/order';
 import { dateRange, dayIndex, formatClock, formatDateLong, formatDayChip, MAX_TRIP_DAYS, todayInTz, tzShortLabel, zonedToInstant } from '../lib/time';
 import { StateBlock, useAction, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
+import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
 import { useNow } from '../ui/useNow';
@@ -65,11 +66,13 @@ function ItemForm({
       </div>
       <div className="field">
         <span className="label" id="i-status-l">Status</span>
-        <div className="seg" role="group" aria-labelledby="i-status-l">
-          {(Object.keys(STATUS_LABEL) as ItemStatus[]).map((s) => (
-            <button type="button" key={s} aria-pressed={v.status === s} onClick={() => set('status', s)}>{STATUS_LABEL[s]}</button>
-          ))}
-        </div>
+        <Segmented
+          fit
+          label="Status"
+          value={v.status}
+          options={(Object.keys(STATUS_LABEL) as ItemStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+          onChange={(s) => set('status', s)}
+        />
         <span className="hint">Wacana masih ide. Perubahan jam pada kegiatan Fix dikabarkan ke rombongan.</span>
       </div>
       <div className="field">

@@ -12,12 +12,15 @@ export function Segmented<T extends string>({
   options,
   onChange,
   disabled = false,
+  fit = false,
 }: {
   label: string;
   value: T | null;
   options: SegmentedOption<T>[];
   onChange: (value: T) => void;
   disabled?: boolean;
+  /** Content-width group for a few short options; the default fills its row. */
+  fit?: boolean;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const checkedIndex = options.findIndex((o) => o.value === value);
@@ -37,7 +40,7 @@ export function Segmented<T extends string>({
   }
 
   return (
-    <div className="segmented" role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
+    <div className={fit ? 'segmented seg-fit' : 'segmented'} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
       {options.map((o, i) => (
         <button
           key={o.value}

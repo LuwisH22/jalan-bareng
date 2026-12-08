@@ -360,6 +360,10 @@ input[type='time']:focus-within {
 
 .segmented button { flex: 1 1 0; min-width: 0; padding: 0 var(--s2); }
 
+/* Content-width variant: the group is as wide as its options, left-aligned under its label. */
+.segmented.seg-fit { display: inline-flex; justify-self: start; max-width: 100%; }
+.segmented.seg-fit button { flex: 0 0 auto; padding: 0 var(--s3); border-radius: 10px; white-space: nowrap; }
+
 .seg button:hover,
 .segmented button:hover { background: var(--rule); }
 
