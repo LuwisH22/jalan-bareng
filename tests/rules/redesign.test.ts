@@ -135,6 +135,16 @@ describe('trip admins', () => {
     await assertFails(updateDoc(doc(db('m'), 'trips/t1/members/m'), { role: 'admin' }));
     await assertFails(updateDoc(doc(db('m'), 'trips/t1/members/n'), { role: 'editor' }));
   });
+
+  it('an admin cannot demote the owner or remove anyone; the owner removes others', async () => {
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1/members/o'), { role: 'member' }));
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1/members/o'), { role: 'admin' }));
+    await assertFails(deleteDoc(doc(db('a'), 'trips/t1/members/m')));
+    await assertFails(deleteDoc(doc(db('a'), 'trips/t1/members/o')));
+    await assertFails(deleteDoc(doc(db('a'), 'trips/t1/members/e')));
+    await assertSucceeds(deleteDoc(doc(db('o'), 'trips/t1/members/m')));
+    await assertSucceeds(deleteDoc(doc(db('o'), 'trips/t1/members/a')));
+  });
 });
 
 describe('bookings and payments', () => {
@@ -216,6 +226,26 @@ describe('bookings and payments', () => {
     await assertSucceeds(del.commit());
   });
 
+  it('booking pay strings are capped: account 64, note 500', async () => {
+    const path = 'trips/t1/bookings/b1/private/pay';
+    await assertSucceeds(setDoc(doc(db('a'), path), { account: '1'.repeat(64), note: 'n'.repeat(500) }));
+    await assertFails(setDoc(doc(db('a'), path), { account: '1'.repeat(65), note: '' }));
+    await assertFails(setDoc(doc(db('a'), path), { account: '1', note: 'n'.repeat(501) }));
+  });
+
+  it('a non-required booking without payer or shares saves; members still cannot write it', async () => {
+    const plain = booking({ required: false, payerUid: null, shares: {}, paid: {}, forUids: ['m'], driveUrl: 'https://drive.google.com/x' });
+    await assertSucceeds(setDoc(doc(db('a'), 'trips/t1/bookings/lain'), plain));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1/bookings/lain'), { title: 'Sewa motor', updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/bookings/lain2'), plain));
+    // A required booking switched to non-required in one batch, its pay detail removed.
+    const d = db('a');
+    const b = writeBatch(d);
+    b.update(doc(d, 'trips/t1/bookings/b1'), { required: false, payerUid: null, shares: {}, paid: {}, updatedAt: serverTimestamp() });
+    b.delete(doc(d, 'trips/t1/bookings/b1/private/pay'));
+    await assertSucceeds(b.commit());
+  });
+
   it('legacy booking without required/shares stays readable by members', async () => {
     await seed(async (d) => {
       await setDoc(doc(d, 'trips/t1/bookings/old'), { type: 'flight', title: 'LOP-CGK', forUids: ['m'], createdBy: 'm' });
@@ -294,6 +324,61 @@ describe('expense private docs', () => {
     await assertSucceeds(clear.commit());
     // Now m is the payer and sets their own number.
     await assertSucceeds(setDoc(doc(db('m'), pay), { account: '0099' }));
+  });
+
+  it('a payer change must take the old pay doc with it', async () => {
+    const pay = 'trips/t1/expenses/e1/private/pay';
+    // e paid e1 and wrote an account; handing e1 to someone else while the number stays is refused.
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/e1'), { payerUid: 'm', version: 2, hasAccount: true }));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/e1'), { payerUid: 'm', version: 2, hasAccount: false }));
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1/expenses/e1'), { payerUid: 'n', version: 2 }));
+    // Without a pay doc the payer changes freely.
+    await assertSucceeds(updateDoc(doc(db('n'), 'trips/t1/expenses/e2'), { payerUid: 'm', version: 2 }));
+
+    // n pays e1 now and has a number on it. The editor takes over as payer: keeping n's number is
+    // refused, replacing it with their own in the same batch is allowed.
+    await seed(async (d) => {
+      await updateDoc(doc(d, 'trips/t1/expenses/e1'), { payerUid: 'n', participants: ['m', 'e', 'n'] });
+      await setDoc(doc(d, pay), { account: '5555' });
+    });
+    const de = db('e');
+    await assertFails(updateDoc(doc(de, 'trips/t1/expenses/e1'), { payerUid: 'e', version: 2 }));
+    const toSelf = writeBatch(de);
+    toSelf.update(doc(de, 'trips/t1/expenses/e1'), { payerUid: 'e', version: 2, hasAccount: true });
+    toSelf.set(doc(de, pay), { account: '0081' });
+    await assertSucceeds(toSelf.commit());
+  });
+
+  it('expense account is capped at 64 characters', async () => {
+    const pay = 'trips/t1/expenses/e1/private/pay';
+    await assertSucceeds(setDoc(doc(db('e'), pay), { account: '1'.repeat(64) }));
+    await assertFails(setDoc(doc(db('e'), pay), { account: '1'.repeat(65) }));
+  });
+
+  it('private docs go with the expense for its creator or an editor; a stranger cannot delete them', async () => {
+    await seed(async (d) => {
+      // Created by m, paid by n: m is the creator only, e an editor outside it.
+      await setDoc(doc(d, 'trips/t1/expenses/e6'), expense({ createdBy: 'm', payerUid: 'n', participants: ['n', 'm'], shares: { n: 150000, m: 150000 } }));
+      await setDoc(doc(d, 'trips/t1/expenses/e6/private/pay'), { account: '0011' });
+      await setDoc(doc(d, 'trips/t1/expenses/e6/private/receipt'), media('m'));
+      await setDoc(doc(d, 'trips/t1/expenses/e7'), expense({ createdBy: 'n', payerUid: 'n', participants: ['n'], shares: { n: 300000 } }));
+      await setDoc(doc(d, 'trips/t1/expenses/e7/private/pay'), { account: '0022' });
+      await setDoc(doc(d, 'trips/t1/expenses/e7/private/receipt'), media('n'));
+    });
+    const remove = (who: Who, id: string) => {
+      const d = db(who);
+      const b = writeBatch(d);
+      b.delete(doc(d, `trips/t1/expenses/${id}/private/pay`));
+      b.delete(doc(d, `trips/t1/expenses/${id}/private/receipt`));
+      b.delete(doc(d, `trips/t1/expenses/${id}`));
+      return b.commit();
+    };
+    await assertFails(deleteDoc(doc(db('x'), 'trips/t1/expenses/e6/private/pay')));
+    await assertFails(deleteDoc(doc(db('x'), 'trips/t1/expenses/e6/private/receipt')));
+    await assertFails(remove('x', 'e6'));
+    await assertFails(deleteDoc(doc(db('m'), 'trips/t1/expenses/e7/private/receipt')));
+    await assertSucceeds(remove('m', 'e6'));
+    await assertSucceeds(remove('e', 'e7'));
   });
 
   it('an edit replaces the account and removes the receipt together with the expense update', async () => {
@@ -395,10 +480,26 @@ describe('trip cover and prep', () => {
     await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1'), { name: 'Lombok Maret' }));
   });
 
-  it('an admin turns prepRequired on but only the owner turns it off', async () => {
+  it('only the owner turns prepRequired on or off; an admin cannot opt a legacy trip in', async () => {
     await assertFails(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: false }));
-    await assertFails(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: 'off' }));
+    await assertFails(updateDoc(doc(db('o'), 'trips/t1'), { prepRequired: 'off' }));
     await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { prepRequired: false }));
-    await assertSucceeds(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: true }));
+    // A legacy trip has no prepRequired at all.
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/legacy'), { name: 'Lama', ownerUid: 'o', archived: false, tz: 'Asia/Makassar' });
+      for (const [uid, role] of Object.entries(roles)) await setDoc(doc(d, `trips/legacy/members/${uid}`), member(uid, role));
+    });
+    await assertFails(updateDoc(doc(db('a'), 'trips/legacy'), { prepRequired: true }));
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: true }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/legacy'), { prepRequired: true }));
+    await assertSucceeds(updateDoc(doc(db('a'), 'trips/legacy'), { name: 'Lama sekali' }));
+  });
+
+  it('the owner still creates a new trip with prepRequired true', async () => {
+    const d = db('o');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t3'), { name: 'Baru', ownerUid: 'o', archived: false, prepRequired: true });
+    b.set(doc(d, 'trips/t3/members/o'), member('o', 'owner'));
+    await assertSucceeds(b.commit());
   });
 });

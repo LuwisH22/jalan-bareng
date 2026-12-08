@@ -83,13 +83,11 @@ service cloud.firestore {
         && incoming().archived == false
         && getAfter(memberPath(tripId, me())).data.role == 'owner';
       // ownerUid never changes: the reminder worker trusts it to pick which trips it may mail for.
-      // coverPhoto follows canEdit like the rest of the trip. Managers turn prepRequired on; only the
-      // owner turns it off, so a delegated admin cannot open Home with nothing paid.
+      // coverPhoto follows canEdit like the rest of the trip. Only the owner turns prepRequired on or
+      // off: an admin can neither open Home with nothing paid nor lock a live legacy trip behind it.
       allow update: if unchanged('ownerUid')
         && (isOwner(tripId) || (canEdit(tripId) && unchanged('archived')))
-        && (unchanged('prepRequired')
-          || (incoming().prepRequired == true && isManager(tripId))
-          || (incoming().prepRequired == false && isOwner(tripId)));
+        && (unchanged('prepRequired') || (incoming().prepRequired is bool && isOwner(tripId)));
 
       function ownerBootstrap(d) {
         return verified()
@@ -213,8 +211,8 @@ service cloud.firestore {
           allow create, update: if docId == 'pay'
             && isManager(tripId)
             && incoming().keys().hasOnly(['account', 'note'])
-            && incoming().account is string
-            && incoming().get('note', '') is string;
+            && incoming().account is string && incoming().account.size() <= 64
+            && incoming().get('note', '') is string && incoming().get('note', '').size() <= 500;
           allow delete: if docId == 'pay' && isManager(tripId);
         }
       }
@@ -232,6 +230,17 @@ service cloud.firestore {
         allow update, delete: if canEdit(tripId) || (isMember(tripId) && isMine('uid'));
       }
       match /expenses/{id} {
+        function expensePayPath() {
+          return /databases/$(database)/documents/trips/$(tripId)/expenses/$(id)/private/pay;
+        }
+        // A new payer never inherits the old payer's account number: the old pay doc goes in the same
+        // batch, or the new payer replaces it with their own (only the payer may write it, see below).
+        function payerChangeOk() {
+          return unchanged('payerUid')
+            || !existsAfter(expensePayPath())
+            || !exists(expensePayPath())
+            || getAfter(expensePayPath()).data.account != get(expensePayPath()).data.account;
+        }
         allow read: if isMember(tripId);
         allow create: if isMember(tripId)
           && willBeMine('createdBy')
@@ -241,7 +250,8 @@ service cloud.firestore {
           && (canEdit(tripId) || isMine('createdBy') || isMine('payerUid'))
           && unchanged('createdBy')
           && incoming().version == existing().version + 1
-          && incoming().amountMinor is int && incoming().amountMinor > 0;
+          && incoming().amountMinor is int && incoming().amountMinor > 0
+          && payerChangeOk();
         allow delete: if isMember(tripId) && (canEdit(tripId) || isMine('createdBy'));
       }
       // Receipt photo and payer account of one expense. Writes read the expense after the batch,
@@ -264,6 +274,7 @@ service cloud.firestore {
           && (docId == 'receipt'
             ? mediaOk(incoming())
             : incoming().keys().hasOnly(['account']) && incoming().account is string
+              && incoming().account.size() <= 64
               // The account is the payer's own: only the payer (after the batch) writes it.
               && getAfter(expensePath()).data.payerUid == me());
         // Checked against the expense before the batch, so it can go together with the expense.

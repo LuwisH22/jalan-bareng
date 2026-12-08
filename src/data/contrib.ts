@@ -143,8 +143,9 @@ export async function updateExpense(
     const current = snap.data() as Expense & { updatedBy?: string };
     if (current.version !== baseVersion) throw new EditConflict(current.updatedBy ?? '');
     const flags: Partial<Expense> = {};
-    // The account is the payer's: a new payer never inherits the old payer's number.
-    const account = extras.account === 'keep' && current.payerUid !== input.payerUid && current.hasAccount ? null : extras.account;
+    // The account is the payer's: a new payer never inherits the old payer's number. The Rules refuse
+    // a payer change that leaves the old pay doc in place, so it goes even when hasAccount says none.
+    const account = extras.account === 'keep' && current.payerUid !== input.payerUid ? null : extras.account;
     if (account !== 'keep') {
       if (account) tx.set(expensePayRef(tripId, id), { account });
       else tx.delete(expensePayRef(tripId, id));
