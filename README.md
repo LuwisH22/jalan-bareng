@@ -111,8 +111,9 @@ The trip cover ("Foto trip") and the expense receipt ("Foto struk") are re-encod
 - **Akun** lists every account that has signed in, with name and email. **Admin** means the account can create trips (it has an `organizers/<uid>` entry); **Member** means it only joins trips it is invited to. One tap saves the change. Your own row can't be changed there, so you can't lock yourself out of creating trips.
 - These are app-wide. The roles inside a trip (owner, Admin trip, editor, member) are separate and unchanged.
 - **Hapus trip** deletes a trip and everything in it for everyone, after typing the trip name. The app admin finds it on each trip in Admin aplikasi and in Atur trip; a trip's owner finds it in Atur trip. It runs in the browser in batches with a progress bar; if it stops halfway (for example the connection drops), Coba lagi finishes the rest.
-- An app admin can list trips and their contents to delete them, but can't read account numbers, receipt photos or item breakdowns: those are deleted by id without being read.
-- Each account writes its own name and email into `users/<uid>` when it signs in, which is where the Akun list comes from. An account that hasn't signed in since then shows up once it does.
+- A deletion first marks the trip as being deleted. Only then do the Rules let the owner or an app admin list and delete everything in it; outside a deletion they keep their usual rights. Members of a trip being deleted see "Trip ini sedang dihapus" and nothing else; the owner and app admins see "Lanjutkan hapus" to finish a deletion that stopped.
+- During a deletion an app admin can list the trip's contents to find what to delete, but can't read account numbers, receipt photos or item breakdowns: those are deleted by id without being read.
+- Each account writes its own name and email into `users/<uid>` when it signs in, which is where the Akun list comes from. The Rules only accept the account's own sign-in email there; when two accounts share a name, the email leads the row. An account that hasn't signed in since then shows its uid until it does.
 
 ### Removed from the UI
 

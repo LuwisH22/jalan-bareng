@@ -4,6 +4,7 @@ import { clearTripDeletion, startTripDeletion, useTripDeletion, type TripDeletio
 import { useToast } from '../ui/feedback';
 import { Progress } from '../ui/Progress';
 import { Sheet } from '../ui/Sheet';
+import { useOnline } from '../ui/useOnline';
 
 /** Case and extra spaces do not matter; the words do. */
 function sameName(typed: string, name: string): boolean {
@@ -19,6 +20,7 @@ function failure(e: unknown): string {
 }
 
 function DeletionStatus({ job }: { job: TripDeletion }) {
+  const online = useOnline();
   if (job.status === 'error') {
     return (
       <p className="error-text" role="alert">
@@ -29,6 +31,8 @@ function DeletionStatus({ job }: { job: TripDeletion }) {
   return (
     <div role="status" aria-live="polite">
       {job.total === 0 ? <p className="loading-line">Mengumpulkan isi trip…</p> : <Progress label="Menghapus" value={job.done} max={job.total} />}
+      {/* A batch already sent waits for the connection instead of failing; say so rather than stall silently. */}
+      {!online && <p className="small muted">Menunggu koneksi…</p>}
     </div>
   );
 }
@@ -42,12 +46,15 @@ export function DeleteTripSheet({
   onClose,
   tripId,
   tripName,
+  resume = false,
   onDone,
 }: {
   open: boolean;
   onClose: () => void;
   tripId: string;
   tripName: string;
+  /** The trip is already marked as being deleted: finish without asking for the name again. */
+  resume?: boolean;
   onDone?: () => void;
 }) {
   const job = useTripDeletion(tripId);
@@ -56,7 +63,7 @@ export function DeleteTripSheet({
   const hintId = useId();
   const running = job?.status === 'running';
   const failed = job?.status === 'error';
-  const ready = failed || sameName(typed, tripName);
+  const ready = failed || resume || sameName(typed, tripName);
 
   useEffect(() => {
     if (job?.status !== 'done') return;
@@ -82,7 +89,7 @@ export function DeleteTripSheet({
       onClose={close}
       footer={
         <button type="submit" form={`${fieldId}-form`} className="btn btn-danger btn-wide" disabled={!ready || running}>
-          {running ? 'Menghapus…' : failed ? 'Coba lagi' : 'Hapus trip'}
+          {running ? 'Menghapus…' : failed ? 'Coba lagi' : resume ? 'Lanjutkan hapus' : 'Hapus trip'}
         </button>
       }
     >
@@ -91,7 +98,8 @@ export function DeleteTripSheet({
           Semua isi <strong>{tripName}</strong> ikut terhapus untuk semua orang: jadwal, booking, patungan, dan foto. Tidak
           bisa dibatalkan.
         </p>
-        {!job && (
+        {!job && resume && <p className="muted">Penghapusan trip ini belum selesai.</p>}
+        {!job && !resume && (
           <div className="field">
             <label htmlFor={fieldId}>Nama trip</label>
             <input
@@ -112,7 +120,10 @@ export function DeleteTripSheet({
   );
 }
 
-/** Shown in place of a trip while it is being deleted from inside it (Atur trip). */
+/**
+ * Shown in place of a trip that is being deleted: progress while it runs here, or a way to finish a
+ * deletion that stopped (for the owner and app admins). Everyone else sees TripGone instead.
+ */
 export function TripDeleting({ tripId, name }: { tripId: string; name: string }) {
   const job = useTripDeletion(tripId);
   const toast = useToast();
@@ -125,7 +136,20 @@ export function TripDeleting({ tripId, name }: { tripId: string; name: string })
     clearTripDeletion(tripId);
   }, [job?.status, tripId, toast, navigate]);
 
-  if (!job) return null;
+  if (!job) {
+    return (
+      <main className="auth-page">
+        <div className="auth-inner">
+          <h1>Trip ini sedang dihapus</h1>
+          <p className="muted">Penghapusan {name} belum selesai.</p>
+          <div className="form">
+            <button className="btn btn-danger btn-wide" onClick={() => void startTripDeletion(tripId, name)}>Lanjutkan hapus</button>
+            <Link className="btn btn-wide" to="/?pilih=1">Lihat trip saya</Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
   return (
     <main className="auth-page">
       <div className="auth-inner">
@@ -138,6 +162,20 @@ export function TripDeleting({ tripId, name }: { tripId: string; name: string })
               <Link className="btn btn-wide" to="/?pilih=1" onClick={() => clearTripDeletion(tripId)}>Lihat trip saya</Link>
             </>
           )}
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/** What members see of a trip that is being deleted: no data, one way out. */
+export function TripGone() {
+  return (
+    <main className="auth-page">
+      <div className="auth-inner">
+        <h1>Trip ini sedang dihapus</h1>
+        <div className="form">
+          <Link className="btn btn-primary btn-wide" to="/?pilih=1">Lihat trip saya</Link>
         </div>
       </div>
     </main>

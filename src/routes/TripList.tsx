@@ -1,7 +1,7 @@
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
 import { useCoverPhoto } from '../data/media';
-import { useMyMemberships, useOrganizer, usePendingInvites, useTrip } from '../data/hooks';
+import { useIsAppAdmin, useMyMemberships, useOrganizer, usePendingInvites, useTrip } from '../data/hooks';
 import { tripIdFromPath, type Member, type WithId } from '../data/types';
 import { normalizeEmail } from '../lib/email';
 import { safeHttpUrl } from '../lib/links';
@@ -11,13 +11,30 @@ import { Icon } from '../ui/Icon';
 import { ROLE_LABEL } from './Orang';
 import { AccountMenu } from './TripShell';
 
-function TripRow({ m }: { m: WithId<Member> }) {
+/** Who may finish a deletion: the trip's owner and app admins. Others never see a trip being deleted. */
+type Viewer = { uid: string; appAdmin: boolean };
+
+function TripRow({ m, viewer }: { m: WithId<Member>; viewer: Viewer }) {
   const tripId = tripIdFromPath(m.path);
   const trip = useTrip(tripId);
   const t = trip.data;
   // One cover fetch per visible card; the legacy URL cover shows until a gallery photo exists.
   const photo = useCoverPhoto(tripId, t?.coverPhoto?.version);
   if (!t) return null;
+  if (t.deleting) {
+    if (t.ownerUid !== viewer.uid && !viewer.appAdmin) return null;
+    return (
+      <li>
+        <Link to={`/t/${tripId}`} className="trip-card">
+          <span className="trip-card-body">
+            <span className="trip-card-name">{t.name}</span>
+            <span className="trip-card-meta">Sedang dihapus</span>
+            <span className="trip-card-open">Lanjutkan hapus <Icon name="chevronRight" size={18} /></span>
+          </span>
+        </Link>
+      </li>
+    );
+  }
   const src = photo.url ?? (t.coverPhoto ? null : safeHttpUrl(t.cover?.url));
   return (
     <li>
@@ -35,12 +52,13 @@ function TripRow({ m }: { m: WithId<Member> }) {
   );
 }
 
-function ArchivedFilter({ m, archived }: { m: WithId<Member>; archived: boolean }) {
+function ArchivedFilter({ m, archived, viewer }: { m: WithId<Member>; archived: boolean; viewer: Viewer }) {
   const trip = useTrip(tripIdFromPath(m.path));
   // A hidden placeholder while loading keeps the "no trips here" note from flashing.
   if (!trip.data) return trip.status === 'loading' ? <li hidden /> : null;
-  if (trip.data.archived !== archived) return null;
-  return <TripRow m={m} />;
+  // A trip being deleted shows once, in the main list, and only to those who can finish it.
+  if ((trip.data.deleting ? false : trip.data.archived) !== archived) return null;
+  return <TripRow m={m} viewer={viewer} />;
 }
 
 export function TripList({ user }: { user: User }) {
@@ -49,6 +67,7 @@ export function TripList({ user }: { user: User }) {
   const invites = usePendingInvites(normalizeEmail(user.email ?? ''));
   const organizer = useOrganizer(user.uid);
   const canCreate = Boolean(organizer.data);
+  const viewer: Viewer = { uid: user.uid, appAdmin: useIsAppAdmin(user.uid) === true };
   const last = localStorage.getItem('jb.lastTrip');
 
   if (!params.get('pilih') && last && memberships.data?.some((m) => tripIdFromPath(m.path) === last)) {
@@ -103,7 +122,7 @@ export function TripList({ user }: { user: User }) {
         >
           <ul className="trip-cards">
             {list.map((m) => (
-              <ArchivedFilter key={m.id + m.path} m={m} archived={false} />
+              <ArchivedFilter key={m.id + m.path} m={m} archived={false} viewer={viewer} />
             ))}
           </ul>
           <p className="if-list-empty muted">Semua tripmu ada di Arsip.</p>
@@ -125,7 +144,7 @@ export function TripList({ user }: { user: User }) {
             </summary>
             <ul className="trip-cards">
               {list.map((m) => (
-                <ArchivedFilter key={m.path} m={m} archived />
+                <ArchivedFilter key={m.path} m={m} archived viewer={viewer} />
               ))}
             </ul>
             <p className="if-list-empty muted">Arsip masih kosong.</p>

@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, writeBatch, type Firestore } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, updateDoc, writeBatch, type Firestore } from 'firebase/firestore';
 
 /**
  * A subcollection under a trip. `knownIds` collections are deleted by id without being read:
@@ -73,9 +73,10 @@ export function planDeletionBatches(paths: string[], tripId: string, uid: string
 export type DeletionProgress = { done: number; total: number };
 
 /**
- * Deletes a trip and everything under it, as an app admin or the trip owner. Reads the ids from the
- * server, never the cache, so nothing is missed. Safe to run again after a failure: it lists what is
- * left and finishes the job.
+ * Deletes a trip and everything under it, as an app admin or the trip owner. First marks the trip
+ * `deleting: true`: the Rules only allow the broad list and delete while that marker is set. Reads
+ * the ids from the server, never the cache, so nothing is missed. Safe to run again after a failure:
+ * the marker stays until the trip doc goes in the last batch, and a rerun lists what is left.
  */
 export async function runTripDeletion(
   db: Firestore,
@@ -83,6 +84,11 @@ export async function runTripDeletion(
   uid: string,
   opts: { batchSize?: number; onProgress?: (p: DeletionProgress) => void } = {},
 ): Promise<void> {
+  const tripRef = doc(db, 'trips', tripId);
+  // A server read first, so an offline start fails at once instead of queueing the marker.
+  const trip = await getDocFromServer(tripRef);
+  if (!trip.exists()) return;
+  if (trip.get('deleting') !== true) await updateDoc(tripRef, { deleting: true });
   const list: ListIds = async (path) => (await getDocsFromServer(collection(db, path))).docs.map((d) => d.id);
   const paths = await collectTripDocPaths(tripId, list);
   const batches = planDeletionBatches(paths, tripId, uid, opts.batchSize);

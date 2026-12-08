@@ -10,23 +10,27 @@ import { StateBlock, useAction, useToast } from '../ui/feedback';
 import { DeleteTripSheet } from './DeleteTrip';
 import { AccountMenu } from './TripShell';
 
-type Account = { uid: string; name: string; email: string; canCreate: boolean };
+type Account = { uid: string; name: string; email: string; canCreate: boolean; sameName: boolean };
 
 function accountsFrom(users: WithId<UserProfile>[], organizerIds: Set<string>, me: string): Account[] {
   const byUid = new Map(users.map((u) => [u.id, u]));
   // An organizer who has not signed in since profiles were kept still needs a row, or nobody could switch them.
   const uids = new Set([...byUid.keys(), ...organizerIds]);
-  return [...uids]
-    .map((uid) => {
-      const u = byUid.get(uid);
-      return {
-        uid,
-        name: u?.displayName?.trim() || 'Tanpa profil',
-        email: u?.emailLower || u?.email || uid,
-        canCreate: organizerIds.has(uid),
-      };
-    })
-    .sort((a, b) => (a.uid === me ? -1 : b.uid === me ? 1 : a.name.localeCompare(b.name, 'id')));
+  const rows = [...uids].map((uid) => {
+    const u = byUid.get(uid);
+    return {
+      uid,
+      name: u?.displayName?.trim() || 'Tanpa profil',
+      // Only emailLower is checked against the sign-in by the Rules, so it is the one shown.
+      email: u?.emailLower || `${uid} (belum masuk lagi)`,
+      canCreate: organizerIds.has(uid),
+      sameName: false,
+    };
+  });
+  const count = new Map<string, number>();
+  for (const r of rows) count.set(r.name, (count.get(r.name) ?? 0) + 1);
+  for (const r of rows) r.sameName = (count.get(r.name) ?? 0) > 1;
+  return rows.sort((a, b) => (a.uid === me ? -1 : b.uid === me ? 1 : a.name.localeCompare(b.name, 'id')));
 }
 
 function AccountRow({ a, me }: { a: Account; me: string }) {
@@ -37,14 +41,15 @@ function AccountRow({ a, me }: { a: Account; me: string }) {
       <div className="row-main prep-person">
         <Avatar name={a.name} />
         <span className="grow">
-          <strong>{a.name}{mine ? ' (kamu)' : ''}</strong>
-          <span className="small muted" style={{ display: 'block' }}>{a.email}</span>
+          {/* Two accounts with one name: the email, which the Rules tie to the sign-in, leads. */}
+          <strong>{a.sameName ? a.email : a.name}{mine ? ' (kamu)' : ''}</strong>
+          <span className="small muted" style={{ display: 'block' }}>{a.sameName ? a.name : a.email}</span>
         </span>
         {mine ? (
           <span className="person-state">{a.canCreate ? 'Admin' : 'Member'}</span>
         ) : (
           // Two plain buttons, not a radiogroup: arrow keys must never save a change per keypress.
-          <div className="seg" role="group" aria-label={`Hak ${a.name}`} aria-busy={set.busy || undefined}>
+          <div className="seg" role="group" aria-label={`Hak ${a.sameName ? a.email : a.name}`} aria-busy={set.busy || undefined}>
             {([true, false] as const).map((on) => (
               <button
                 key={String(on)}
@@ -78,11 +83,14 @@ function TripRow({ t, onDelete }: { t: WithId<Trip>; onDelete: () => void }) {
               .filter(Boolean)
               .join(' · ')}
           </span>
-          {job?.status === 'running' && <span className="small muted" style={{ display: 'block' }}>Sedang dihapus…</span>}
-          {job?.status === 'error' && <span className="error-text small" style={{ display: 'block' }}>Belum terhapus semua</span>}
+          {job?.status === 'error' ? (
+            <span className="error-text small" style={{ display: 'block' }}>Belum terhapus semua</span>
+          ) : (job?.status === 'running' || t.deleting) && (
+            <span className="small muted" style={{ display: 'block' }}>Sedang dihapus</span>
+          )}
         </span>
-        <button type="button" className="btn btn-sm btn-danger" onClick={onDelete} aria-label={`Hapus trip ${t.name}`}>
-          Hapus
+        <button type="button" className="btn btn-sm btn-danger" onClick={onDelete} aria-label={`${t.deleting ? 'Lanjutkan hapus' : 'Hapus'} trip ${t.name}`}>
+          {t.deleting ? 'Lanjutkan' : 'Hapus'}
         </button>
       </div>
     </li>
@@ -138,7 +146,14 @@ function AdminPage({ user }: { user: User }) {
         </section>
       </main>
       {deleting && (
-        <DeleteTripSheet open onClose={() => setDeleting(null)} tripId={deleting.id} tripName={deleting.name} onDone={onDone} />
+        <DeleteTripSheet
+          open
+          onClose={() => setDeleting(null)}
+          tripId={deleting.id}
+          tripName={deleting.name}
+          resume={deleting.deleting === true}
+          onDone={onDone}
+        />
       )}
     </>
   );

@@ -15,6 +15,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
@@ -23,8 +24,8 @@ import { runTripDeletion } from '../../src/lib/tripDeletion';
 
 let env: RulesTestEnvironment;
 
-// app: app admin, not in the trip. o owner (an organizer), a trip admin, m member, x outsider.
-type Who = 'app' | 'o' | 'a' | 'm' | 'x';
+// app: app admin, not in the trip. o owner (an organizer), a trip admin, e editor, m member, x outsider.
+type Who = 'app' | 'o' | 'a' | 'e' | 'm' | 'x';
 
 function db(who: Who): Firestore {
   return env.authenticatedContext(who, { email: `${who}@contoh.test`, email_verified: true }).firestore() as unknown as Firestore;
@@ -58,6 +59,7 @@ const TRIP_DOCS: Record<string, Record<string, unknown>> = {
   'trips/t1/expenses/e1/private/receipt': { data: bytes(), mime: 'image/jpeg', width: 1, height: 1, size: 10, updatedBy: 'm' },
   'trips/t1/expenses/e1/private/items': { lines: [] },
   'trips/t1/settlements/s1': { createdBy: 'm', fromUid: 'm', toUid: 'o', status: 'dicatat', amountMinor: 1000 },
+  'trips/t1/settlements/s2': { createdBy: 'o', fromUid: 'o', toUid: 'm', status: 'dikonfirmasi', amountMinor: 500 },
   'trips/t1/albums/al1': { createdBy: 'm', url: 'https://contoh.test/album' },
   'trips/t1/highlights/h1': { uid: 'm', text: 'Seru' },
   'trips/t1/media/cover': { data: bytes(), mime: 'image/jpeg', width: 1, height: 1, size: 10, updatedBy: 'o' },
@@ -66,7 +68,7 @@ const TRIP_DOCS: Record<string, Record<string, unknown>> = {
   'trips/t1/invites/inv1': { emailLower: 'teman@contoh.test', status: 'pending', role: 'member', createdBy: 'o' },
 };
 
-const MEMBERS: Record<string, string> = { o: 'owner', a: 'admin', m: 'member' };
+const MEMBERS: Record<string, string> = { o: 'owner', a: 'admin', e: 'editor', m: 'member' };
 
 function allTripPaths(tripId = 't1') {
   return [
@@ -74,6 +76,13 @@ function allTripPaths(tripId = 't1') {
     ...Object.keys(MEMBERS).map((uid) => `trips/${tripId}/members/${uid}`),
     ...Object.keys(TRIP_DOCS).map((p) => p.replace('trips/t1', `trips/${tripId}`)),
   ];
+}
+
+/** What runTripDeletion does first, done directly for tests that delete docs one by one. */
+async function markDeleting(tripId = 't1') {
+  await seed(async (d) => {
+    await updateDoc(doc(d, `trips/${tripId}`), { deleting: true });
+  });
 }
 
 async function remaining(paths: string[]) {
@@ -100,7 +109,7 @@ beforeEach(async () => {
   await seed(async (d) => {
     await setDoc(doc(d, 'admins/app'), {});
     await setDoc(doc(d, 'organizers/o'), { note: 'pemilik' });
-    for (const who of ['app', 'o', 'a', 'm', 'x']) {
+    for (const who of ['app', 'o', 'a', 'e', 'm', 'x']) {
       await setDoc(doc(d, `users/${who}`), { email: `${who}@contoh.test`, displayName: who, notifyChannel: 'push' });
       await setDoc(doc(d, `users/${who}/devices/d1`), { token: 'tok' });
     }
@@ -139,6 +148,14 @@ describe('app admins', () => {
     await assertFails(setDoc(doc(db('m'), 'users/x'), { displayName: 'Mira', emailLower: 'm@contoh.test' }, { merge: true }));
   });
 
+  it("nobody can put someone else's email in their profile", async () => {
+    await assertFails(setDoc(doc(db('m'), 'users/m'), { emailLower: 'o@contoh.test' }, { merge: true }));
+    await assertFails(setDoc(doc(db('m'), 'users/m'), { emailLower: 'M@contoh.test' }, { merge: true }));
+    await assertFails(setDoc(doc(db('m'), 'users/m'), { email: 'm@contoh.test', emailLower: 'x@contoh.test', displayName: 'm', notifyChannel: 'off' }));
+    // Profile writes without emailLower (the notification choice) keep working.
+    await assertSucceeds(setDoc(doc(db('m'), 'users/m'), { notifyChannel: 'off' }, { merge: true }));
+  });
+
   it('an app admin marks accounts Admin or Member through organizers; others cannot', async () => {
     const entry = (by: string) => ({ by, at: serverTimestamp() });
     await assertSucceeds(getDocs(collection(db('app'), 'organizers')));
@@ -168,6 +185,46 @@ describe('app admins', () => {
   });
 });
 
+describe('outside a deletion', () => {
+  it('the owner keeps only the powers they had: no wiping others\' records, no reading private lists', async () => {
+    const d = db('o');
+    await assertFails(deleteDoc(doc(d, 'trips/t1/settlements/s2')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1/polls/p1/votes/m')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1/highlights/h1')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1/activity/ac1')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1/notices/n1')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1/invites/inv1')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1/expenses/e1/private/items')));
+    await assertFails(getDocs(collection(d, 'trips/t1/packing')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1')));
+  });
+
+  it('an app admin cannot remove people, delete the trip doc or list its contents', async () => {
+    const d = db('app');
+    await assertFails(deleteDoc(doc(d, 'trips/t1/members/m')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1/members/o')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1')));
+    await assertFails(getDocs(collection(d, 'trips/t1/members')));
+    await assertFails(getDocs(collection(d, 'trips/t1/expenses')));
+    await assertFails(getDocs(collection(d, 'trips/t1/invites')));
+    await assertFails(deleteDoc(doc(d, 'trips/t1/expenses/e1/private/pay')));
+  });
+
+  it('only the owner or an app admin starts a deletion, and it cannot be undone', async () => {
+    for (const who of ['a', 'e', 'm', 'x'] as const) {
+      await assertFails(updateDoc(doc(db(who), 'trips/t1'), { deleting: true }));
+    }
+    await assertFails(updateDoc(doc(db('app'), 'trips/t1'), { deleting: true, name: 'Lain' }));
+    await assertFails(updateDoc(doc(db('app'), 'trips/t1'), { deleting: false }));
+    await assertSucceeds(updateDoc(doc(db('app'), 'trips/t1'), { deleting: true }));
+    await assertFails(updateDoc(doc(db('o'), 'trips/t1'), { deleting: false }));
+    await assertFails(updateDoc(doc(db('app'), 'trips/t1'), { deleting: false }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t2'), { deleting: true }));
+    // Members still read the trip, so their screens can say it is being deleted.
+    await assertSucceeds(getDoc(doc(db('m'), 'trips/t1')));
+  });
+});
+
 describe('trip deletion', () => {
   it('an app admin outside the trip deletes it and everything under it', async () => {
     await assertSucceeds(runTripDeletion(db('app'), 't1', 'app'));
@@ -190,10 +247,17 @@ describe('trip deletion', () => {
     await assertFails(deleteDoc(doc(db('a'), 'trips/t1/expenses/e1/private/items')));
     await assertFails(deleteDoc(doc(db('m'), 'trips/t1/media/cover')));
     await assertFails(getDocs(collection(db('m'), 'trips/t1/packing')));
+    // Not even once the owner has started the deletion.
+    await markDeleting();
+    for (const who of ['a', 'e', 'm', 'x'] as const) {
+      await assertFails(runTripDeletion(db(who), 't1', who));
+      await assertFails(deleteDoc(doc(db(who), 'trips/t1/members/o')));
+    }
     expect(await remaining(allTripPaths())).toHaveLength(allTripPaths().length);
   });
 
   it('an app admin cannot read private docs but deletes them by id', async () => {
+    await markDeleting();
     const d = db('app');
     for (const p of ['expenses/e1/private/pay', 'expenses/e1/private/receipt', 'expenses/e1/private/items', 'bookings/b1/private/pay', 'media/cover']) {
       await assertFails(getDoc(doc(d, `trips/t1/${p}`)));
@@ -209,6 +273,7 @@ describe('trip deletion', () => {
   });
 
   it('the owner cannot leave the trip without an owner, only delete both together', async () => {
+    await markDeleting();
     const d = db('o');
     await assertFails(deleteDoc(doc(d, 'trips/t1/members/o')));
     await assertFails(deleteDoc(doc(d, 'trips/t1')));
@@ -232,6 +297,26 @@ describe('trip deletion', () => {
 
     await assertSucceeds(runTripDeletion(db('app'), 't1', 'app', { batchSize: 3 }));
     expect(await remaining(allTripPaths())).toEqual([]);
+  });
+
+  it('a full batch stays within the per-request document access limit', async () => {
+    // Each private doc and each of the owner's own votes has a rule that reads its own parent; during
+    // a deletion canDeleteTrip answers first, so one batch touches only the trip, admins and members docs.
+    await seed(async (d) => {
+      const b = writeBatch(d);
+      for (let i = 0; i < 40; i++) {
+        b.set(doc(d, `trips/t1/expenses/x${i}`), { title: 'x', payerUid: 'o', createdBy: 'o', participants: ['o'], version: 1, amountMinor: 1 });
+        b.set(doc(d, `trips/t1/expenses/x${i}/private/pay`), { account: '1' });
+        b.set(doc(d, `trips/t1/polls/q${i}`), { question: 'q', status: 'open' });
+        b.set(doc(d, `trips/t1/polls/q${i}/votes/o`), { uid: 'o', option: 0 });
+      }
+      await b.commit();
+    });
+    let batches = 0;
+    await assertSucceeds(runTripDeletion(db('o'), 't1', 'o', { onProgress: () => batches++ }));
+    expect(await remaining(['trips/t1', 'trips/t1/expenses/x39/private/pay', 'trips/t1/polls/q39/votes/o'])).toEqual([]);
+    // progress is reported once before the first batch and once per batch; the body fits in one batch.
+    expect(batches).toBe(3);
   });
 
   it('a trip with more than one batch of docs is deleted in full', async () => {

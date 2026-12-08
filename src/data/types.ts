@@ -58,6 +58,8 @@ export type ExtraCountdown = {
 };
 
 export type Trip = {
+  /** Set (one-way) by the owner or an app admin when a deletion starts; the trip is gone once it ends. */
+  deleting?: boolean;
   name: string;
   destination: string;
   tz: string;

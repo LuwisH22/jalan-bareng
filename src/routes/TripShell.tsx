@@ -9,7 +9,7 @@ import { switchAccount, signOutClean } from '../firebase/session';
 import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
 import { NetworkLine } from '../ui/NetworkLine';
-import { TripDeleting } from './DeleteTrip';
+import { TripDeleting, TripGone } from './DeleteTrip';
 
 export type TripCtx = {
   tripId: string;
@@ -98,13 +98,19 @@ export function TripShell({ user }: { user: User }) {
   const trip = useTrip(tripId);
   const members = useMembers(tripId);
   const deletion = useTripDeletion(tripId);
+  const appAdmin = useIsAppAdmin(user.uid);
+  const markedDeleting = trip.data?.deleting === true;
 
   useEffect(() => {
-    if (trip.data && !deletion) localStorage.setItem('jb.lastTrip', tripId);
+    if (trip.data && !deletion && !trip.data.deleting) localStorage.setItem('jb.lastTrip', tripId);
   }, [trip.data, tripId, deletion]);
 
-  // Deleting from Atur trip: the trip's docs vanish one batch at a time, so show the progress instead.
-  if (deletion) return <TripDeleting tripId={tripId} name={trip.data?.name ?? ''} />;
+  // While a trip is being deleted its docs vanish one batch at a time: show the progress (or a way to
+  // finish a stopped deletion) to the owner and app admins, and a short line to everyone else.
+  if (deletion || (markedDeleting && (trip.data!.ownerUid === user.uid || appAdmin))) {
+    return <TripDeleting tripId={tripId} name={deletion?.name || trip.data?.name || ''} />;
+  }
+  if (markedDeleting) return <TripGone />;
 
   // An empty answer from the local cache only means "not saved on this device", never "no access".
   const offlineEmpty =
