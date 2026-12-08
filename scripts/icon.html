@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  Placeholder app icon: "JB" in Fraunces on the accent colour, with the ticket-stub perforation.
+  Replace freely. Edit this file, then run `npm run icons` to regenerate public/*.png.
+  Everything sits inside the central 80% so the same art works as a maskable icon.
+-->
+<html>
+<head>
+<style>
+  @font-face { font-family: 'Fraunces'; src: url('__FRAUNCES__') format('woff2'); font-weight: 100 900; }
+  html, body { margin: 0; }
+  .icon {
+    width: 512px; height: 512px; position: relative; overflow: hidden;
+    background: #a8441f; color: #f4eee3;
+    display: grid; place-items: center;
+  }
+  .mark {
+    font: 600 228px/1 'Fraunces', serif;
+    font-variation-settings: 'opsz' 144;
+    letter-spacing: -6px;
+    transform: translateY(-14px);
+  }
+  .perf {
+    position: absolute; left: 136px; right: 136px; top: 362px;
+    border-top: 6px dashed rgba(244, 238, 227, 0.7);
+  }
+</style>
+</head>
+<body>
+  <div class="icon"><span class="mark">JB</span><div class="perf"></div></div>
+</body>
+</html>

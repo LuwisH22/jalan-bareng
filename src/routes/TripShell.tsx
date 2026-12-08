@@ -95,6 +95,12 @@ export function TripShell({ user }: { user: User }) {
     if (trip.data) localStorage.setItem('jb.lastTrip', tripId);
   }, [trip.data, tripId]);
 
+  // An empty answer from the local cache only means "not saved on this device", never "no access".
+  const offlineEmpty =
+    (trip.status === 'cache' && trip.data === null) ||
+    (members.status === 'cache' && Boolean(members.data) && !members.data!.some((m) => m.uid === user.uid));
+  if (offlineEmpty) return <OfflineEmpty />;
+
   if (trip.status === 'denied' || members.status === 'denied' || (trip.status !== 'loading' && trip.data === null)) {
     if (localStorage.getItem('jb.lastTrip') === tripId) localStorage.removeItem('jb.lastTrip');
     return <NoAccess user={user} />;
@@ -171,6 +177,24 @@ function NoAccess({ user }: { user: User }) {
         <div className="form">
           <Link className="btn btn-primary" to="/?pilih=1">Lihat trip saya</Link>
           <button className="btn" onClick={() => switchAccount()}>Ganti akun</button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function OfflineEmpty() {
+  return (
+    <main className="auth-page">
+      <div className="auth-inner">
+        <h1>Trip ini belum tersimpan di perangkat ini</h1>
+        <p className="muted">
+          Kamu sedang offline. Sambungkan internet untuk membukanya. Supaya lain kali bisa dibuka tanpa sinyal, nyalakan
+          “Simpan data trip di perangkat ini” di Pengaturan, di HP milikmu sendiri.
+        </p>
+        <div className="form">
+          <button className="btn btn-primary" onClick={() => location.reload()}>Coba lagi</button>
+          <Link className="btn" to="/pengaturan">Pengaturan</Link>
         </div>
       </div>
     </main>

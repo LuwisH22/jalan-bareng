@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import type { User } from 'firebase/auth';
 import { useAuthUser } from './firebase/session';
 import { ToastProvider } from './ui/feedback';
+import { UpdatePrompt } from './ui/UpdatePrompt';
 import { Daftar, LupaSandi, Masuk, Verifikasi } from './routes/Auth';
 import { TripList } from './routes/TripList';
 import { TripShell } from './routes/TripShell';
@@ -41,6 +42,7 @@ export function App() {
   return (
     <BrowserRouter>
       <ToastProvider>
+        <UpdatePrompt />
         <Suspense fallback={<Splash />}>
           <Routes>
             <Route path="/masuk" element={<Masuk />} />

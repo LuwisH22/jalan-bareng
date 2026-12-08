@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Jalan Bareng",
+  "short_name": "Jalan Bareng",
+  "description": "Rencana trip pribadi untuk kita: hitung mundur, jadwal, booking, dan patungan.",
+  "lang": "id",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4eee3",
+  "theme_color": "#f4eee3",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -825,6 +825,26 @@ dialog.sheet::backdrop { background: rgb(30 26 22 / 0.45); }
   font-weight: 600;
 }
 
+.update-bar {
+  position: fixed;
+  left: var(--s3);
+  right: var(--s3);
+  top: calc(var(--safe-top) + var(--s2));
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-md);
+  background: var(--paper-raised);
+}
+.update-bar span { flex: 1 1 12ch; font-weight: 600; }
+@media (min-width: 960px) {
+  .update-bar { left: auto; width: 420px; }
+}
+
 /* Auth --------------------------------------------------------------------- */
 
 .auth-page {

@@ -12,7 +12,12 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: false,
       manifest: false,
-      injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], rollupFormat: 'iife' },
+      injectManifest: {
+        globPatterns: ['**/*.{js,css,html,png,woff2,webmanifest}'],
+        // Fonts for scripts this app never shows load on demand instead of being precached.
+        globIgnores: ['**/*vietnamese*', '**/*latin-ext*', '**/apple-touch-icon.png', '**/icon-512.png'],
+        rollupFormat: 'iife',
+      },
       devOptions: { enabled: false },
     }),
   ],
