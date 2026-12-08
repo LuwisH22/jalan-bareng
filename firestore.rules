@@ -263,8 +263,11 @@ service cloud.firestore {
           && mayUpdate(getAfter(expensePath()).data)
           && (docId == 'receipt'
             ? mediaOk(incoming())
-            : incoming().keys().hasOnly(['account']) && incoming().account is string);
+            : incoming().keys().hasOnly(['account']) && incoming().account is string
+              // The account is the payer's own: only the payer (after the batch) writes it.
+              && getAfter(expensePath()).data.payerUid == me());
         // Checked against the expense before the batch, so it can go together with the expense.
+        // Anyone who may update the expense may remove the account, e.g. when the payer changes.
         allow delete: if docId in ['pay', 'receipt'] && mayUpdate(get(expensePath()).data);
       }
       match /settlements/{id} {

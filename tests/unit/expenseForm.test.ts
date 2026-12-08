@@ -192,7 +192,7 @@ describe('private detail readers', () => {
     expect(canReadPrivate(e, 'n', false)).toBe(false);
   });
 
-  it('accountSource picks the latest readable expense the receiver paid with an account, preferring ones the debtor shares', () => {
+  it('accountSource uses only readable expenses the receiver paid with an account and the debtor shares in, latest first', () => {
     const list = [
       exp('old', { payerUid: 'd', hasAccount: true, date: '2027-03-01', shares: { b: 1 } }),
       exp('new', { payerUid: 'd', hasAccount: true, date: '2027-03-05', shares: { c: 1 }, participants: ['c'] }),
@@ -207,6 +207,8 @@ describe('private detail readers', () => {
     expect(accountSource(list, { from: 'b', to: 'd' }, null, 'b', false)?.id).toBe('thb');
     // Someone who may not read any of them gets nothing.
     expect(accountSource(list, { from: 'b', to: 'd' }, 'IDR', 'zz', false)).toBeNull();
+    // The debtor shares in none of the receiver's expenses: no account, even for a manager who may read them all.
+    expect(accountSource(list, { from: 'zz', to: 'd' }, 'IDR', 'zz', true)).toBeNull();
     // Nobody paid with an account.
     expect(accountSource(list, { from: 'd', to: 'a' }, 'IDR', 'a', false)).toBeNull();
   });

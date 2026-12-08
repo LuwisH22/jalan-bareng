@@ -68,15 +68,15 @@ function ExpenseForm({
   const toast = useToast();
   const queued = useQueuedWrite();
 
-  // Nomor rekening belongs to the payer: the payer or whoever created the expense may set it.
-  const creator = expense?.createdBy ?? me.uid;
-  const mayAccount = f.payerUid === me.uid || creator === me.uid;
+  // Nomor rekening is the payer's own number: only the selected payer sets it (the Rules agree).
+  const mayAccount = f.payerUid === me.uid;
   // null until someone types, so an untouched edit leaves the stored account alone.
   const [accountTyped, setAccountTyped] = useState<string | null>(null);
   const pay = useExpensePay(
     tripId,
     expense?.id ?? null,
-    isEdit && expense.hasAccount === true && canReadPrivate(expense, me.uid, isManager),
+    // Read only by the stored payer while they are still the payer: nobody else may edit it.
+    isEdit && expense.hasAccount === true && expense.payerUid === me.uid && mayAccount,
   );
   const payStatus: PayLoadStatus = !isEdit ? 'idle' : expense.hasAccount ? pay.status : 'missing';
   const payerChanged = isEdit && f.payerUid !== expense.payerUid;
@@ -86,7 +86,12 @@ function ExpenseForm({
   const accountFailed = mayAccount && !accountLoaded && (payStatus === 'error' || payStatus === 'denied');
 
   const [receipt, setReceipt] = useState<Photo>(expense?.hasReceipt ? 'keep' : null);
-  const stored = useReceipt(tripId, expense?.id ?? '', expense?.receiptVersion, isEdit && expense.hasReceipt === true && receipt === 'keep');
+  const stored = useReceipt(
+    tripId,
+    expense?.id ?? '',
+    expense?.receiptVersion,
+    isEdit && expense.hasReceipt === true && receipt === 'keep' && canReadPrivate(expense, me.uid, isManager),
+  );
   // Free the preview of a picked photo when the sheet closes.
   const latest = useRef<Photo>(receipt);
   latest.current = receipt;
@@ -149,7 +154,8 @@ function ExpenseForm({
       } else {
         const r = await queued(
           createExpense(tripId, built.input, actor, {
-            account: built.account,
+            // The creator typed it for themselves only if they are still the payer.
+            account: mayAccount ? built.account : null,
             receipt: receipt && receipt !== 'keep' ? receipt : null,
           }),
         );
@@ -282,7 +288,7 @@ function ExpenseForm({
         ) : accountFailed ? (
           <span className="error-text" id="e-account-hint">Nomor rekening gagal dimuat, jadi tidak diubah. Coba lagi saat online.</span>
         ) : (
-          <span className="hint" id="e-account-hint">Hanya terlihat oleh yang bayar, member pengeluaran ini, dan admin.</span>
+          <span className="hint" id="e-account-hint">Terlihat oleh yang bayar, pencatat, member pengeluaran ini, dan admin.</span>
         )}
       </div>
 
@@ -303,8 +309,13 @@ function ExpenseForm({
         onChange={setReceipt}
         maxEdge={2000}
         existingUrl={stored.url}
-        help={receipt === 'keep' && !stored.url ? (stored.status === 'loading' ? 'Memuat struk…' : 'Struk tersimpan.') : undefined}
+        help={receipt === 'keep' ? (stored.status === 'ready' ? 'Struk tersimpan.' : stored.status === 'loading' ? 'Memuat struk…' : undefined) : undefined}
       />
+      {receipt === 'keep' && (stored.status === 'error' || stored.status === 'missing') && (
+        <p className="error-text" role="status">
+          {stored.status === 'missing' ? 'Struk tidak ditemukan.' : 'Struk gagal dimuat. Coba lagi saat online.'}
+        </p>
+      )}
       {f.receiptUrl && (
         <div className="row-main legacy-receipt">
           <span className="grow small">

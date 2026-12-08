@@ -268,6 +268,34 @@ describe('expense private docs', () => {
     await assertFails(setDoc(doc(db('x'), 'trips/t1/expenses/e1/private/pay'), { account: '999' }));
   });
 
+  it('only the payer writes the account; a creator who is not the payer cannot; a payer change may delete it', async () => {
+    const pay = 'trips/t1/expenses/e1/private/pay';
+    // a created e1 and is an admin, but e paid: a may not put a number under e's name.
+    await assertFails(setDoc(doc(db('a'), pay), { account: '111' }));
+    await assertSucceeds(setDoc(doc(db('e'), pay), { account: '0081234' }));
+
+    // A plain member creates an expense paid by someone else: allowed without an account, denied with one.
+    const d = db('n');
+    const withPay = writeBatch(d);
+    withPay.set(doc(d, 'trips/t1/expenses/e5'), expense({ createdBy: 'n', payerUid: 'm', participants: ['n', 'm'] }));
+    withPay.set(doc(d, 'trips/t1/expenses/e5/private/pay'), { account: '222' });
+    await assertFails(withPay.commit());
+    await assertSucceeds(setDoc(doc(d, 'trips/t1/expenses/e5'), expense({ createdBy: 'n', payerUid: 'm', participants: ['n', 'm'], hasAccount: false })));
+
+    // The editor hands e1 to m: deleting the old number goes with the change, writing one for m does not.
+    const de = db('e');
+    const handOver = writeBatch(de);
+    handOver.update(doc(de, 'trips/t1/expenses/e1'), { payerUid: 'm', version: 2, hasAccount: false });
+    handOver.set(doc(de, pay), { account: '333' });
+    await assertFails(handOver.commit());
+    const clear = writeBatch(de);
+    clear.update(doc(de, 'trips/t1/expenses/e1'), { payerUid: 'm', version: 2, hasAccount: false });
+    clear.delete(doc(de, pay));
+    await assertSucceeds(clear.commit());
+    // Now m is the payer and sets their own number.
+    await assertSucceeds(setDoc(doc(db('m'), pay), { account: '0099' }));
+  });
+
   it('an edit replaces the account and removes the receipt together with the expense update', async () => {
     const edit = (who: Who) => {
       const d = db(who);

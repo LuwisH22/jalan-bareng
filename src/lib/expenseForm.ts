@@ -182,9 +182,9 @@ export function myShare(
 }
 
 /**
- * Which expense's account to show for a suggested transfer: one the receiver paid with an account,
- * in that currency (any when the view is merged into IDR), that I may read. Expenses the debtor shares
- * in come first, then the latest date.
+ * Which expense's account to show for a suggested transfer: only expenses the receiver paid with an
+ * account, in that currency (any when the view is merged into IDR), that the debtor has a share in and
+ * that I may read. The latest date wins; none means no account is offered.
  */
 export function accountSource<E extends WithId<Expense>>(
   expenses: E[],
@@ -194,9 +194,13 @@ export function accountSource<E extends WithId<Expense>>(
   isManager: boolean,
 ): E | null {
   const pool = expenses.filter(
-    (e) => e.payerUid === t.to && e.hasAccount === true && (currency === null || e.currency === currency) && canReadPrivate(e, uid, isManager),
+    (e) =>
+      e.payerUid === t.to &&
+      e.hasAccount === true &&
+      e.shares[t.from] !== undefined &&
+      (currency === null || e.currency === currency) &&
+      canReadPrivate(e, uid, isManager),
   );
   if (pool.length === 0) return null;
-  const rank = (e: E) => (e.shares[t.from] ? 1 : 0);
-  return [...pool].sort((a, b) => rank(b) - rank(a) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
+  return [...pool].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
 }

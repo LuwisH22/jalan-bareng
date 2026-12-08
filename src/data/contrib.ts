@@ -143,10 +143,12 @@ export async function updateExpense(
     const current = snap.data() as Expense & { updatedBy?: string };
     if (current.version !== baseVersion) throw new EditConflict(current.updatedBy ?? '');
     const flags: Partial<Expense> = {};
-    if (extras.account !== 'keep') {
-      if (extras.account) tx.set(expensePayRef(tripId, id), { account: extras.account });
+    // The account is the payer's: a new payer never inherits the old payer's number.
+    const account = extras.account === 'keep' && current.payerUid !== input.payerUid && current.hasAccount ? null : extras.account;
+    if (account !== 'keep') {
+      if (account) tx.set(expensePayRef(tripId, id), { account });
       else tx.delete(expensePayRef(tripId, id));
-      flags.hasAccount = Boolean(extras.account);
+      flags.hasAccount = Boolean(account);
     }
     if (extras.receipt !== 'keep') {
       if (extras.receipt) {
