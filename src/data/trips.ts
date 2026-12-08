@@ -1,3 +1,4 @@
+import { statusPatch } from '../lib/status';
 import {
   collection,
   deleteDoc,
@@ -161,13 +162,9 @@ export function setCheckin(tripId: string, uid: string, checkin: Checkin | null)
   });
 }
 
-/** Rsvp and check-in in one write, so the pair is never half saved. Callers pass a normalized pair. */
-export function saveStatus(tripId: string, uid: string, rsvp: Rsvp, checkin: Checkin | null) {
-  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), {
-    rsvp,
-    checkin,
-    checkinAt: checkin ? serverTimestamp() : null,
-  });
+/** Rsvp and check-in in one write, so the pair is never half saved. checkinAt only moves when the check-in changed. */
+export function saveStatus(tripId: string, uid: string, rsvp: Rsvp, checkin: Checkin | null, prevCheckin: Checkin | null) {
+  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), statusPatch(rsvp, checkin, prevCheckin));
 }
 
 export function setMemberName(tripId: string, uid: string, displayName: string) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkinChoices, normalizeStatus, statusSummary } from '../../src/lib/status';
+import { checkinChoices, normalizeStatus, statusPatch, statusSummary } from '../../src/lib/status';
 
 describe('checkinChoices', () => {
   it('offers all three check-ins to people who are joining', () => {
@@ -36,5 +36,25 @@ describe('statusSummary', () => {
   it('shows Nggak ikut alone, even with a stale check-in', () => {
     expect(statusSummary('tidak', null)).toBe('Nggak ikut');
     expect(statusSummary('tidak', 'siap')).toBe('Nggak ikut');
+  });
+});
+
+describe('statusPatch', () => {
+  const now = () => 'NOW';
+  it('stamps checkinAt when the check-in changes to a value', () => {
+    expect(statusPatch('ikut', 'otw', null, now)).toEqual({ rsvp: 'ikut', checkin: 'otw', checkinAt: 'NOW' });
+    expect(statusPatch('ikut', 'sampai', 'otw', now)).toEqual({ rsvp: 'ikut', checkin: 'sampai', checkinAt: 'NOW' });
+  });
+  it('clears checkinAt when the check-in is cleared', () => {
+    expect(statusPatch('ikut', null, 'otw', now)).toEqual({ rsvp: 'ikut', checkin: null, checkinAt: null });
+  });
+  it('leaves checkinAt out when the check-in is unchanged', () => {
+    const same = statusPatch('tentatif', 'otw', 'otw', now);
+    expect(same).toEqual({ rsvp: 'tentatif', checkin: 'otw' });
+    expect('checkinAt' in same).toBe(false);
+    expect('checkinAt' in statusPatch('ikut', null, null, now)).toBe(false);
+  });
+  it('forces a null check-in for Nggak ikut and clears checkinAt if there was one', () => {
+    expect(statusPatch('tidak', 'siap', 'siap', now)).toEqual({ rsvp: 'tidak', checkin: null, checkinAt: null });
   });
 });

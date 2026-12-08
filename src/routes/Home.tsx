@@ -135,7 +135,7 @@ function MyStatus() {
   const edit = useRef<HTMLDivElement>(null);
   const openBtn = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
-  const save = useAction((r: Rsvp, c: Checkin | null) => saveStatus(tripId, me.uid, r, c));
+  const save = useAction((r: Rsvp, c: Checkin | null) => saveStatus(tripId, me.uid, r, c, me.checkin));
 
   useEffect(() => {
     if (open) edit.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
