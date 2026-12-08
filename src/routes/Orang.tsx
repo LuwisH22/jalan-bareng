@@ -6,7 +6,7 @@ import { removeMember, setMemberName, setRole } from '../data/trips';
 import type { Invite, InviteRole, Member, Role, WithId } from '../data/types';
 import { isPlausibleEmail, normalizeEmail } from '../lib/email';
 import { StateBlock, useAction, useToast } from '../ui/feedback';
-import { CHECKIN_LABEL, RSVP_LABEL } from './Home';
+import { CHECKIN_LABEL, RSVP_LABEL } from '../lib/status';
 import { useTripCtx } from './TripShell';
 
 export const ROLE_LABEL: Record<Role, string> = { owner: 'Pemilik', admin: 'Admin trip', editor: 'Editor', member: 'Anggota' };

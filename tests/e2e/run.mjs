@@ -118,11 +118,15 @@ try {
     }
   });
 
-  await step('invitee check-in appears live on the owner Home', async () => {
+  await step('invitee check-in appears live on the owner Orang', async () => {
     await owner.page.goto(`${BASE}/t/demo-bangkok`);
     await teman.page.goto(`${BASE}/t/demo-bangkok`);
-    await teman.page.getByRole('group', { name: 'Check-in' }).getByRole('button', { name: 'OTW' }).click();
-    await owner.page.locator('.rows li', { hasText: 'Teman' }).getByText('OTW').waitFor({ timeout: 10000 });
+    await teman.page.getByRole('button', { name: 'Ubah status kehadiran' }).click();
+    await teman.page.getByRole('radiogroup', { name: 'Check-in' }).getByRole('radio', { name: 'OTW' }).click();
+    await teman.page.getByRole('button', { name: 'Simpan', exact: true }).click();
+    await teman.page.getByText('Ikut · OTW').waitFor();
+    await owner.page.goto(`${BASE}/t/demo-bangkok/orang`);
+    await owner.page.locator('.rows li', { hasText: 'Teman' }).getByText(/OTW/).waitFor({ timeout: 10000 });
   });
 
   await step('owner removes the invitee and their open screen loses access live', async () => {

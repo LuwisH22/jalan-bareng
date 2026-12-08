@@ -1,10 +1,13 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { useBookings, useItems, usePacking, useTasks } from '../data/hooks';
-import { setCheckin, setRsvp } from '../data/trips';
-import type { Checkin, Item, Rsvp, WithId } from '../data/types';
+import { useBookings, useItems, usePolls, useTasks } from '../data/hooks';
+import { useCoverPhoto } from '../data/media';
+import { saveStatus } from '../data/trips';
+import type { Checkin, Item, Member, Rsvp, WithId } from '../data/types';
 import { mapsHref, safeHttpUrl } from '../lib/links';
 import { prepStatus, type PrepStatus } from '../lib/prep';
 import { nextUpcoming } from '../lib/schedule';
+import { CHECKIN_LABEL, RSVP_LABEL, checkinChoices, normalizeStatus, statusSummary } from '../lib/status';
 import {
   dayIndex,
   formatClock,
@@ -14,8 +17,12 @@ import {
   tripPhase,
   tzShortLabel,
 } from '../lib/time';
+import { Avatar } from '../ui/Avatar';
 import { Countdown } from '../ui/Countdown';
 import { useAction } from '../ui/feedback';
+import { Icon } from '../ui/Icon';
+import { Progress } from '../ui/Progress';
+import { Segmented } from '../ui/Segmented';
 import { useNow } from '../ui/useNow';
 import { ExtraCountdownList, shortRemaining } from './ExtraCountdowns';
 import { useTripCtx } from './TripShell';
@@ -26,55 +33,56 @@ const KIND_KICKER = {
   arrival_meetup: 'Menuju kumpul di tujuan',
 } as const;
 
-export const RSVP_LABEL: Record<Rsvp, string> = { ikut: 'Ikut', tentatif: 'Tentatif', tidak: 'Nggak ikut' };
-export const CHECKIN_LABEL: Record<Checkin, string> = { siap: 'Siap', otw: 'OTW', sampai: 'Udah sampai' };
-
-function personState(rsvp: Rsvp, checkin: Checkin | null): string {
-  if (rsvp === 'tidak') return 'Nggak ikut';
-  if (checkin) return CHECKIN_LABEL[checkin];
-  return RSVP_LABEL[rsvp];
-}
-
-function MeetupStub() {
-  const { trip } = useTripCtx();
-  const at = trip.target.at.toDate();
-  const maps = mapsHref(trip.target.place, trip.target.mapsUrl);
+/**
+ * Hero: the destination photo (gallery photo, else the older URL cover, else none) above a deep green
+ * panel. Text sits on solid green, never on the photo, so a wrapped name stays legible: on-green on
+ * green is 8.91:1. The name is clamped to three lines visually; the full name stays in the DOM.
+ */
+function Cover({ kicker, children }: { kicker: string; children?: React.ReactNode }) {
+  const { trip, tripId } = useTripCtx();
+  const photo = useCoverPhoto(tripId, trip.coverPhoto?.version);
+  const legacy = trip.coverPhoto ? null : safeHttpUrl(trip.cover?.url);
+  const src = photo.url ?? legacy;
+  const hasPhoto = !!src || (!!trip.coverPhoto && photo.status === 'loading');
+  const credit = legacy && !photo.url ? trip.cover?.credit : undefined;
+  const creditUrl = safeHttpUrl(trip.cover?.creditUrl);
   return (
-    <section className="stub" style={{ marginTop: 16 }} aria-label="Titik kumpul">
-      <div style={{ fontWeight: 700, fontSize: 19 }}>{trip.target.label || 'Kumpul'}</div>
-      {trip.target.place && <div>{trip.target.place}</div>}
-      <div className="stub-perf" aria-hidden="true" />
-      <div className="stub-line">{formatStub(at, trip.target.tz)}</div>
-      <div className="stub-zone">Zona waktu {trip.target.tz}</div>
-      {maps && (
-        <div className="home-actions">
-          <a className="btn btn-primary" href={maps} target="_blank" rel="noreferrer">
-            Buka titik kumpul
-          </a>
+    <section className="cover" aria-labelledby="trip-title">
+      {hasPhoto && (
+        <div className="cover-photo">
+          {src && <img src={src} alt={`Foto ${trip.destination}`} width={1200} height={800} fetchPriority="high" decoding="async" />}
+          {src && credit && (
+            <p className="cover-credit">
+              Foto: {creditUrl ? <a href={creditUrl} target="_blank" rel="noreferrer">{credit}</a> : credit}
+            </p>
+          )}
         </div>
       )}
+      <div className="cover-body">
+        <h1 id="trip-title">{trip.name}</h1>
+        <div className="cover-time">
+          <p className="cover-kicker">{kicker}</p>
+          {children}
+        </div>
+      </div>
     </section>
   );
 }
 
-function Cover({ kicker, children }: { kicker: string; children?: React.ReactNode }) {
+function MeetupRow() {
   const { trip } = useTripCtx();
-  const src = safeHttpUrl(trip.cover?.url);
-  const credit = trip.cover?.credit;
-  const creditUrl = safeHttpUrl(trip.cover?.creditUrl);
+  const at = trip.target.at.toDate();
+  const maps = mapsHref(trip.target.place, trip.target.mapsUrl, trip.destination);
   return (
-    <section className="cover" aria-labelledby="trip-title">
-      {src && <img src={src} alt={`Foto ${trip.destination}`} width={1200} height={800} fetchPriority="high" decoding="async" />}
-      {src && credit && (
-        <p className="cover-credit">
-          Foto: {creditUrl ? <a href={creditUrl} target="_blank" rel="noreferrer">{credit}</a> : credit}
-        </p>
-      )}
-      <div className="cover-body">
-        <p className="cover-kicker">{kicker}</p>
-        <h1 id="trip-title">{trip.name}</h1>
-        {children}
+    <section className="card meet-row" aria-label="Titik kumpul">
+      <span className="meet-icon" aria-hidden="true"><Icon name="pin" size={22} /></span>
+      <div className="meet-text">
+        <strong>{trip.target.place || trip.target.label || 'Kumpul'}</strong>
+        <span className="small muted nums">{formatStub(at, trip.target.tz)}</span>
       </div>
+      {maps && (
+        <a className="btn" href={maps} target="_blank" rel="noreferrer">Buka peta</a>
+      )}
     </section>
   );
 }
@@ -114,103 +122,156 @@ function TodayPlan({ items, today, nowMs }: { items: WithId<Item>[]; today: stri
   );
 }
 
+/**
+ * One tap opens the editor, one Simpan writes rsvp and check-in together. Selections stay in local
+ * state (arrow keys on a Segmented fire onChange per keypress), and the write only happens on Simpan.
+ * Offline the write is queued by the app's usual useAction path (toast says it is kept on the device).
+ */
 function MyStatus() {
   const { tripId, me } = useTripCtx();
-  const rsvp = useAction((v: Rsvp) => setRsvp(tripId, me.uid, v));
-  const checkin = useAction((v: Checkin | null) => setCheckin(tripId, me.uid, v));
+  const [open, setOpen] = useState(false);
+  const [rsvp, setRsvp] = useState<Rsvp>(me.rsvp);
+  const [checkin, setCheckin] = useState<Checkin | null>(me.checkin);
+  const edit = useRef<HTMLDivElement>(null);
+  const openBtn = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  const save = useAction((r: Rsvp, c: Checkin | null) => saveStatus(tripId, me.uid, r, c));
+
+  useEffect(() => {
+    if (open) edit.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+    else if (returnFocus.current) {
+      returnFocus.current = false;
+      openBtn.current?.focus();
+    }
+  }, [open]);
+
+  function start() {
+    const s = normalizeStatus(me.rsvp, me.checkin);
+    setRsvp(s.rsvp);
+    setCheckin(s.checkin);
+    save.setError(null);
+    setOpen(true);
+  }
+  function close() {
+    returnFocus.current = true;
+    setOpen(false);
+  }
+  function pickRsvp(r: Rsvp) {
+    const s = normalizeStatus(r, checkin);
+    setRsvp(s.rsvp);
+    setCheckin(s.checkin);
+  }
+  async function submit() {
+    const s = normalizeStatus(rsvp, checkin);
+    if (await save.run(s.rsvp, s.checkin)) close();
+  }
+
+  const choices = checkinChoices(rsvp);
   return (
-    <section aria-labelledby="me-h">
+    <section className="card status-card" aria-labelledby="me-h">
       <h2 id="me-h">Status kamu</h2>
-      <div className="form" style={{ marginTop: 12 }}>
-        <div className="field">
-          <span className="label" id="rsvp-l">Ikut trip?</span>
-          <div className="seg" role="group" aria-labelledby="rsvp-l">
-            {(Object.keys(RSVP_LABEL) as Rsvp[]).map((r) => (
-              <button key={r} aria-pressed={me.rsvp === r} onClick={() => rsvp.run(r)} disabled={rsvp.busy}>
-                {RSVP_LABEL[r]}
-              </button>
-            ))}
+      {!open ? (
+        <div className="status-line">
+          <strong>{statusSummary(me.rsvp, me.checkin)}</strong>
+          <button ref={openBtn} type="button" className="btn btn-sm" aria-label="Ubah status kehadiran" onClick={start}>
+            Ubah status
+          </button>
+        </div>
+      ) : (
+        <div className="form" ref={edit}>
+          <div className="field">
+            <span className="label">Ikut trip?</span>
+            <Segmented
+              label="Ikut trip?"
+              value={rsvp}
+              options={(Object.keys(RSVP_LABEL) as Rsvp[]).map((r) => ({ value: r, label: RSVP_LABEL[r] }))}
+              onChange={pickRsvp}
+              disabled={save.busy}
+            />
+          </div>
+          {choices.length > 0 && (
+            <div className="field">
+              <span className="label">Check-in</span>
+              <Segmented
+                label="Check-in"
+                value={checkin}
+                options={choices.map((c) => ({ value: c, label: CHECKIN_LABEL[c] }))}
+                onChange={setCheckin}
+                disabled={save.busy}
+              />
+              {checkin && (
+                <button type="button" className="link-btn status-clear" onClick={() => setCheckin(null)} disabled={save.busy}>
+                  Hapus check-in
+                </button>
+              )}
+            </div>
+          )}
+          {save.error && <p className="error-text" role="alert">{save.error}</p>}
+          <div className="status-actions">
+            <button type="button" className="btn btn-primary" onClick={submit} disabled={save.busy}>
+              {save.busy ? 'Menyimpan…' : 'Simpan'}
+            </button>
+            <button type="button" className="btn btn-quiet" onClick={close} disabled={save.busy}>Batal</button>
           </div>
         </div>
-        {me.rsvp !== 'tidak' && (
-          <div className="field">
-            <span className="label" id="ci-l">Check-in</span>
-            <div className="seg" role="group" aria-labelledby="ci-l">
-              {(Object.keys(CHECKIN_LABEL) as Checkin[]).map((c) => (
-                <button
-                  key={c}
-                  aria-pressed={me.checkin === c}
-                  onClick={() => checkin.run(me.checkin === c ? null : c)}
-                  disabled={checkin.busy}
-                >
-                  {CHECKIN_LABEL[c]}
-                </button>
-              ))}
-            </div>
-            <span className="hint">Hanya kamu yang mengisi. Tidak ada pelacakan lokasi.</span>
-          </div>
-        )}
-        {(rsvp.error || checkin.error) && <p className="error-text" role="alert">{rsvp.error || checkin.error}</p>}
-      </div>
+      )}
     </section>
   );
+}
+
+const AVATARS_SHOWN = 5;
+
+function groupCounts(members: WithId<Member>[]): string {
+  const n = (f: (m: WithId<Member>) => boolean) => members.filter(f).length;
+  const parts: [number, string][] = [
+    [n((m) => m.rsvp === 'ikut'), 'ikut'],
+    [n((m) => m.rsvp === 'tentatif'), 'tentatif'],
+    [n((m) => m.rsvp === 'tidak'), 'nggak ikut'],
+    [n((m) => m.rsvp !== 'tidak' && m.checkin === 'sampai'), 'udah sampai'],
+  ];
+  return parts.filter(([c]) => c > 0).map(([c, label]) => `${c} ${label}`).join(' · ');
 }
 
 function People() {
-  const { members, tripId, isOwner } = useTripCtx();
+  const { members, tripId } = useTripCtx();
   const sorted = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
+  const extra = sorted.length - AVATARS_SHOWN;
   return (
-    <section className="section" aria-labelledby="people-h">
-      <div className="section-head">
-        <h2 id="people-h">Rombongan</h2>
-        <Link to={`/t/${tripId}/orang`}>{isOwner ? 'Undang & atur' : 'Lihat semua'}</Link>
-      </div>
-      <ul className="rows">
-        {sorted.map((m) => (
-          <li key={m.uid}>
-            <div className="row-main">
-              <span className="initial" aria-hidden="true">{m.displayName.slice(0, 1)}</span>
-              <span className="grow">{m.displayName}</span>
-              <span className="person-state">{personState(m.rsvp, m.checkin)}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Link className="card people-row" to={`/t/${tripId}/orang`}>
+      <span className="grow">
+        <strong>Rombongan</strong>
+        <span className="small muted nums" style={{ display: 'block' }}>{groupCounts(members)}</span>
+      </span>
+      <span className="avatars" aria-hidden="true">
+        {sorted.slice(0, AVATARS_SHOWN).map((m) => <Avatar key={m.uid} name={m.displayName} size={32} />)}
+        {extra > 0 && <span className="avatar avatar-more">+{extra}</span>}
+      </span>
+    </Link>
   );
 }
 
+/** Shared tasks only. Hidden when there are none; Voting only while a poll is open. */
 function Prep() {
-  const { tripId, me } = useTripCtx();
+  const { tripId } = useTripCtx();
   const tasks = useTasks(tripId);
-  const packing = usePacking(tripId, me.uid);
+  const polls = usePolls(tripId);
   const t = tasks.data ?? [];
-  const p = packing.data ?? [];
-  const tDone = t.filter((x) => x.done).length;
-  const pDone = p.filter((x) => x.done).length;
+  const open = (polls.data ?? []).filter((p) => p.status === 'open').length;
+  if (t.length === 0 && open === 0) return null;
   return (
-    <section className="section" aria-labelledby="prep-h">
-      <div className="section-head">
-        <h2 id="prep-h">Tugas & bawaan</h2>
-        <Link to={`/t/${tripId}/daftar`}>Buka daftar</Link>
-      </div>
-      <div className="form">
-        <div>
-          <div className="small" style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Tugas bersama</span>
-            <span className="nums">{t.length ? `${tDone} dari ${t.length}` : 'belum ada'}</span>
-          </div>
-          <div className="progress" aria-hidden="true"><span style={{ width: `${t.length ? (tDone / t.length) * 100 : 0}%` }} /></div>
-        </div>
-        <div>
-          <div className="small" style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Barang bawaanmu (cuma kamu yang lihat)</span>
-            <span className="nums">{p.length ? `${pDone} dari ${p.length}` : 'belum ada'}</span>
-          </div>
-          <div className="progress" aria-hidden="true"><span style={{ width: `${p.length ? (pDone / p.length) * 100 : 0}%` }} /></div>
-        </div>
-      </div>
-    </section>
+    <>
+      {t.length > 0 && (
+        <Link className="card tap-card" to={`/t/${tripId}/daftar`}>
+          <Progress label="Tugas" value={t.filter((x) => x.done).length} max={t.length} />
+        </Link>
+      )}
+      {open > 0 && (
+        <Link className="card tap-card" to={`/t/${tripId}/daftar`}>
+          <span className="grow"><strong>Voting</strong></span>
+          <span className="small muted nums">{open} terbuka</span>
+        </Link>
+      )}
+    </>
   );
 }
 
@@ -218,7 +279,7 @@ function Prep() {
 function ManagePrep({ prep }: { prep: PrepStatus }) {
   const { tripId } = useTripCtx();
   return (
-    <Link className="row-tap" to={`/t/${tripId}/persiapan`} style={{ marginTop: 16 }}>
+    <Link className="row-tap" to={`/t/${tripId}/persiapan`}>
       <span className="grow">
         <strong>Kelola persiapan</strong>
         {prep.total > 0 && <span className="small muted nums" style={{ display: 'block' }}>{prep.paid}/{prep.total} lunas</span>}
@@ -294,7 +355,7 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
     cover = (
       <Cover kicker="Trip selesai">
         <p className="cover-target">Terima kasih sudah jalan bareng.</p>
-        <Link className="btn" style={{ marginTop: 12, color: '#fff', borderColor: '#fff' }} to={`/t/${tripId}/album`}>
+        <Link className="btn cover-btn" to={`/t/${tripId}/album`}>
           Lihat rekap
         </Link>
       </Cover>
@@ -306,7 +367,7 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
       <div className="home-grid">
         <div>
           {cover}
-          {(phase === 'sebelum' || phase === 'kumpul') && <MeetupStub />}
+          {(phase === 'sebelum' || phase === 'kumpul') && <MeetupRow />}
           {phase === 'berlangsung' && (
             <section className="section" aria-labelledby="today-h">
               <div className="section-head">
@@ -316,15 +377,15 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
               <TodayPlan items={allItems} today={today} nowMs={nowMs} />
             </section>
           )}
-          <ExtraCountdownList nowMs={nowMs} />
         </div>
-        <aside className="home-aside" aria-label="Rombongan dan persiapan">
-          {prep && <ManagePrep prep={prep} />}
-          <div className="section" style={{ marginTop: 32 }}>
+        <aside className="home-aside" aria-label="Status dan rombongan">
+          <div className="home-stack">
+            {prep && <ManagePrep prep={prep} />}
             <MyStatus />
+            <People />
+            {phase !== 'selesai' && <Prep />}
           </div>
-          <People />
-          {phase !== 'selesai' && <Prep />}
+          <ExtraCountdownList nowMs={nowMs} />
         </aside>
       </div>
     </main>

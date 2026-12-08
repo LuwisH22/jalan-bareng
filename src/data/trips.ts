@@ -161,6 +161,15 @@ export function setCheckin(tripId: string, uid: string, checkin: Checkin | null)
   });
 }
 
+/** Rsvp and check-in in one write, so the pair is never half saved. Callers pass a normalized pair. */
+export function saveStatus(tripId: string, uid: string, rsvp: Rsvp, checkin: Checkin | null) {
+  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), {
+    rsvp,
+    checkin,
+    checkinAt: checkin ? serverTimestamp() : null,
+  });
+}
+
 export function setMemberName(tripId: string, uid: string, displayName: string) {
   return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), { displayName: displayName.trim() });
 }
