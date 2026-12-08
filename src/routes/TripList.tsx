@@ -7,7 +7,7 @@ import { formatDateShort } from '../lib/time';
 import { StateBlock } from '../ui/feedback';
 import { AccountMenu } from './TripShell';
 
-const ROLE_LABEL = { owner: 'Pemilik', editor: 'Editor', member: 'Anggota' } as const;
+const ROLE_LABEL = { owner: 'Pemilik', admin: 'Admin trip', editor: 'Editor', member: 'Anggota' } as const;
 
 function TripRow({ m }: { m: WithId<Member> }) {
   const tripId = tripIdFromPath(m.path);

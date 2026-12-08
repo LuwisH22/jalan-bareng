@@ -3,13 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { useInvites } from '../data/hooks';
 import { createInvite, inviteLink, newInviteId, renewInvite, requestInviteEmail, revokeInvite } from '../data/invites';
 import { removeMember, setMemberName, setRole } from '../data/trips';
-import type { Invite, Member, Role, WithId } from '../data/types';
+import type { Invite, InviteRole, Member, Role, WithId } from '../data/types';
 import { isPlausibleEmail, normalizeEmail } from '../lib/email';
 import { StateBlock, useAction, useToast } from '../ui/feedback';
 import { CHECKIN_LABEL, RSVP_LABEL } from './Home';
 import { useTripCtx } from './TripShell';
 
-const ROLE_LABEL: Record<Role, string> = { owner: 'Pemilik', editor: 'Editor', member: 'Anggota' };
+const ROLE_LABEL: Record<Role, string> = { owner: 'Pemilik', admin: 'Admin trip', editor: 'Editor', member: 'Anggota' };
 const ROLE_HELP = 'Editor boleh mengubah jadwal, booking, dan voting. Anggota mengurus RSVP, check-in, daftar, dan pengeluaran sendiri.';
 
 async function copy(text: string): Promise<boolean> {
@@ -34,7 +34,7 @@ function InviteForm() {
   const { trip, tripId, user } = useTripCtx();
   const toast = useToast();
   const [email, setEmail] = useState('');
-  const [role, setRoleValue] = useState<Exclude<Role, 'owner'>>('member');
+  const [role, setRoleValue] = useState<InviteRole>('member');
   const [created, setCreated] = useState<{ id: string; email: string } | null>(null);
   const create = useAction((id: string) => createInvite(tripId, id, trip.name, email, role, user.uid));
 

@@ -11,7 +11,7 @@ import type { User } from 'firebase/auth';
 import { getDb } from '../firebase/app';
 import { normalizeEmail } from '../lib/email';
 import { displayNameFor } from './trips';
-import type { Invite, Role } from './types';
+import type { Invite, InviteRole } from './types';
 
 export const INVITE_DAYS = 7;
 
@@ -25,7 +25,7 @@ export async function createInvite(
   inviteId: string,
   tripName: string,
   email: string,
-  role: Exclude<Role, 'owner'>,
+  role: InviteRole,
   createdBy: string,
 ): Promise<void> {
   const ref = doc(getDb(), 'trips', tripId, 'invites', inviteId);

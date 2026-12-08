@@ -304,10 +304,11 @@ describe('private data', () => {
 });
 
 describe('member contributions', () => {
-  it('a member adds their own booking but not one for someone else', async () => {
+  it('bookings are written by managers only, not by members or editors', async () => {
     const base = { type: 'flight', title: 'CGK-DMK', createdBy: 'mem' };
-    await assertSucceeds(setDoc(doc(db('mem'), 'trips/t1/bookings/b1'), { ...base, forUids: ['mem'] }));
-    await assertFails(setDoc(doc(db('mem'), 'trips/t1/bookings/b2'), { ...base, forUids: ['ed'] }));
+    await assertFails(setDoc(doc(db('mem'), 'trips/t1/bookings/b1'), { ...base, forUids: ['mem'] }));
+    await assertFails(setDoc(doc(db('ed'), 'trips/t1/bookings/b2'), { ...base, createdBy: 'ed', forUids: ['ed'] }));
+    await assertSucceeds(setDoc(doc(db('owner'), 'trips/t1/bookings/b3'), { ...base, createdBy: 'owner', forUids: ['mem'] }));
   });
   it('expense edits must bump the version by one', async () => {
     const e = { title: 'Makan', amountMinor: 90000, currency: 'IDR', payerUid: 'mem', participants: ['mem', 'ed'], shares: { mem: 45000, ed: 45000 }, createdBy: 'mem', version: 1 };

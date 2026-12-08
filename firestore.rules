@@ -29,7 +29,17 @@ service cloud.firestore {
     function isMember(t) { return signedIn() && exists(memberPath(t, me())); }
     function myRole(t) { return get(memberPath(t, me())).data.role; }
     function isOwner(t) { return isMember(t) && myRole(t) == 'owner'; }
-    function canEdit(t) { return isMember(t) && myRole(t) in ['owner', 'editor']; }
+    // Managers (owner, admin) run bookings, payments and the preparation flow; editors only edit the plan.
+    function isManager(t) { return isMember(t) && myRole(t) in ['owner', 'admin']; }
+    function canEdit(t) { return isMember(t) && myRole(t) in ['owner', 'admin', 'editor']; }
+
+    // Photo bytes stored in Firestore (Spark has no Cloud Storage): one small JPEG or WebP per doc.
+    function mediaOk(d) {
+      return d.data is bytes && d.data.size() <= 358400 && d.size == d.data.size()
+        && d.mime in ['image/jpeg', 'image/webp']
+        && d.width is int && d.height is int && d.width <= 4096 && d.height <= 4096
+        && d.updatedBy == me();
+    }
 
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
@@ -72,8 +82,10 @@ service cloud.firestore {
         && incoming().archived == false
         && getAfter(memberPath(tripId, me())).data.role == 'owner';
       // ownerUid never changes: the reminder worker trusts it to pick which trips it may mail for.
+      // coverPhoto follows canEdit like the rest of the trip; prepRequired is for managers only.
       allow update: if unchanged('ownerUid')
-        && (isOwner(tripId) || (canEdit(tripId) && unchanged('archived')));
+        && (isOwner(tripId) || (canEdit(tripId) && unchanged('archived')))
+        && (unchanged('prepRequired') || (isManager(tripId) && incoming().prepRequired is bool));
 
       function ownerBootstrap(d) {
         return verified()
@@ -97,7 +109,8 @@ service cloud.firestore {
       }
       function validCheckin(d) {
         return d.rsvp in ['ikut', 'tentatif', 'tidak']
-          && (d.checkin == null || d.checkin in ['siap', 'otw', 'sampai']);
+          && (d.checkin == null || d.checkin in ['siap', 'otw', 'sampai'])
+          && (d.rsvp != 'tidak' || d.checkin == null);
       }
 
       match /members/{memberId} {
@@ -113,7 +126,7 @@ service cloud.firestore {
             && validCheckin(incoming()))
           || (isOwner(tripId) && memberId != me()
             && onlyChanged(['role'])
-            && incoming().role in ['editor', 'member']);
+            && incoming().role in ['admin', 'editor', 'member']);
         allow delete: if (isOwner(tripId) && memberId != me())
           || (isMember(tripId) && memberId == me() && myRole(tripId) != 'owner');
       }
@@ -179,13 +192,27 @@ service cloud.firestore {
         allow create: if isMember(tripId) && willBeMine('createdBy');
         allow update, delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
       }
-      match /bookings/{id} {
+      // Bookings carry the shares and the paid.<uid> checklist, so only managers write them.
+      match /bookings/{bookingId} {
         allow read: if isMember(tripId);
-        allow create: if canEdit(tripId)
-          || (isMember(tripId) && willBeMine('createdBy') && incoming().forUids == [me()]);
-        allow update: if canEdit(tripId)
-          || (isMember(tripId) && isMine('createdBy') && unchanged('createdBy') && incoming().forUids == [me()]);
-        allow delete: if canEdit(tripId) || (isMember(tripId) && isMine('createdBy'));
+        allow write: if isManager(tripId);
+
+        // Account number for paying the booking's payer: the payer, people with a share, managers.
+        match /private/{docId} {
+          function bookingData() {
+            return get(/databases/$(database)/documents/trips/$(tripId)/bookings/$(bookingId)).data;
+          }
+          allow read: if docId == 'pay'
+            && (isManager(tripId)
+              || (isMember(tripId)
+                && (bookingData().get('payerUid', null) == me() || me() in bookingData().get('shares', {}))));
+          allow create, update: if docId == 'pay'
+            && isManager(tripId)
+            && incoming().keys().hasOnly(['account', 'note'])
+            && incoming().account is string
+            && incoming().get('note', '') is string;
+          allow delete: if docId == 'pay' && isManager(tripId);
+        }
       }
       match /tasks/{id} {
         allow read: if isMember(tripId);
@@ -213,6 +240,29 @@ service cloud.firestore {
           && incoming().amountMinor is int && incoming().amountMinor > 0;
         allow delete: if isMember(tripId) && (canEdit(tripId) || isMine('createdBy'));
       }
+      // Receipt photo and payer account of one expense. Writes read the expense after the batch,
+      // so the expense and its private docs can be created together.
+      match /expenses/{expenseId}/private/{docId} {
+        function expensePath() {
+          return /databases/$(database)/documents/trips/$(tripId)/expenses/$(expenseId);
+        }
+        function mayUpdate(e) {
+          return isMember(tripId) && (canEdit(tripId) || e.createdBy == me() || e.payerUid == me());
+        }
+        allow read: if docId in ['pay', 'receipt']
+          && isMember(tripId)
+          && (isManager(tripId)
+            || get(expensePath()).data.payerUid == me()
+            || get(expensePath()).data.createdBy == me()
+            || me() in get(expensePath()).data.participants);
+        allow create, update: if docId in ['pay', 'receipt']
+          && mayUpdate(getAfter(expensePath()).data)
+          && (docId == 'receipt'
+            ? mediaOk(incoming())
+            : incoming().keys().hasOnly(['account']) && incoming().account is string);
+        // Checked against the expense before the batch, so it can go together with the expense.
+        allow delete: if docId in ['pay', 'receipt'] && mayUpdate(get(expensePath()).data);
+      }
       match /settlements/{id} {
         allow read: if isMember(tripId);
         allow create: if isMember(tripId)
@@ -235,6 +285,16 @@ service cloud.firestore {
         allow read: if isMember(tripId);
         allow create: if isMember(tripId) && willBeMine('uid');
         allow update, delete: if isMember(tripId) && isMine('uid');
+      }
+
+      // Trip cover photo bytes. The creator's owner membership may arrive in the same batch.
+      match /media/{docId} {
+        allow read: if docId == 'cover' && isMember(tripId);
+        allow create, update: if docId == 'cover'
+          && signedIn()
+          && getAfter(memberPath(tripId, me())).data.role in ['owner', 'admin', 'editor']
+          && mediaOk(incoming());
+        allow delete: if docId == 'cover' && canEdit(tripId);
       }
 
       // Private to each person.

@@ -41,6 +41,16 @@
         { "order": "ASCENDING", "queryScope": "COLLECTION" },
         { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
       ]
+    },
+    {
+      "collectionGroup": "media",
+      "fieldPath": "data",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "private",
+      "fieldPath": "data",
+      "indexes": []
     }
   ]
 }

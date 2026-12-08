@@ -1,6 +1,8 @@
-import type { Timestamp } from 'firebase/firestore';
+import type { Bytes, Timestamp } from 'firebase/firestore';
 
-export type Role = 'owner' | 'editor' | 'member';
+export type Role = 'owner' | 'admin' | 'editor' | 'member';
+/** Invites never carry owner or admin; the owner grants admin after someone joins. */
+export type InviteRole = 'editor' | 'member';
 export type Rsvp = 'ikut' | 'tentatif' | 'tidak';
 export type Checkin = 'siap' | 'otw' | 'sampai';
 export type TargetKind = 'meetup' | 'departure' | 'arrival_meetup';
@@ -8,6 +10,28 @@ export type ItemStatus = 'wacana' | 'fix' | 'batal';
 export type NotifyChannel = 'push' | 'email' | 'both' | 'off';
 
 export type WithId<T> = T & { id: string; path?: string };
+
+/** Owner and admin run bookings, payments and the preparation flow. */
+export function isManager(role: Role): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
+/** Largest photo stored in a Firestore doc (350 KiB); Rules enforce the same limit. */
+export const MAX_MEDIA_BYTES = 358400;
+
+/** trips/{t}/media/cover and trips/{t}/expenses/{e}/private/receipt. `size` equals `data` length. */
+export type MediaDoc = {
+  data: Bytes;
+  mime: 'image/jpeg' | 'image/webp';
+  width: number;
+  height: number;
+  size: number;
+  updatedBy: string;
+  updatedAt: Timestamp;
+};
+
+/** trips/{t}/bookings/{b}/private/pay and trips/{t}/expenses/{e}/private/pay. Account kept as text for leading zeros. */
+export type PayDetail = { account: string; note?: string };
 
 export function tripIdFromPath(path: string | undefined): string {
   return path?.split('/')[1] ?? '';
@@ -40,6 +64,10 @@ export type Trip = {
   ownerUid: string;
   archived: boolean;
   cover: { url: string; credit: string; creditUrl: string } | null;
+  /** Bytes live in media/cover; wins over the legacy `cover` when present. */
+  coverPhoto?: { version: number; width: number; height: number } | null;
+  /** True on new trips; absent on legacy trips, which are never gated. */
+  prepRequired?: boolean;
   target: Target;
   extraCountdowns: ExtraCountdown[];
   fxRates: Record<string, string>;
@@ -60,7 +88,7 @@ export type Member = {
 
 export type Invite = {
   emailLower: string;
-  role: Exclude<Role, 'owner'>;
+  role: InviteRole;
   tripName: string;
   createdBy: string;
   createdAt: Timestamp;
@@ -106,6 +134,14 @@ export type Booking = {
   notes: string;
   forUids: string[];
   createdBy: string;
+  // Absent on legacy bookings: missing `required` means false, missing `shares` means {}.
+  required?: boolean;
+  payerUid?: string | null;
+  currency?: string;
+  /** Minor units owed per selected member; the payer may be listed and owes nothing to themself. */
+  shares?: Record<string, number>;
+  paid?: Record<string, { at: Timestamp; by: string }>;
+  updatedAt?: Timestamp;
 };
 
 export type PackingItem = { ownerUid: string; title: string; done: boolean; createdAt: Timestamp };
@@ -145,6 +181,10 @@ export type Expense = {
   createdBy: string;
   version: number;
   updatedAt: Timestamp;
+  // Absent on legacy expenses. Receipt and account sit in private/receipt and private/pay.
+  hasReceipt?: boolean;
+  receiptVersion?: number;
+  hasAccount?: boolean;
 };
 export type Settlement = {
   fromUid: string;

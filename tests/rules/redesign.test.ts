@@ -1,0 +1,293 @@
+import { readFileSync } from 'node:fs';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  Bytes,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+
+let env: RulesTestEnvironment;
+
+// o owner, a admin, e editor, m and n members, x outsider; all verified. o is also an organizer.
+type Who = 'o' | 'a' | 'e' | 'm' | 'n' | 'x';
+const roles: Record<Exclude<Who, 'x'>, string> = { o: 'owner', a: 'admin', e: 'editor', m: 'member', n: 'member' };
+
+function email(who: Who) {
+  return `${who}@contoh.test`;
+}
+
+function db(who: Who): Firestore {
+  return env.authenticatedContext(who, { email: email(who), email_verified: true }).firestore() as unknown as Firestore;
+}
+
+function member(uid: string, role: string) {
+  return { uid, email: email(uid as Who), displayName: uid, role, rsvp: 'ikut', checkin: null, checkinAt: null, joinedAt: Timestamp.now(), inviteId: null };
+}
+
+function media(by: string, bytes = 1000, extra: Record<string, unknown> = {}) {
+  return {
+    data: Bytes.fromUint8Array(new Uint8Array(bytes)),
+    mime: 'image/jpeg',
+    width: 1200,
+    height: 800,
+    size: bytes,
+    updatedBy: by,
+    updatedAt: serverTimestamp(),
+    ...extra,
+  };
+}
+
+function booking(extra: Record<string, unknown> = {}) {
+  return {
+    type: 'hotel',
+    title: 'Villa Senggigi',
+    ref: '',
+    startAt: null,
+    endAt: null,
+    checkInAt: null,
+    tz: 'Asia/Makassar',
+    address: '',
+    mapsUrl: '',
+    driveUrl: '',
+    notes: '',
+    forUids: [],
+    createdBy: 'a',
+    required: true,
+    payerUid: 'e',
+    currency: 'IDR',
+    shares: { m: 500000 },
+    paid: {},
+    updatedAt: serverTimestamp(),
+    ...extra,
+  };
+}
+
+function expense(extra: Record<string, unknown> = {}) {
+  return {
+    title: 'Makan malam',
+    category: 'Makan',
+    amountMinor: 300000,
+    currency: 'IDR',
+    payerUid: 'e',
+    participants: ['m', 'e'],
+    splitMode: 'equal',
+    shares: { m: 150000, e: 150000 },
+    receiptUrl: '',
+    date: '2027-03-02',
+    createdBy: 'a',
+    version: 1,
+    updatedAt: serverTimestamp(),
+    hasReceipt: true,
+    receiptVersion: 1,
+    hasAccount: true,
+    ...extra,
+  };
+}
+
+async function seed(fn: (d: Firestore) => Promise<void>) {
+  await env.withSecurityRulesDisabled(async (ctx) => fn(ctx.firestore() as unknown as Firestore));
+}
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-jalan-bareng',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
+  });
+});
+
+afterAll(async () => {
+  await env.cleanup();
+});
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await seed(async (d) => {
+    await setDoc(doc(d, 'trips/t1'), { name: 'Lombok', ownerUid: 'o', archived: false, tz: 'Asia/Makassar', prepRequired: true });
+    for (const [uid, role] of Object.entries(roles)) {
+      await setDoc(doc(d, `trips/t1/members/${uid}`), member(uid, role));
+    }
+    await setDoc(doc(d, 'organizers/o'), { note: 'pemilik' });
+  });
+});
+
+describe('trip admins', () => {
+  it('owner grants and revokes admin; admin cannot grant admin; member cannot change roles', async () => {
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1/members/m'), { role: 'admin' }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1/members/m'), { role: 'member' }));
+    await assertFails(updateDoc(doc(db('o'), 'trips/t1/members/m'), { role: 'owner' }));
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1/members/m'), { role: 'admin' }));
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1/members/e'), { role: 'member' }));
+    await assertFails(updateDoc(doc(db('a'), 'trips/t1/members/a'), { role: 'owner' }));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/members/m'), { role: 'admin' }));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/members/n'), { role: 'editor' }));
+  });
+});
+
+describe('bookings and payments', () => {
+  beforeEach(async () => {
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/bookings/b1'), booking());
+      await setDoc(doc(d, 'trips/t1/bookings/b1/private/pay'), { account: '0081234567', note: 'BCA a.n. Editor' });
+    });
+  });
+
+  it('only managers create, edit, delete bookings and mark paid', async () => {
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/bookings/b2'), booking({ createdBy: 'm', forUids: ['m'] })));
+    await assertFails(setDoc(doc(db('e'), 'trips/t1/bookings/b2'), booking({ createdBy: 'e' })));
+    await assertSucceeds(setDoc(doc(db('a'), 'trips/t1/bookings/b2'), booking()));
+    await assertSucceeds(setDoc(doc(db('o'), 'trips/t1/bookings/b3'), booking({ createdBy: 'o' })));
+
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/bookings/b1'), { title: 'Villa lain' }));
+    await assertSucceeds(updateDoc(doc(db('a'), 'trips/t1/bookings/b1'), { title: 'Villa Senggigi Indah' }));
+
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/bookings/b1'), { 'paid.m': { at: serverTimestamp(), by: 'e' } }));
+    await assertSucceeds(updateDoc(doc(db('a'), 'trips/t1/bookings/b1'), { 'paid.m': { at: serverTimestamp(), by: 'a' } }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1/bookings/b1'), { 'paid.m': deleteField() }));
+
+    await assertFails(deleteDoc(doc(db('e'), 'trips/t1/bookings/b1')));
+    await assertFails(deleteDoc(doc(db('m'), 'trips/t1/bookings/b1')));
+    await assertSucceeds(deleteDoc(doc(db('a'), 'trips/t1/bookings/b1')));
+  });
+
+  it('a member cannot mark their own payment as paid', async () => {
+    // Even on a booking the member once created for themself (allowed before trip admins existed).
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/bookings/mine'), booking({ createdBy: 'm', forUids: ['m'] }));
+    });
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/bookings/b1'), { 'paid.m': { at: serverTimestamp(), by: 'm' } }));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/bookings/mine'), { 'paid.m': { at: serverTimestamp(), by: 'm' } }));
+  });
+
+  it('booking pay detail is readable by payer and members in shares and managers, not by other members or outsiders', async () => {
+    const path = 'trips/t1/bookings/b1/private/pay';
+    await assertSucceeds(getDoc(doc(db('e'), path)));
+    await assertSucceeds(getDoc(doc(db('m'), path)));
+    await assertSucceeds(getDoc(doc(db('o'), path)));
+    await assertSucceeds(getDoc(doc(db('a'), path)));
+    await assertFails(getDoc(doc(db('n'), path)));
+    await assertFails(getDoc(doc(db('x'), path)));
+
+    await assertFails(setDoc(doc(db('e'), path), { account: '1', note: '' }));
+    await assertFails(setDoc(doc(db('m'), path), { account: '1', note: '' }));
+    await assertSucceeds(setDoc(doc(db('a'), path), { account: '0081234567', note: 'Mandiri' }));
+
+    const d = db('a');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t1/bookings/b4'), booking());
+    b.set(doc(d, 'trips/t1/bookings/b4/private/pay'), { account: '0099', note: '' });
+    await assertSucceeds(b.commit());
+  });
+
+  it('legacy booking without required/shares stays readable by members', async () => {
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/bookings/old'), { type: 'flight', title: 'LOP-CGK', forUids: ['m'], createdBy: 'm' });
+    });
+    await assertSucceeds(getDoc(doc(db('m'), 'trips/t1/bookings/old')));
+    await assertSucceeds(getDoc(doc(db('n'), 'trips/t1/bookings/old')));
+    await assertFails(getDoc(doc(db('m'), 'trips/t1/bookings/old/private/pay')));
+    await assertSucceeds(getDoc(doc(db('a'), 'trips/t1/bookings/old/private/pay')));
+  });
+});
+
+describe('expense private docs', () => {
+  beforeEach(async () => {
+    // Created by the admin, paid by the editor, shared by m and e; n is a member outside it.
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/expenses/e1'), expense());
+      await setDoc(doc(d, 'trips/t1/expenses/e1/private/pay'), { account: '0081234' });
+      await setDoc(doc(d, 'trips/t1/expenses/e1/private/receipt'), media('a'));
+      await setDoc(doc(d, 'trips/t1/expenses/e2'), expense({ createdBy: 'n', payerUid: 'n', participants: ['n'], shares: { n: 300000 } }));
+    });
+  });
+
+  it('expense receipt and account readable by payer, creator, participants, managers; denied to a non-participant member and to outsiders', async () => {
+    for (const docName of ['pay', 'receipt']) {
+      const path = `trips/t1/expenses/e1/private/${docName}`;
+      await assertSucceeds(getDoc(doc(db('e'), path)));
+      await assertSucceeds(getDoc(doc(db('m'), path)));
+      await assertSucceeds(getDoc(doc(db('a'), path)));
+      await assertSucceeds(getDoc(doc(db('o'), path)));
+      await assertFails(getDoc(doc(db('n'), path)));
+      await assertFails(getDoc(doc(db('x'), path)));
+    }
+    // The creator reads even when not payer or participant: n created e2 alone, m is outside it.
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/expenses/e2/private/pay'), { account: '123' });
+    });
+    await assertSucceeds(getDoc(doc(db('n'), 'trips/t1/expenses/e2/private/pay')));
+    await assertFails(getDoc(doc(db('m'), 'trips/t1/expenses/e2/private/pay')));
+
+    // A member creates an expense with its receipt and account in one batch.
+    const d = db('m');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t1/expenses/e3'), expense({ createdBy: 'm', payerUid: 'm' }));
+    b.set(doc(d, 'trips/t1/expenses/e3/private/pay'), { account: '0011' });
+    b.set(doc(d, 'trips/t1/expenses/e3/private/receipt'), media('m'));
+    await assertSucceeds(b.commit());
+
+    // Someone who may not update the expense may not write its private docs.
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/e2/private/pay'), { account: '999' }));
+    await assertFails(setDoc(doc(db('x'), 'trips/t1/expenses/e1/private/pay'), { account: '999' }));
+  });
+
+  it('receipt over 358400 bytes, wrong mime, or size field mismatch is denied', async () => {
+    const path = 'trips/t1/expenses/e1/private/receipt';
+    await assertSucceeds(setDoc(doc(db('e'), path), media('e', 358400)));
+    await assertFails(setDoc(doc(db('e'), path), media('e', 358401)));
+    await assertFails(setDoc(doc(db('e'), path), media('e', 1000, { mime: 'image/png' })));
+    await assertFails(setDoc(doc(db('e'), path), media('e', 1000, { size: 999 })));
+    await assertFails(setDoc(doc(db('e'), path), media('a')));
+  });
+});
+
+describe('trip cover and prep', () => {
+  it('cover media: members read, canEdit writes, outsiders denied; created in the same batch as a new trip by an organizer', async () => {
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/media/cover'), media('o'));
+    });
+    const path = 'trips/t1/media/cover';
+    await assertSucceeds(getDoc(doc(db('m'), path)));
+    await assertFails(getDoc(doc(db('x'), path)));
+    await assertFails(setDoc(doc(db('m'), path), media('m')));
+    await assertFails(setDoc(doc(db('x'), path), media('x')));
+    await assertSucceeds(setDoc(doc(db('e'), path), media('e')));
+    await assertSucceeds(setDoc(doc(db('a'), path), media('a')));
+    await assertFails(setDoc(doc(db('e'), path), media('e', 1000, { width: 5000 })));
+    await assertFails(setDoc(doc(db('e'), 'trips/t1/media/other'), media('e')));
+    await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1'), { coverPhoto: { version: 2, width: 1200, height: 800 } }));
+
+    const d = db('o');
+    const b = writeBatch(d);
+    b.set(doc(d, 'trips/t2'), { name: 'Baru', ownerUid: 'o', archived: false, prepRequired: true, coverPhoto: { version: 1, width: 1200, height: 800 } });
+    b.set(doc(d, 'trips/t2/members/o'), member('o', 'owner'));
+    b.set(doc(d, 'trips/t2/media/cover'), media('o'));
+    await assertSucceeds(b.commit());
+  });
+
+  it('rsvp tidak with a checkin is denied; rsvp tidak with checkin null allowed', async () => {
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/members/m'), { rsvp: 'tidak', checkin: 'siap', checkinAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db('m'), 'trips/t1/members/m'), { rsvp: 'tidak', checkin: null, checkinAt: null }));
+  });
+
+  it('prepRequired can be changed by managers only, editors cannot', async () => {
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1'), { prepRequired: false }));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1'), { prepRequired: false }));
+    await assertSucceeds(updateDoc(doc(db('a'), 'trips/t1'), { prepRequired: false }));
+    await assertSucceeds(updateDoc(doc(db('o'), 'trips/t1'), { prepRequired: true }));
+    await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1'), { name: 'Lombok Maret' }));
+  });
+});

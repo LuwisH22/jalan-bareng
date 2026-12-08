@@ -140,7 +140,9 @@ export function setArchived(tripId: string, archived: boolean) {
 }
 
 export function setRsvp(tripId: string, uid: string, rsvp: Rsvp) {
-  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), { rsvp });
+  // Rules refuse 'tidak' with a check-in still set, so leaving the trip clears it in the same write.
+  const data = rsvp === 'tidak' ? { rsvp, checkin: null, checkinAt: null } : { rsvp };
+  return updateDoc(doc(getDb(), 'trips', tripId, 'members', uid), data);
 }
 
 export function setCheckin(tripId: string, uid: string, checkin: Checkin | null) {

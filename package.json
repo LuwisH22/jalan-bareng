@@ -10,11 +10,11 @@
     "lint": "eslint .",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run tests/unit",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-jalan-bareng \"vitest run tests/rules\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-jalan-bareng \"vitest run --no-file-parallelism tests/rules\"",
     "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-jalan-bareng \"node tests/e2e/run.mjs\"",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-jalan-bareng",
     "seed": "node scripts/seed.mjs",
-    "test:worker": "firebase emulators:exec --only firestore --project demo-jalan-bareng \"vitest run tests/worker\"",
+    "test:worker": "firebase emulators:exec --only firestore --project demo-jalan-bareng \"vitest run --no-file-parallelism tests/worker\"",
     "icons": "node scripts/render-icons.mjs",
     "test:offline": "firebase emulators:exec --only auth,firestore --project demo-jalan-bareng \"node tests/e2e/offline.mjs\""
   },
