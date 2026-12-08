@@ -252,6 +252,13 @@ describe('expense private docs', () => {
     await assertFails(setDoc(doc(db('e'), path), media('e', 1000, { size: 999 })));
     await assertFails(setDoc(doc(db('e'), path), media('a')));
   });
+
+  it('media docs with an extra field are denied (cover and receipt)', async () => {
+    const extra = { more: Bytes.fromUint8Array(new Uint8Array(1000)) };
+    await assertFails(setDoc(doc(db('e'), 'trips/t1/expenses/e1/private/receipt'), media('e', 1000, extra)));
+    await assertFails(setDoc(doc(db('e'), 'trips/t1/media/cover'), media('e', 1000, extra)));
+    await assertSucceeds(setDoc(doc(db('e'), 'trips/t1/media/cover'), media('e')));
+  });
 });
 
 describe('trip cover and prep', () => {

@@ -38,7 +38,8 @@ service cloud.firestore {
       return d.data is bytes && d.data.size() <= 358400 && d.size == d.data.size()
         && d.mime in ['image/jpeg', 'image/webp']
         && d.width is int && d.height is int && d.width <= 4096 && d.height <= 4096
-        && d.updatedBy == me();
+        && d.updatedBy == me()
+        && d.keys().hasOnly(['data', 'mime', 'width', 'height', 'size', 'updatedBy', 'updatedAt']);
     }
 
     function incoming() { return request.resource.data; }
