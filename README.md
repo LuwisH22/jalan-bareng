@@ -61,7 +61,7 @@ The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to 
 Done and checked in this repo, against the emulators:
 
 - The app, Firestore Rules and indexes, the service worker and the install manifest.
-- The Apps Script worker: H-1 and one-hour meetup reminders, alerts when a fixed plan changes, invite emails and owner test sends. Each send has a delivery key, so a reminder goes out once even when two runs overlap. The worker tests cover overlapping runs, retries, dead push tokens, the email quota and the `ONLY_SEND_TO` allowlist.
+- The Apps Script worker: H-1 and one-hour meetup reminders, an H-1 reminder for each Fix plan, alerts when a Fix plan or the meetup changes, invite emails and owner test sends. Each event has its own delivery key, so it goes out once even when two runs overlap. Several changes (or several plans the next day) found in one run reach each person as one message per channel. The worker only reads trips owned by the accounts in `OWNER_UIDS`. The worker tests cover overlapping runs, retries, dead push tokens, grouping, the email quota and its reserve, strangers' trips and the `ONLY_SEND_TO` allowlist.
 - Two-account live sync, Jakarta and Bangkok time zones, splits with rounding, settlements, and offline behaviour.
 
 Needs your Google account (steps below):
@@ -116,6 +116,8 @@ To ship an update, run `npm run build` and deploy hosting again. Open apps show 
 
 The worker runs every 10 minutes under your Google account. It reads Firestore and sends push (FCM HTTP v1) and email (MailApp). It authenticates as you through Google OAuth, so it bypasses the Firestore Rules. Keep the script private and don't share edit access.
 
+Anyone can sign up to the app and create a trip, and the worker mails from your Gmail. So it only reads trips whose owner is listed in `OWNER_UIDS`; a stranger's trip, its members and its invites are never read or messaged.
+
 1. With the same Gmail that owns the Firebase project, create a project at https://script.google.com.
 2. Copy in `apps-script/Core.js`, `FirestoreRest.js`, `Send.js` and `Main.js`. Under Project Settings, turn on **Show "appsscript.json" manifest file**, then replace its contents with `apps-script/appsscript.json`. That file sets the time zone to Asia/Jakarta and lists the scopes:
    - `datastore`: read and write Firestore.
@@ -135,6 +137,7 @@ The worker runs every 10 minutes under your Google account. It reads Firestore a
    | --- | --- |
    | `FIREBASE_PROJECT_ID` | your project ID |
    | `APP_URL` | `https://<project-id>.web.app` |
+   | `OWNER_UIDS` | required. Your own uid, from Firebase console → Authentication → Users (the User UID column of the account you signed up with in step 2). Comma-separated if a friend also owns trips. Without it every run stops with an error. |
    | `ONLY_SEND_TO` | your own email for now; comma-separated emails or uids |
    | `TEST_TRIP_ID`, `TEST_RECIPIENT_UID`, `TEST_CHANNEL` | only for `sendTestToConfiguredUser`; channel is `push`, `email` or `both` |
 
@@ -161,8 +164,8 @@ A device marked as trusted keeps trip data for offline use, but never the files 
 | Service | Limit (per day unless noted) | What it means here |
 | --- | --- | --- |
 | Firestore (Spark) | 50,000 reads, 20,000 writes, 20,000 deletes, 1 GiB stored | Plenty for one group. Each open phone listens only to the screens in use. |
-| Reminder worker | 144 runs | A quiet run costs about 4 reads per open trip, so about 600 reads a day for one trip. It reads members and devices only when something is due. Archived trips aren't read. |
-| MailApp (personal Gmail) | About 100 recipients | The worker checks the remaining quota before each email. If it's used up, the email waits for the next run that still falls within the reminder window. |
+| Reminder worker | 144 runs | A quiet run costs about 1 read per owner plus 3 per open trip, and 1 more per trip from a day before it starts until it ends, when it also looks for Fix plans starting within a day. For one trip that is about 600 reads a day, about 720 on trip days. It reads members and devices only when something is due. Archived trips and trips of owners not in `OWNER_UIDS` aren't read. |
+| MailApp (personal Gmail) | About 100 recipients | The worker checks the remaining quota before each email. When fewer than 20 are left, only the meetup reminders (H-1 and one hour) may use them; change alerts, plan reminders, invites and tests wait for a later run. If the quota is used up, an email waits for the next run that still falls within its window. |
 | Apps Script triggers | 90 minutes total runtime | A run usually takes a few seconds. |
 | FCM | No message charge | Dead tokens are removed automatically. |
 

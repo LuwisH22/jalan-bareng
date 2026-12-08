@@ -248,7 +248,7 @@ export function Pengaturan({ user }: { user: User }) {
             <section className="section" aria-labelledby="ntf-h">
               <h2 id="ntf-h">Pengingat</h2>
               <p className="small muted" style={{ margin: '8px 0 12px' }}>
-                H-1 sebelum kumpul, satu jam sebelum kumpul, dan saat jadwal yang sudah fix berubah.
+                H-1 dan satu jam sebelum kumpul, H-1 sebelum tiap agenda yang sudah Fix, dan saat jadwal yang sudah Fix berubah. Beberapa perubahan sekaligus datang dalam satu pesan.
               </p>
               <div className="seg" role="group" aria-label="Kirim pengingat lewat">
                 {CHANNELS.map((c) => (
@@ -260,7 +260,7 @@ export function Pengaturan({ user }: { user: User }) {
               {save.error && <p className="error-text" role="alert">{save.error}</p>}
               {(channel === 'email' || channel === 'both') && (
                 <p className="small" style={{ marginTop: 12 }}>
-                  Email dikirim ke {user.email}. Pengirimnya akun Gmail pribadi dengan batas sekitar 100 penerima per hari untuk semua trip, jadi pengingat bisa tertunda kalau batasnya habis.
+                  Email dikirim ke {user.email}. Pengirimnya akun Gmail pribadi dengan batas sekitar 100 penerima per hari untuk semua trip, jadi pengingat bisa tertunda kalau batasnya habis. Kalau sisanya tinggal sedikit, pengingat kumpul didahulukan.
                 </p>
               )}
               <PushPanel uid={user.uid} channel={channel} />

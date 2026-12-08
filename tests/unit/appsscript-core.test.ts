@@ -59,6 +59,8 @@ function snapshot(over: Record<string, unknown> = {}, users: Record<string, unkn
 
 type Delivery = { key: string; kind: string; uid: string | null; channel: string; email?: string; tokens?: { deviceId: string; token: string }[]; title: string; body: string; link: string };
 const plan = (snap: unknown, now: number) => core.planDeliveries(snap as never, now as never, deps as never) as Delivery[];
+const group = (ds: Delivery[]) => core.groupDeliveries(ds as never) as Delivery[][];
+const compose = (ds: Delivery[]) => core.composeMessage(ds as never) as { title: string; body: string; link: string };
 
 describe('meetup reminders', () => {
   it('plans H-1 once inside its window, with the same keys on every run', () => {
@@ -111,6 +113,119 @@ describe('meetup reminders', () => {
   it('uses the GMT offset outside Indonesian zones', () => {
     const snap = snapshot({ target: { atMs: AT, tz: 'Asia/Bangkok', place: '', label: 'Kumpul', version: 1 } });
     expect(plan(snap, AT - 23 * H)[0].body).toContain('07.00 GMT+7');
+  });
+});
+
+describe('who gets what address', () => {
+  it('uses the member email checked at acceptance before the self-written profile email', () => {
+    const snap = snapshot({}, { dewi: { email: 'lain@contoh.test', notifyChannel: 'email', devices: [] } });
+    expect(plan(snap, AT - 23 * H).find((d) => d.uid === 'dewi')!.email).toBe('dewi@contoh.test');
+  });
+  it('falls back to the profile email when the member doc has none', () => {
+    const snap = snapshot({ members: [{ uid: 'dewi', displayName: 'Dewi', email: '', rsvp: 'ikut' }] });
+    expect(plan(snap, AT - 23 * H).map((d) => d.email)).toEqual(['dewi@contoh.test']);
+  });
+  it('accepts only one plain address', () => {
+    expect(core.plainEmail('teman@gmail.com' as never)).toBe(true);
+    expect(core.plainEmail('a@contoh.test,b@contoh.test' as never)).toBe(false);
+    expect(core.plainEmail('a,b@contoh.test' as never)).toBe(false);
+    expect(core.plainEmail('Teman <a@contoh.test>' as never)).toBe(false);
+    expect(core.plainEmail('a@localhost' as never)).toBe(false);
+    expect(core.plainEmail(null as never)).toBe(false);
+  });
+});
+
+describe('email quota', () => {
+  it('keeps the last 20 emails of the day for meetup reminders', () => {
+    expect(core.emailQuotaOk('h1' as never, 5 as never)).toBe(true);
+    expect(core.emailQuotaOk('jam1' as never, 1 as never)).toBe(true);
+    expect(core.emailQuotaOk('h1' as never, 0 as never)).toBe(false);
+    for (const kind of ['change', 'item_h1', 'invite', 'test']) {
+      expect(core.emailQuotaOk(kind as never, 19 as never)).toBe(false);
+      expect(core.emailQuotaOk(kind as never, 20 as never)).toBe(true);
+    }
+  });
+});
+
+describe('fixed plans the next day', () => {
+  const item = (over: Record<string, unknown> = {}) => ({ id: 'i1', title: 'Wat Arun', status: 'fix', startAtMs: AT + 13 * H, tz: 'Asia/Bangkok', location: 'Bangkok Yai', version: 1, ...over });
+  const now = AT; // meetup is behind us, so only item reminders are in play
+  it('reminds everyone going about a Fix plan between 24 and 2 hours ahead', () => {
+    const out = plan(snapshot({ items: [item()] }), now);
+    expect(out.map((d) => [d.kind, d.uid, d.channel])).toEqual([['item_h1', 'raka', 'push'], ['item_h1', 'dewi', 'email']]);
+    expect(out[0].title).toBe('Besok: Wat Arun');
+    expect(out[0].body).toBe('Bangkok Januari: Sab, 16 Jan 2027 · 20.00 GMT+7 di Bangkok Yai.');
+    expect(out[0].link).toBe(`${APP}/t/t1/jadwal`);
+  });
+  it('skips ideas, cancelled plans and plans outside the window', () => {
+    const items = [
+      item({ id: 'a', status: 'wacana' }),
+      item({ id: 'b', status: 'batal' }),
+      item({ id: 'c', startAtMs: now + 25 * H }),
+      item({ id: 'd', startAtMs: now + 2 * H }),
+      item({ id: 'e', startAtMs: null }),
+    ];
+    expect(plan(snapshot({ items }), now)).toEqual([]);
+  });
+  it('a rescheduled plan (new version) gets new keys', () => {
+    const v1 = plan(snapshot({ items: [item()] }), now).map((d) => d.key);
+    const v2 = plan(snapshot({ items: [item({ version: 2, startAtMs: AT + 14 * H })] }), now).map((d) => d.key);
+    expect(v2.some((k) => v1.includes(k))).toBe(false);
+  });
+  it('counts as something due when deciding whether to read members', () => {
+    const trip = snapshot({ items: [item()] }).trips[0];
+    expect(core.tripNeedsPeople(trip as never, now as never)).toBe(true);
+    expect(core.tripNeedsPeople({ ...trip, items: [item({ status: 'wacana' })] } as never, now as never)).toBe(false);
+  });
+  it('reads items only around the trip dates', () => {
+    const trip = { archived: false, startDate: '2027-01-17', endDate: '2027-01-20' };
+    expect(core.tripMayHaveItemsDue(trip as never, Date.UTC(2027, 0, 10) as never)).toBe(false);
+    expect(core.tripMayHaveItemsDue(trip as never, Date.UTC(2027, 0, 16, 0) as never)).toBe(true);
+    expect(core.tripMayHaveItemsDue(trip as never, Date.UTC(2027, 0, 21, 12) as never)).toBe(true);
+    expect(core.tripMayHaveItemsDue(trip as never, Date.UTC(2027, 0, 23) as never)).toBe(false);
+    expect(core.tripMayHaveItemsDue({ archived: true, startDate: '2027-01-17', endDate: '2027-01-20' } as never, Date.UTC(2027, 0, 17) as never)).toBe(false);
+  });
+});
+
+describe('grouping', () => {
+  const notice = (id: string, min: number, summary: string, kind = 'schedule_change') => ({ id, kind, summary, createdBy: 'raka', createdAtMs: AT - 30 * H + min * 60_000 });
+  it('one message per person and channel for several changes in one run, each still with its own key', () => {
+    const notices = [notice('n3', 3, 'Tiga'), notice('n1', 1, 'Satu'), notice('n2', 2, 'Dua')];
+    const snap = snapshot({ notices }, { dewi: { email: 'dewi@contoh.test', notifyChannel: 'both', devices: [{ id: 'd3', token: 'tok-dewi' }] } });
+    const planned = plan(snap, AT - 29 * H);
+    expect(planned).toHaveLength(6);
+    expect(new Set(planned.map((d) => d.key)).size).toBe(6);
+    const groups = group(planned);
+    expect(groups.map((g) => [g[0].uid, g[0].channel, g.length])).toEqual([['dewi', 'push', 3], ['dewi', 'email', 3]]);
+    const msg = compose(groups[0]);
+    expect(msg.title).toBe('3 perubahan di jadwal Bangkok Januari');
+    expect(msg.body).toBe('Satu\nDua\nTiga');
+    expect(msg.link).toBe(`${APP}/t/t1/jadwal`);
+  });
+  it('lists four and counts the rest', () => {
+    const notices = [1, 2, 3, 4, 5, 6].map((i) => notice(`n${i}`, i, `Ubah ${i}`));
+    const g = group(plan(snapshot({ notices }), AT - 29 * H))[0];
+    expect(compose(g).body).toBe('Ubah 1\nUbah 2\nUbah 3\nUbah 4\ndan 2 lainnya');
+  });
+  it('a single change keeps its own wording', () => {
+    const g = group(plan(snapshot({ notices: [notice('n1', 1, 'Satu', 'meetup_change')] }), AT - 29 * H))[0];
+    expect(compose(g)).toEqual({ title: 'Titik kumpul berubah: Bangkok Januari', body: 'Satu', link: `${APP}/t/t1` });
+  });
+  it('several plans tomorrow become one "Besok" message, in time order', () => {
+    const items = [
+      { id: 'b', title: 'Makan malam', status: 'fix', startAtMs: AT + 13 * H, tz: 'Asia/Jakarta', location: '', version: 1 },
+      { id: 'a', title: 'Wat Arun', status: 'fix', startAtMs: AT + 10 * H, tz: 'Asia/Jakarta', location: '', version: 1 },
+    ];
+    const groups = group(plan(snapshot({ items }), AT));
+    expect(groups.map((g) => [g[0].uid, g.length])).toEqual([['raka', 2], ['dewi', 2]]);
+    const msg = compose(groups[0]);
+    expect(msg.title).toBe('Besok: 2 agenda di Bangkok Januari');
+    expect(msg.body).toBe('Wat Arun: Sab, 16 Jan 2027 · 17.00 WIB\nMakan malam: Sab, 16 Jan 2027 · 20.00 WIB');
+  });
+  it('meetup reminders, tests and invites are never merged', () => {
+    const t = { id: 's1', targetUid: 'raka', channel: 'push', createdAtMs: AT - 23 * H, status: null };
+    const groups = group(plan(snapshot({ testSends: [t] }), AT - 23 * H));
+    expect(groups.map((g) => [g[0].kind, g[0].uid, g.length])).toEqual([['h1', 'raka', 1], ['h1', 'dewi', 1], ['test', 'raka', 1]]);
   });
 });
 

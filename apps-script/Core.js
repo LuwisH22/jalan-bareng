@@ -16,8 +16,15 @@ var HOUR = 3600 * 1000;
 var H1_FROM = 24 * HOUR;
 var H1_UNTIL = 2 * HOUR;
 var JAM1_FROM = HOUR;
+var DAY = 24 * HOUR;
 var NOTICE_MAX_AGE = 48 * HOUR;
 var TEST_MAX_AGE = 24 * HOUR;
+/** Below this many emails left for the day, only meetup reminders may use MailApp. */
+var EMAIL_RESERVE = 20;
+/** A grouped message lists this many lines, then "dan N lainnya". */
+var GROUP_LINES = 4;
+/** These kinds are claimed one by one but delivered as one message per person and channel. */
+var GROUPED = { change: true, item_h1: true };
 
 var HARI = ['', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 var BULAN = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -42,6 +49,37 @@ function formatWhen(atMs, tz, when) {
   return HARI[p.dow] + ', ' + p.day + ' ' + BULAN[p.month] + ' ' + p.year + ' · ' + p.hm + ' ' + label;
 }
 
+/** Same pattern as plainEmail() in firestore.rules: exactly one address, no list separators. */
+function plainEmail(s) {
+  return typeof s === 'string' && /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(s);
+}
+
+/** remaining: MailApp's remaining daily quota. */
+function emailQuotaOk(kind, remaining) {
+  if (remaining < 1) return false;
+  if (kind === 'h1' || kind === 'jam1') return true;
+  return remaining >= EMAIL_RESERVE;
+}
+
+function itemDue(item, nowMs) {
+  if (item.status !== 'fix' || !item.startAtMs) return false;
+  var left = item.startAtMs - nowMs;
+  return left > H1_UNTIL && left <= H1_FROM;
+}
+
+/**
+ * Whether a Fix item could start inside the H-1 window, judged from the trip dates alone,
+ * so a trip months away costs no item query. A day of slack each side covers every time zone.
+ */
+function tripMayHaveItemsDue(trip, nowMs) {
+  if (trip.archived) return false;
+  if (!trip.startDate || !trip.endDate) return true;
+  var first = Date.parse(trip.startDate + 'T00:00:00Z') - DAY;
+  var last = Date.parse(trip.endDate + 'T00:00:00Z') + 2 * DAY;
+  if (isNaN(first) || isNaN(last)) return true;
+  return nowMs + H1_FROM >= first && nowMs + H1_UNTIL <= last;
+}
+
 function channelsFor(pref) {
   if (pref === 'push') return ['push'];
   if (pref === 'email') return ['email'];
@@ -58,22 +96,18 @@ function forMember(out, base, member, user, channels, deps) {
   if (!user) return;
   for (var i = 0; i < channels.length; i++) {
     var ch = channels[i];
-    var d = {
-      kind: base.kind,
-      tripId: base.tripId,
-      ref: base.ref,
-      uid: member.uid,
-      channel: ch,
-      title: base.title,
-      body: base.body,
-      link: base.link,
-    };
+    var d = {};
+    for (var k in base) if (k !== 'version') d[k] = base[k];
+    d.uid = member.uid;
+    d.channel = ch;
     if (ch === 'push') {
       var devices = user.devices || [];
       if (!devices.length) continue;
       d.tokens = devices.map(function (x) { return { deviceId: x.id, token: x.token }; });
     } else {
-      var email = user.email || member.email;
+      // The member doc's email was checked against the verified sign-in when they joined;
+      // users/{uid}.email is written by the person themselves.
+      var email = member.email || user.email;
       if (!email) continue;
       d.email = email;
     }
@@ -110,6 +144,7 @@ function planDeliveries(snapshot, nowMs, deps) {
         var base = {
           kind: kind,
           tripId: trip.id,
+          tripName: trip.name,
           ref: 'target',
           version: t.version,
           title: (kind === 'h1' ? 'Besok kumpul: ' : 'Satu jam lagi kumpul: ') + trip.name,
@@ -123,16 +158,41 @@ function planDeliveries(snapshot, nowMs, deps) {
       }
     }
 
+    // Fix plans starting in the H-1 window, to everyone going. The item version is in the key,
+    // so a rescheduled plan reminds again.
+    (trip.items || []).filter(function (it) { return itemDue(it, nowMs); }).forEach(function (it) {
+      var when = formatWhen(it.startAtMs, it.tz, deps.when);
+      var base = {
+        kind: 'item_h1',
+        tripId: trip.id,
+        tripName: trip.name,
+        ref: it.id,
+        version: it.version || 0,
+        title: 'Besok: ' + it.title,
+        body: trip.name + ': ' + when + (it.location ? ' di ' + it.location : '') + '.',
+        line: it.title + ': ' + when,
+        sortMs: it.startAtMs,
+        link: app + '/t/' + trip.id + '/jadwal',
+      };
+      members.filter(going).forEach(function (m) {
+        var u = users[m.uid];
+        forMember(out, base, m, u, channelsFor(u && u.notifyChannel), deps);
+      });
+    });
+
     // Schedule and meetup changes, to everyone going except whoever made the change.
     (trip.notices || []).forEach(function (n) {
       if (!n.createdAtMs || nowMs - n.createdAtMs > NOTICE_MAX_AGE || n.createdAtMs > nowMs + 5 * 60 * 1000) return;
       var base = {
         kind: 'change',
         tripId: trip.id,
+        tripName: trip.name,
         ref: n.id,
         version: 0,
         title: (n.kind === 'meetup_change' ? 'Titik kumpul berubah: ' : 'Jadwal berubah: ') + trip.name,
         body: n.summary,
+        line: n.summary,
+        sortMs: n.createdAtMs,
         link: app + '/t/' + trip.id + (n.kind === 'meetup_change' ? '' : '/jadwal'),
       };
       members.filter(going).forEach(function (m) {
@@ -150,6 +210,7 @@ function planDeliveries(snapshot, nowMs, deps) {
       var base = {
         kind: 'test',
         tripId: trip.id,
+        tripName: trip.name,
         ref: s.id,
         version: 0,
         title: 'Tes notifikasi: ' + trip.name,
@@ -167,6 +228,7 @@ function planDeliveries(snapshot, nowMs, deps) {
         key: deliveryKey(['invite', trip.id, inv.id, 0, inv.emailLower, 'email'], deps.hash),
         kind: 'invite',
         tripId: trip.id,
+        tripName: trip.name,
         ref: inv.id,
         uid: null,
         channel: 'email',
@@ -181,6 +243,42 @@ function planDeliveries(snapshot, nowMs, deps) {
     });
   });
   return out;
+}
+
+/**
+ * Splits planned deliveries into messages. Changes and next-day plans for the same trip,
+ * person and channel share one message; everything else goes alone.
+ */
+function groupDeliveries(planned) {
+  var out = [];
+  var byKey = {};
+  planned.forEach(function (d) {
+    if (!GROUPED[d.kind]) {
+      out.push([d]);
+      return;
+    }
+    var k = [d.kind, d.tripId, d.uid, d.channel].join('|');
+    if (!byKey[k]) {
+      byKey[k] = [];
+      out.push(byKey[k]);
+    }
+    byKey[k].push(d);
+  });
+  return out;
+}
+
+/** Title, body and link for the deliveries of one message that this run actually claimed. */
+function composeMessage(ds) {
+  if (ds.length === 1) return { title: ds[0].title, body: ds[0].body, link: ds[0].link };
+  var sorted = ds.slice().sort(function (a, b) { return (a.sortMs || 0) - (b.sortMs || 0); });
+  var lines = sorted.slice(0, GROUP_LINES).map(function (d) { return d.line || d.body; });
+  if (sorted.length > GROUP_LINES) lines.push('dan ' + (sorted.length - GROUP_LINES) + ' lainnya');
+  var name = ds[0].tripName;
+  var title = ds[0].kind === 'item_h1'
+    ? 'Besok: ' + ds.length + ' agenda di ' + name
+    : ds.length + ' perubahan di jadwal ' + name;
+  var schedule = sorted.filter(function (d) { return /\/jadwal$/.test(d.link); })[0];
+  return { title: title, body: lines.join('\n'), link: (schedule || sorted[0]).link };
 }
 
 /** existing: null or the dispatch record { status, attempts, leaseUntilMs, nextAttemptMs }. */
@@ -209,5 +307,6 @@ function tripNeedsPeople(trip, nowMs) {
   }
   var recent = (trip.notices || []).some(function (n) { return n.createdAtMs && nowMs - n.createdAtMs <= NOTICE_MAX_AGE; });
   var tests = (trip.testSends || []).some(function (s) { return !s.status && s.createdAtMs && nowMs - s.createdAtMs <= TEST_MAX_AGE; });
-  return recent || tests;
+  var items = (trip.items || []).some(function (it) { return itemDue(it, nowMs); });
+  return recent || tests || items;
 }

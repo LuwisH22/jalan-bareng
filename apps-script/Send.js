@@ -50,6 +50,7 @@ function sendPush_(d) {
  * shared by every trip, so the worker checks the remaining quota before claiming an email.
  */
 function sendEmail_(d) {
+  if (!plainEmail(d.email)) return { ok: false, permanent: true, error: 'Alamat email tidak valid, tidak dikirim: ' + String(d.email).slice(0, 100) };
   var c = cfg_();
   var footer = d.kind === 'invite'
     ? '\n\nKalau kamu tidak merasa diundang, abaikan email ini.'

@@ -4,12 +4,15 @@ import { list, makeWorker, PROJECT, put, read, wipe } from './harness';
 const H = 3600_000;
 const MEET = Date.UTC(2027, 0, 16, 0, 0); // Sab 16 Jan 2027, 07.00 WIB
 const APP = 'https://jalan-bareng.web.app';
-const props = { FIREBASE_PROJECT_ID: PROJECT, APP_URL: APP };
+const props = { FIREBASE_PROJECT_ID: PROJECT, APP_URL: APP, OWNER_UIDS: 'raka' };
 
 async function seed(target: { at: number; version: number } = { at: MEET, version: 1 }) {
   await put('trips/t1', {
     name: 'Bangkok Januari',
+    ownerUid: 'raka',
     archived: false,
+    startDate: '2027-01-16',
+    endDate: '2027-01-20',
     target: { kind: 'meetup', at: new Date(target.at), tz: 'Asia/Jakarta', label: 'Kumpul', place: 'Terminal 3 CGK', mapsUrl: '', version: target.version },
   });
   await put('trips/t1/members/raka', { uid: 'raka', email: 'raka@contoh.test', displayName: 'Raka', role: 'owner', rsvp: 'ikut' });
@@ -43,6 +46,18 @@ describe('reminder worker against Firestore', () => {
     expect(w.mails).toHaveLength(1);
     expect(again.pushes).toHaveLength(0);
     expect(again.mails).toHaveLength(0);
+  });
+
+  it('a label-only meetup edit (same version) sends no second H-1', async () => {
+    const w = makeWorker(props);
+    w.runAt(MEET - 23 * H);
+    await put('trips/t1', {
+      name: 'Bangkok Januari', ownerUid: 'raka', archived: false, startDate: '2027-01-16', endDate: '2027-01-20',
+      target: { kind: 'meetup', at: new Date(MEET), tz: 'Asia/Jakarta', label: 'Kumpul dekat gate 5', place: 'Terminal 3 CGK', mapsUrl: '', version: 1 },
+    });
+    w.runAt(MEET - 22 * H);
+    expect(w.pushes).toHaveLength(1);
+    expect(w.mails).toHaveLength(1);
   });
 
   it('a run that loses the claim race does not send', async () => {
@@ -137,6 +152,104 @@ describe('reminder worker against Firestore', () => {
     w.setQuota(50);
     w.runAt(MEET - 23 * H + 10 * 60_000);
     expect(w.mails.map((m) => m.to)).toEqual(['dewi@contoh.test']);
+  });
+
+  it('refuses to run without OWNER_UIDS', async () => {
+    const w = makeWorker({ FIREBASE_PROJECT_ID: PROJECT, APP_URL: APP });
+    expect(() => w.runAt(MEET - 23 * H)).toThrow(/OWNER_UIDS/);
+    expect(w.pushes).toEqual([]);
+    expect(w.mails).toEqual([]);
+  });
+
+  it('ignores trips owned by anyone not listed in OWNER_UIDS', async () => {
+    await put('trips/asing', {
+      name: 'Trip orang lain', ownerUid: 'luar', archived: false, startDate: '2027-01-16', endDate: '2027-01-20',
+      target: { kind: 'meetup', at: new Date(MEET), tz: 'Asia/Jakarta', label: 'Kumpul', place: 'X', mapsUrl: '', version: 1 },
+    });
+    await put('trips/asing/members/luar', { uid: 'luar', email: 'korban@contoh.test', displayName: 'Luar', role: 'owner', rsvp: 'ikut' });
+    await put('users/luar', { email: 'korban@contoh.test', notifyChannel: 'email' });
+    await put('trips/asing/invites/i1', {
+      emailLower: 'korban2@contoh.test', role: 'member', tripName: 'Spam', createdBy: 'luar',
+      expiresAt: new Date(MEET), status: 'pending', emailRequested: true, acceptedBy: null,
+    });
+    const w = makeWorker(props);
+    w.runAt(MEET - 23 * H);
+    expect(w.mails.map((m) => m.to)).toEqual(['dewi@contoh.test']);
+    expect(w.pushes.map((p) => p.token)).toEqual(['tok-raka']);
+  });
+
+  it('never emails an invite address that is not one plain address', async () => {
+    await put('trips/t1/invites/i1', {
+      emailLower: 'a@contoh.test,b@contoh.test', role: 'member', tripName: 'Bangkok Januari', createdBy: 'raka',
+      expiresAt: new Date(MEET), status: 'pending', emailRequested: true, acceptedBy: null,
+    });
+    const w = makeWorker(props);
+    w.runAt(MEET - 30 * H);
+    w.runAt(MEET - 30 * H + 30 * 60_000);
+    expect(w.mails).toEqual([]);
+    const recs = await Promise.all((await list('dispatch')).map((k) => read(`dispatch/${k}`)));
+    expect(recs.map((r) => [r!.kind, r!.status])).toEqual([['invite', 'failed']]);
+  });
+
+  it('three schedule changes in one run arrive as one message per person and channel', async () => {
+    await put('users/dewi', { email: 'dewi@contoh.test', displayName: 'Dewi', notifyChannel: 'both' });
+    await put('users/dewi/devices/d2', { token: 'tok-dewi', label: 'iPhone' });
+    for (const [id, min, text] of [['n1', 1, 'Raka memindahkan "Wat Arun" ke 09.00'], ['n2', 2, '"Perahu sore" dibatalkan'], ['n3', 3, '"Pasar malam" jadi Fix: Sab 16 Jan, 19.00']] as const) {
+      await put(`trips/t1/notices/${id}`, { kind: 'schedule_change', itemId: id, summary: text, createdBy: 'raka', createdAt: new Date(MEET - 31 * H + min * 60_000) });
+    }
+    const w = makeWorker(props);
+    w.runAt(MEET - 30 * H);
+    // Raka made the changes, so only Dewi hears about them: one push and one email.
+    expect(w.pushes.map((p) => [p.token, p.title])).toEqual([['tok-dewi', '3 perubahan di jadwal Bangkok Januari']]);
+    expect(w.pushes[0].body).toBe('Raka memindahkan "Wat Arun" ke 09.00\n"Perahu sore" dibatalkan\n"Pasar malam" jadi Fix: Sab 16 Jan, 19.00');
+    expect(w.pushes[0].link).toBe(`${APP}/t/t1/jadwal`);
+    expect(w.mails.map((m) => [m.to, m.subject])).toEqual([['dewi@contoh.test', '3 perubahan di jadwal Bangkok Januari']]);
+    // One dispatch record per notice, person and channel, all sent.
+    const recs = await Promise.all((await list('dispatch')).map((k) => read(`dispatch/${k}`)));
+    const byChannel = (ch: string) => recs.filter((r) => r!.channel === ch).map((r) => [r!.ref, r!.status]).sort();
+    expect(byChannel('push')).toEqual([['n1', 'sent'], ['n2', 'sent'], ['n3', 'sent']]);
+    expect(byChannel('email')).toEqual([['n1', 'sent'], ['n2', 'sent'], ['n3', 'sent']]);
+
+    const again = makeWorker(props);
+    again.runAt(MEET - 30 * H + 10 * 60_000);
+    expect(again.pushes).toEqual([]);
+    expect(again.mails).toEqual([]);
+  });
+
+  it('a Fix plan gets its own H-1 once, and again after it is rescheduled', async () => {
+    const start = MEET + 30 * H; // Min 17 Jan, 13.00 WIB
+    const item = (version: number, at: number) => ({
+      date: '2027-01-17', order: 1000, title: 'Wat Arun', startLocal: '13:00', endLocal: null, tz: 'Asia/Jakarta',
+      startAt: new Date(at), location: 'Bangkok Yai', mapsUrl: '', notes: '', status: 'fix', version,
+    });
+    await put('trips/t1/items/i1', item(1, start));
+    await put('trips/t1/items/i2', { ...item(1, start + H), title: 'Ide saja', status: 'wacana' });
+    const w = makeWorker(props);
+    w.runAt(start - 20 * H);
+    expect(w.pushes.map((p) => [p.token, p.title, p.body])).toEqual([['tok-raka', 'Besok: Wat Arun', 'Bangkok Januari: Min, 17 Jan 2027 · 13.00 WIB di Bangkok Yai.']]);
+    expect(w.mails.map((m) => [m.to, m.subject])).toEqual([['dewi@contoh.test', 'Besok: Wat Arun']]);
+
+    w.runAt(start - 19 * H);
+    expect(w.pushes).toHaveLength(1);
+    expect(w.mails).toHaveLength(1);
+
+    await put('trips/t1/items/i1', item(2, start + 2 * H));
+    w.runAt(start - 18 * H);
+    expect(w.pushes).toHaveLength(2);
+    expect(w.pushes[1].body).toContain('15.00 WIB');
+    expect(w.mails).toHaveLength(2);
+  });
+
+  it('keeps the last 20 emails of the day for meetup reminders', async () => {
+    await put('trips/t1/notices/n1', { kind: 'schedule_change', itemId: 'i1', summary: 'Jam "Wat Arun" pindah ke 09.00', createdBy: 'raka', createdAt: new Date(MEET - 23 * H) });
+    const w = makeWorker(props);
+    w.setQuota(10);
+    w.runAt(MEET - 23 * H + 60_000);
+    expect(w.mails.map((m) => m.subject)).toEqual(['Besok kumpul: Bangkok Januari']);
+    expect(w.logs.some((l) => /disimpan untuk pengingat kumpul/.test(l))).toBe(true);
+    w.setQuota(50);
+    w.runAt(MEET - 23 * H + 11 * 60_000);
+    expect(w.mails.map((m) => m.subject)).toEqual(['Besok kumpul: Bangkok Januari', 'Jadwal berubah: Bangkok Januari']);
   });
 
   it('a quiet run reads only trips and their small queries', async () => {
