@@ -1,21 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SnapStatus } from '../data/store';
 import { persistentCacheOn } from '../firebase/app';
-
-function useOnline(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
-  return online;
-}
+import { useOnline } from './useOnline';
 
 /**
  * One line under the header that says whether what you see is live.

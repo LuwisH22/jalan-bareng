@@ -5,7 +5,8 @@ export type PhotoValue = CompressedImage & { previewUrl: string };
 
 /**
  * A photo the form holds: a freshly compressed one, `'keep'` for an unchanged stored photo, or null for none.
- * Pass `existingUrl` to show the stored photo while the value is `'keep'`.
+ * Pass `existingUrl` to show the stored photo while the value is `'keep'`. `fit="contain"` previews the
+ * whole photo (receipts); the default crops it like the trip cover it becomes.
  */
 export function PhotoField({
   label,
@@ -14,6 +15,7 @@ export function PhotoField({
   maxEdge,
   help,
   existingUrl = null,
+  fit = 'cover',
 }: {
   label: string;
   value: PhotoValue | 'keep' | null;
@@ -21,6 +23,7 @@ export function PhotoField({
   maxEdge: number;
   help?: string;
   existingUrl?: string | null;
+  fit?: 'cover' | 'contain';
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -53,7 +56,7 @@ export function PhotoField({
   return (
     <div className="field">
       <span className="label">{label}</span>
-      {preview && <img className="photo-preview" src={preview} alt="" {...size} />}
+      {preview && <img className={fit === 'contain' ? 'photo-preview is-whole' : 'photo-preview'} src={preview} alt="" {...size} />}
       <input
         ref={inputRef}
         type="file"

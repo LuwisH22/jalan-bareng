@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Timestamp } from 'firebase/firestore';
 import type { Booking, Trip, WithId } from '../../src/data/types';
-import { obligations, payEditable, payToSend, prepStatus, stalePaid } from '../../src/lib/prep';
+import { gateAction, obligations, payEditable, payToSend, prepStatus, stalePaid, type PrepStatus } from '../../src/lib/prep';
 
 const AT = {} as Timestamp;
 const paidBy = (by: string) => ({ at: AT, by });
@@ -128,5 +128,47 @@ describe('prep', () => {
     expect(payToSend(false, 'idle', null)).toBeNull();
     expect(payToSend(false, 'idle', { account: '', note: '' })).toBeNull();
     expect(payToSend(false, 'idle', { account: '0081', note: '' })).toEqual({ account: '0081', note: '' });
+  });
+
+  describe('Home gate', () => {
+    const status = (extra: Partial<PrepStatus>): PrepStatus => ({
+      applies: true,
+      loading: false,
+      requiredCount: 1,
+      paid: 0,
+      total: 1,
+      complete: false,
+      ...extra,
+    });
+    const done = status({ paid: 1, complete: true });
+
+    it('a legacy trip always opens Home', () => {
+      expect(gateAction(status({ applies: false, complete: true }), 'loading', true)).toBe('open');
+    });
+
+    it('waits while bookings load', () => {
+      expect(gateAction(status({ loading: true }), 'loading', true)).toBe('loading');
+    });
+
+    it('an online phone waits for the server before acting on a cached "not paid"', () => {
+      expect(gateAction(status({}), 'cache', true)).toBe('loading');
+      expect(gateAction(status({}), 'live', true)).toBe('redirect');
+      expect(gateAction(status({}), 'pending', true)).toBe('redirect');
+    });
+
+    it('offline the cache decides', () => {
+      expect(gateAction(status({}), 'cache', false)).toBe('redirect');
+      expect(gateAction(done, 'cache', false)).toBe('open');
+    });
+
+    it('a cached "all paid" opens Home at once', () => {
+      expect(gateAction(done, 'cache', true)).toBe('open');
+      expect(gateAction(done, 'live', true)).toBe('open');
+    });
+
+    it('a failed read redirects instead of waiting forever', () => {
+      expect(gateAction(status({ loading: true }), 'denied', true)).toBe('redirect');
+      expect(gateAction(status({ loading: true }), 'error', true)).toBe('redirect');
+    });
   });
 });

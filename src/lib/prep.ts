@@ -1,3 +1,4 @@
+import type { SnapStatus } from '../data/store';
 import type { Booking, PayDetail, Trip, WithId } from '../data/types';
 
 /** One member's share of one required booking that they still have to transfer to the payer. */
@@ -59,6 +60,22 @@ export function prepStatus(trip: Trip, bookings: WithId<Booking>[] | undefined, 
   const paid = obs.filter((o) => o.paid).length;
   const total = obs.length;
   return { applies, loading, requiredCount, paid, total, complete: !applies || (requiredCount >= 1 && paid === total) };
+}
+
+export type GateAction = 'loading' | 'redirect' | 'open';
+
+/**
+ * What Home does with the Persiapan gate. A cache-only snapshot that says "not done" may be an older
+ * copy on a trusted phone, so while online it waits for the server instead of sending the person to
+ * Persiapan. Offline the cache decides. A failed read never waits forever: it redirects as before.
+ */
+export function gateAction(prep: PrepStatus, bookingsStatus: SnapStatus, online: boolean): GateAction {
+  if (!prep.applies) return 'open';
+  const failed = bookingsStatus === 'denied' || bookingsStatus === 'error';
+  if (prep.loading && !failed) return 'loading';
+  if (prep.complete) return 'open';
+  if (bookingsStatus === 'cache' && online) return 'loading';
+  return 'redirect';
 }
 
 /** Paid entries of members no longer selected; an edit removes them in the same write. */

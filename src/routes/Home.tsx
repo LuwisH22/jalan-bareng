@@ -5,7 +5,7 @@ import { useCoverPhoto } from '../data/media';
 import { saveStatus } from '../data/trips';
 import type { Checkin, Item, Member, Rsvp, WithId } from '../data/types';
 import { mapsHref, safeHttpUrl } from '../lib/links';
-import { prepStatus, type PrepStatus } from '../lib/prep';
+import { gateAction, prepStatus, type PrepStatus } from '../lib/prep';
 import { clampProgress } from '../lib/progress';
 import { nextUpcoming } from '../lib/schedule';
 import { CHECKIN_LABEL, RSVP_LABEL, checkinChoices, normalizeStatus, statusSummary } from '../lib/status';
@@ -25,6 +25,7 @@ import { Icon } from '../ui/Icon';
 import { Progress } from '../ui/Progress';
 import { Segmented } from '../ui/Segmented';
 import { useNow } from '../ui/useNow';
+import { useOnline } from '../ui/useOnline';
 import { ExtraCountdownList, shortRemaining } from './ExtraCountdowns';
 import { useTripCtx } from './TripShell';
 
@@ -292,24 +293,24 @@ function ManagePrep({ prep }: { prep: PrepStatus }) {
 
 /**
  * New trips open on Persiapan until every required booking is paid; the direct URL follows the same
- * live data. While bookings load nothing of Home shows. Legacy trips (no prepRequired) are never gated.
+ * live data. While bookings load nothing of Home shows, and an online phone waits for the server before
+ * acting on an older cached "not paid" (see gateAction). Legacy trips (no prepRequired) are never gated.
  */
 export function Home() {
   const { trip, tripId, members, isManager } = useTripCtx();
   const applies = trip.prepRequired === true;
   const bookings = useBookings(applies ? tripId : undefined);
+  const online = useOnline();
   const prep = prepStatus(trip, bookings.data, members.map((m) => m.uid));
-  if (prep.applies) {
-    const failed = bookings.status === 'denied' || bookings.status === 'error';
-    if (prep.loading && !failed) {
-      return (
-        <main className="app-main">
-          <p className="loading-line">Memuat…</p>
-        </main>
-      );
-    }
-    if (!prep.complete) return <Navigate to={`/t/${tripId}/persiapan`} replace />;
+  const gate = gateAction(prep, bookings.status, online);
+  if (gate === 'loading') {
+    return (
+      <main className="app-main">
+        <p className="loading-line">Memuat…</p>
+      </main>
+    );
   }
+  if (gate === 'redirect') return <Navigate to={`/t/${tripId}/persiapan`} replace />;
   return <HomeView prep={isManager && prep.applies ? prep : null} />;
 }
 

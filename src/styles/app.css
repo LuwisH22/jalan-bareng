@@ -1350,6 +1350,8 @@ select { max-width: 100%; }
   border-radius: 12px;
   background: var(--paper-sunk);
 }
+/* Receipts are previewed whole, never cropped; a little taller so a long receipt stays legible. */
+.photo-preview.is-whole { max-height: 320px; object-fit: contain; }
 .photo-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 /* Trip form -------------------------------------------------------------- */

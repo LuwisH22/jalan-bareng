@@ -668,11 +668,15 @@ try {
     await shot(mem.page, '390-booking');
 
     const m = mem.page;
-    // Through Persiapan: this trusted phone's offline cache may still hold the unpaid booking for a moment,
-    // and the gate never opens Home on data that says unpaid.
-    await m.goto(`${BASE}/t/${tripId}/persiapan`);
-    await m.getByRole('link', { name: 'Buka Home' }).click();
+    // Straight to Home. This trusted phone's offline cache still holds the booking as unpaid (Dewi left the
+    // trip before Raka marked it), so the gate must wait for the server instead of bouncing to Persiapan.
+    const seen = [];
+    const track = (f) => f === m.mainFrame() && seen.push(f.url());
+    m.on('framenavigated', track);
+    await m.goto(`${BASE}/t/${tripId}`);
     await m.locator('#trip-title', { hasText: TRIP_NAME }).waitFor();
+    m.off('framenavigated', track);
+    assert.ok(!seen.some((u) => u.includes('/persiapan')), `went through ${seen.join(', ')}`);
     // Same 13.00 meetup on a phone set to Makassar time: the stored instant is shown in the trip zone.
     assert.match(await m.locator('.meet-row').textContent(), /13\.00/);
     await m.locator('.cover-photo img').waitFor();

@@ -308,6 +308,7 @@ function ExpenseForm({
         value={receipt}
         onChange={setReceipt}
         maxEdge={2000}
+        fit="contain"
         existingUrl={stored.url}
         help={receipt === 'keep' ? (stored.status === 'ready' ? 'Struk tersimpan.' : stored.status === 'loading' ? 'Memuat struk…' : undefined) : undefined}
       />
