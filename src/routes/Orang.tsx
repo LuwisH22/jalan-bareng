@@ -99,50 +99,55 @@ export function InviteForm({ compact = false }: { compact?: boolean }) {
 }
 
 function InviteSheet({ invite, onClose }: { invite: WithId<Invite> | null; onClose: () => void }) {
+  return (
+    <Sheet open={invite !== null} title={invite?.emailLower ?? 'Undangan'} onClose={onClose}>
+      {/* Keyed by invite, so an error from one invite never shows on the next one opened. */}
+      {invite && <InviteBody key={invite.id} invite={invite} onClose={onClose} />}
+    </Sheet>
+  );
+}
+
+function InviteBody({ invite, onClose }: { invite: WithId<Invite>; onClose: () => void }) {
   const { tripId } = useTripCtx();
   const toast = useToast();
   const send = useAction((id: string) => requestInviteEmail(tripId, id), 'Email undangan masuk antrean');
   const renew = useAction((id: string) => renewInvite(tripId, id), 'Undangan diperpanjang 7 hari');
   const revoke = useAction((id: string) => revokeInvite(tripId, id), 'Undangan dibatalkan');
-  const expired = invite ? invite.expiresAt.toMillis() <= Date.now() : false;
+  const expired = invite.expiresAt.toMillis() <= Date.now();
   const busy = send.busy || renew.busy || revoke.busy;
   const error = send.error ?? renew.error ?? revoke.error;
 
   return (
-    <Sheet open={invite !== null} title={invite?.emailLower ?? 'Undangan'} onClose={onClose}>
-      {invite && (
-        <div className="form">
-          <p className="small muted">
-            {ROLE_LABEL[invite.role]} · {inviteState(invite)} · berlaku sampai{' '}
-            {invite.expiresAt.toDate().toLocaleDateString('id-ID', { day: 'numeric', month: 'long' })}
-          </p>
-          {!expired && (
-            <>
-              <p className="small invite-link">{inviteLink(tripId, invite.id)}</p>
-              <button className="btn" onClick={async () => toast((await copy(inviteLink(tripId, invite.id))) ? 'Tautan disalin' : 'Tidak bisa menyalin otomatis')}>
-                Salin tautan
-              </button>
-              {!invite.emailRequested && (
-                <button className="btn" disabled={busy} onClick={() => void send.run(invite.id)}>Kirim lewat email</button>
-              )}
-            </>
-          )}
-          {expired && (
-            <button className="btn" disabled={busy} onClick={() => void renew.run(invite.id)}>Perpanjang 7 hari</button>
-          )}
-          {error && <p className="error-text" role="alert">{error}</p>}
-          <button
-            className="btn btn-danger"
-            disabled={busy}
-            onClick={async () => {
-              if (await revoke.run(invite.id)) onClose();
-            }}
-          >
-            Batalkan undangan
+    <div className="form">
+      <p className="small muted">
+        {ROLE_LABEL[invite.role]} · {inviteState(invite)} · berlaku sampai{' '}
+        {invite.expiresAt.toDate().toLocaleDateString('id-ID', { day: 'numeric', month: 'long' })}
+      </p>
+      {!expired && (
+        <>
+          <p className="small invite-link">{inviteLink(tripId, invite.id)}</p>
+          <button className="btn" onClick={async () => toast((await copy(inviteLink(tripId, invite.id))) ? 'Tautan disalin' : 'Tidak bisa menyalin otomatis')}>
+            Salin tautan
           </button>
-        </div>
+          {!invite.emailRequested && (
+            <button className="btn" disabled={busy} onClick={() => void send.run(invite.id)}>Kirim lewat email</button>
+          )}
+        </>
       )}
-    </Sheet>
+      {expired && (
+        <button className="btn" disabled={busy} onClick={() => void renew.run(invite.id)}>Perpanjang 7 hari</button>
+      )}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <button
+        className="btn btn-danger"
+        disabled={busy}
+        onClick={async () => {
+          if (await revoke.run(invite.id)) onClose();
+        }}
+      >
+        Batalkan undangan
+      </button>
+    </div>
   );
 }
 
@@ -194,47 +199,52 @@ function MemberLine({ m }: { m: WithId<Member> }) {
 
 /** The owner manages one person at a time: role and removal live in this sheet, not on every row. */
 function MemberSheet({ m, onClose }: { m: WithId<Member> | null; onClose: () => void }) {
+  return (
+    <Sheet open={m !== null} title={m?.displayName ?? 'Orang'} onClose={onClose}>
+      {/* Keyed by person, so an error about one member never shows on the next one opened. */}
+      {m && <MemberBody key={m.uid} m={m} onClose={onClose} />}
+    </Sheet>
+  );
+}
+
+function MemberBody({ m, onClose }: { m: WithId<Member>; onClose: () => void }) {
   const { tripId } = useTripCtx();
   const toast = useToast();
   const role = useAction((uid: string, r: Exclude<Role, 'owner'>) => setRole(tripId, uid, r), 'Peran diubah');
   const remove = useAction((uid: string) => removeMember(tripId, uid));
   return (
-    <Sheet open={m !== null} title={m?.displayName ?? 'Orang'} onClose={onClose}>
-      {m && (
-        <div className="form">
-          <p className="small muted person-email">{m.email} · {memberStatus(m)}</p>
-          <div className="field">
-            <span className="label">Peran</span>
-            <Segmented
-              label={`Peran ${m.displayName}`}
-              value={m.role === 'owner' ? null : m.role}
-              options={[
-                { value: 'member', label: 'Anggota' },
-                { value: 'editor', label: 'Editor' },
-                { value: 'admin', label: 'Admin trip' },
-              ]}
-              disabled={role.busy || remove.busy}
-              onChange={(r) => void role.run(m.uid, r)}
-            />
-            <span className="hint">{ROLE_SELECT_HELP}</span>
-          </div>
-          {(role.error || remove.error) && <p className="error-text" role="alert">{role.error || remove.error}</p>}
-          <button
-            className="btn btn-danger"
-            disabled={role.busy || remove.busy}
-            onClick={async () => {
-              if (!confirm(`Keluarkan ${m.displayName} dari trip? Aksesnya langsung hilang.`)) return;
-              if (await remove.run(m.uid)) {
-                toast(`${m.displayName} dikeluarkan`);
-                onClose();
-              }
-            }}
-          >
-            Keluarkan dari trip
-          </button>
-        </div>
-      )}
-    </Sheet>
+    <div className="form">
+      <p className="small muted person-email">{m.email} · {memberStatus(m)}</p>
+      <div className="field">
+        <span className="label">Peran</span>
+        <Segmented
+          label={`Peran ${m.displayName}`}
+          value={m.role === 'owner' ? null : m.role}
+          options={[
+            { value: 'member', label: 'Anggota' },
+            { value: 'editor', label: 'Editor' },
+            { value: 'admin', label: 'Admin trip' },
+          ]}
+          disabled={role.busy || remove.busy}
+          onChange={(r) => void role.run(m.uid, r)}
+        />
+        <span className="hint">{ROLE_SELECT_HELP}</span>
+      </div>
+      {(role.error || remove.error) && <p className="error-text" role="alert">{role.error || remove.error}</p>}
+      <button
+        className="btn btn-danger"
+        disabled={role.busy || remove.busy}
+        onClick={async () => {
+          if (!confirm(`Keluarkan ${m.displayName} dari trip? Aksesnya langsung hilang.`)) return;
+          if (await remove.run(m.uid)) {
+            toast(`${m.displayName} dikeluarkan`);
+            onClose();
+          }
+        }}
+      >
+        Keluarkan dari trip
+      </button>
+    </div>
   );
 }
 

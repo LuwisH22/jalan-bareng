@@ -129,8 +129,10 @@ export function Booking() {
   const { tripId, isManager, me } = useTripCtx();
   const bookings = useBookings(tripId);
   const [filter, setFilter] = useState<Filter>('semua');
-  const [open, setOpen] = useState<WithId<BookingT> | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const all = [...(bookings.data ?? [])].sort((a, b) => (a.startAt?.toMillis() ?? Infinity) - (b.startAt?.toMillis() ?? Infinity));
+  // Looked up in the live list, so the sheet follows edits and paid marks and closes if the booking is deleted.
+  const open = openId ? all.find((b) => b.id === openId) ?? null : null;
   const mine = filter === 'punyaku';
   const list = mine ? all.filter((b) => isMine(b, me.uid)) : all;
   const noneAtAll = all.length === 0;
@@ -161,11 +163,11 @@ export function Booking() {
       >
         <ul className="booking-list">
           {list.map((b) => (
-            <BookingRow key={b.id} b={b} onOpen={() => setOpen(b)} />
+            <BookingRow key={b.id} b={b} onOpen={() => setOpenId(b.id)} />
           ))}
         </ul>
       </StateBlock>
-      <BookingDetail b={open} onClose={() => setOpen(null)} />
+      <BookingDetail b={open} onClose={() => setOpenId(null)} />
     </main>
   );
 }

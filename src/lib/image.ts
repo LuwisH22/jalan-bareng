@@ -27,6 +27,12 @@ const QUALITIES = [0.82, 0.72, 0.62, 0.5];
 const MIN_EDGE = 640;
 const SHRINK = 0.8;
 
+/** Downscaling with high-quality smoothing keeps small receipt text readable. */
+function smooth(ctx: { imageSmoothingEnabled: boolean; imageSmoothingQuality: ImageSmoothingQuality }) {
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+}
+
 /** Browser encoder. Redrawing onto a canvas drops all EXIF and GPS metadata. */
 export const canvasEncoder: Encoder = {
   async decode(b) {
@@ -41,6 +47,7 @@ export const canvasEncoder: Encoder = {
       if (!ctx) throw new Error('no 2d context');
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, w, h);
+      smooth(ctx);
       ctx.drawImage(bitmap, 0, 0, w, h);
       return canvas.convertToBlob({ type: mime, quality });
     }
@@ -51,6 +58,7 @@ export const canvasEncoder: Encoder = {
     if (!ctx) throw new Error('no 2d context');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
+    smooth(ctx);
     ctx.drawImage(bitmap, 0, 0, w, h);
     return new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed'))), mime, quality),
