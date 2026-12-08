@@ -102,13 +102,19 @@ export function CheckStep({
   return (
     <div className="form">
       <OcrStatus ocr={s.ocr} quietWhenDone />
-      {s.pendingScan && (
-        <div className="notice rf-notice">
-          <span>Hasil scan foto baru sudah siap. Ganti item di bawah dengan hasil baru?</span>
-          <button type="button" className="btn btn-sm" onClick={() => dispatch({ type: 'use-pending' })}>Pakai hasil baru</button>
-        </div>
-      )}
-      {d.flags.filter((f): f is keyof typeof FLAG_TEXT => f in FLAG_TEXT).map((f) => (
+      {/* Always present, so the notice is announced when a newer scan arrives. */}
+      <div aria-live="polite">
+        {s.pendingScan && (
+          <div className="notice rf-notice">
+            <span>
+              {s.ocr.source === 'rescan' ? 'Hasil baca ulang dengan huruf Thai sudah siap.' : 'Hasil scan foto baru sudah siap.'} Ganti item dan
+              pembagian di bawah dengan hasil baru?
+            </span>
+            <button type="button" className="btn btn-sm" onClick={() => dispatch({ type: 'use-pending' })}>Pakai hasil baru</button>
+          </div>
+        )}
+      </div>
+      {d.flags.filter((f): f is keyof typeof FLAG_TEXT => f in FLAG_TEXT && (f !== 'no-lines' || d.lines.length === 0)).map((f) => (
         <p key={f} className="notice">{FLAG_TEXT[f]}</p>
       ))}
 

@@ -14,6 +14,7 @@ export function Sheet({
   children,
   footer,
   confirmClose,
+  overlay,
 }: {
   open: boolean;
   title: string;
@@ -22,8 +23,14 @@ export function Sheet({
   footer?: ReactNode;
   /** Asked before Tutup, Escape or a tap outside closes the sheet; false keeps it open. */
   confirmClose?: () => boolean;
+  /** Shown over the sheet's content (a ConfirmDialog); the content is inert meanwhile. */
+  overlay?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
   const requestClose = () => {
     if (!confirmClose || confirmClose()) onClose();
   };
@@ -83,9 +90,25 @@ export function Sheet({
       ref={ref}
       className={footer ? 'sheet has-foot' : 'sheet'}
       aria-label={title}
-      onClose={onClose}
+      onClose={(e) => {
+        if (e.target !== e.currentTarget) return;
+        // Closed by the browser while still meant to be open: a quickly repeated Escape may close a dialog
+        // without the cancel event. With work to keep, ask again and show the sheet again.
+        if (openRef.current && confirmClose && !confirmClose()) {
+          ref.current?.showModal();
+          return;
+        }
+        onClose();
+      }}
       onCancel={(e) => {
         if (confirmClose && !confirmClose()) e.preventDefault();
+      }}
+      onKeyDown={(e) => {
+        // Escape is handled here, before the browser turns it into a close request: a repeated Escape
+        // can otherwise close a dialog without asking (the cancel event is skipped).
+        if (e.key !== 'Escape' || !confirmClose) return;
+        e.preventDefault();
+        requestClose();
       }}
       onClick={(e) => {
         if (e.target === ref.current) requestClose();
@@ -93,14 +116,15 @@ export function Sheet({
     >
       {open && (
         <>
-          <div className="sheet-head">
+          <div className="sheet-head" inert={Boolean(overlay)}>
             <h2>{title}</h2>
             <button type="button" className="icon-btn" onClick={requestClose} aria-label="Tutup">
               <Icon name="close" />
             </button>
           </div>
-          <div className="sheet-body">{children}</div>
-          {footer && <div className="sheet-foot">{footer}</div>}
+          <div className="sheet-body" inert={Boolean(overlay)}>{children}</div>
+          {footer && <div className="sheet-foot" inert={Boolean(overlay)}>{footer}</div>}
+          {overlay}
         </>
       )}
     </dialog>

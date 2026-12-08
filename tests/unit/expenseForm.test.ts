@@ -329,7 +329,10 @@ describe('itemsByPerson', () => {
 
   it('gives nothing for a breakdown that no longer adds up', () => {
     expect(itemsByPerson(doc, 999, ['a', 'b', 'g_abc123'])).toBeNull();
-    expect(itemsByPerson({ ...doc, assignments: [] }, 110000, ['a', 'b', 'g_abc123'])).toBeNull();
+  });
+
+  it('has no per-person items for a receipt split equally (no assignments)', () => {
+    expect(itemsByPerson({ ...doc, assignments: [] }, 110000, ['a', 'b', 'g_abc123'])).toEqual({});
   });
 });
 

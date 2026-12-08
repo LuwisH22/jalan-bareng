@@ -11,6 +11,7 @@ import { useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
 import { ShareStatusLine, useShareCopy } from '../ui/shareStatus';
+import { ReceiptLines } from './receipt/ReceiptLines';
 import { useTripCtx } from './TripShell';
 
 /**
@@ -94,10 +95,12 @@ const SPLIT_LABEL: Record<Expense['splitMode'], string> = { equal: 'Rata', custo
 function ShareRows({ expense, reader, who }: { expense: WithId<Expense>; reader: boolean; who: (uid: string) => string }) {
   const { tripId } = useTripCtx();
   const isItems = expense.splitMode === 'items';
-  const items = useExpenseItems(tripId, expense.id, isItems && reader, expense.version);
+  // A receipt split with Bagi rata semua keeps its checked lines too (with no assignments).
+  const items = useExpenseItems(tripId, expense.id, (isItems || expense.splitMode === 'equal') && reader, expense.version);
+  const equalLines = expense.splitMode === 'equal' && items.status === 'ok' && items.data && items.data.assignments.length === 0 && items.data.lines.length > 0 ? items.data : null;
   const guests = guestRows(expense);
   const people = [...expense.participants, ...guests.map((g) => g.id)];
-  const byPerson = items.status === 'ok' && items.data ? itemsByPerson(items.data, expense.amountMinor, people) : null;
+  const byPerson = isItems && items.status === 'ok' && items.data ? itemsByPerson(items.data, expense.amountMinor, people) : null;
   const rows = [
     ...Object.entries(expense.shares)
       .sort(([a], [b]) => who(a).localeCompare(who(b), 'id'))
@@ -131,6 +134,7 @@ function ShareRows({ expense, reader, who }: { expense: WithId<Expense>; reader:
       {isItems && reader && items.status === 'loading' && <p className="loading-line">Memuat rincian item…</p>}
       {isItems && reader && items.status === 'error' && <p className="small muted">Rincian item gagal dimuat. Coba lagi saat online.</p>}
       {isItems && byPerson && <p className="small muted">Harga item sebelum pajak, servis, dan diskon.</p>}
+      {equalLines && <ReceiptLines items={equalLines} currency={expense.currency} id="ed-lines-h" />}
     </section>
   );
 }

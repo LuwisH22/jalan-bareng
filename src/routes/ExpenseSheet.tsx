@@ -181,7 +181,10 @@ function ExpenseForm({
       if (isEdit) {
         const photo: ExpenseEditExtras['receipt'] = receipt === 'keep' ? 'keep' : receipt ?? (expense.hasReceipt ? null : 'keep');
         // A transaction needs the server, so this one waits for a real answer.
-        await updateExpense(tripId, expense.id, expense.version, built.input, actor, { account, receipt: photo });
+        // A receipt split equally keeps its checked lines; a new amount, currency or split makes them wrong, so they go.
+        const changed = built.input.amountMinor !== expense.amountMinor || built.input.currency !== expense.currency || built.input.splitMode !== 'equal';
+        const items = expense.splitMode === 'equal' && changed ? null : 'keep';
+        await updateExpense(tripId, expense.id, expense.version, built.input, actor, { account, receipt: photo, items });
         toast('Pengeluaran disimpan');
         onSaved(expense.id, true);
       } else {

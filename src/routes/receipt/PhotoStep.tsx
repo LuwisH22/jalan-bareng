@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { PhotoError } from '../../lib/image';
+import { cachedOcrFiles, formatMb, OCR_SIZES, ocrDownloadBytes, type OcrLang } from '../../lib/ocrAssets';
 import { clampCrop, NO_CROP, renderEdits, type Crop, type Rotation } from '../../lib/photoEdit';
 import { Icon } from '../../ui/Icon';
 
@@ -53,6 +54,22 @@ function CropOverlay({ crop, onCrop }: { crop: Crop; onCrop: (c: Crop) => void }
   );
 }
 
+/**
+ * How much the next scan downloads on this device, from the OCR cache (nothing is fetched to find out).
+ * Null until known, 0 once everything for `langs` is stored.
+ */
+function useDownloadBytes(langs: OcrLang[]): number | null {
+  const [cached, setCached] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    let live = true;
+    void cachedOcrFiles(import.meta.env.BASE_URL).then((c) => live && setCached(c));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return cached ? ocrDownloadBytes(langs, cached) : null;
+}
+
 /** Step 1: take or pick the photo, then turn and crop it. OCR starts only after Pakai foto ini. */
 export function PhotoStep({
   photo,
@@ -61,6 +78,7 @@ export function PhotoStep({
   onRotate,
   onCrop,
   thai,
+  langs,
   onThai,
   retake,
 }: {
@@ -70,6 +88,7 @@ export function PhotoStep({
   onRotate: () => void;
   onCrop: (c: Crop) => void;
   thai: boolean;
+  langs: OcrLang[];
   onThai: (on: boolean) => void;
   retake: boolean;
 }) {
@@ -78,6 +97,17 @@ export function PhotoStep({
   const [cropping, setCropping] = useState(false);
   const [preview, setPreview] = useState<{ url: string; w: number; h: number; key: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const download = useDownloadBytes(langs);
+  // After a pick the pick buttons are gone: focus goes to the line about the chosen photo. After Ulangi,
+  // back to Ambil foto.
+  const focusNext = useRef<'picked' | 'pick' | null>(null);
+  const pickedLine = useRef<HTMLParagraphElement>(null);
+  const cameraBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusNext.current === 'picked' && photo) pickedLine.current?.focus();
+    if (focusNext.current === 'pick' && !photo) cameraBtn.current?.focus();
+    focusNext.current = null;
+  }, [photo]);
   const file = photo?.file ?? null;
   const rotation = photo?.rotation ?? 0;
   const key = file ? `${file.name}:${file.size}:${file.lastModified}:${rotation}` : '';
@@ -107,6 +137,7 @@ export function PhotoStep({
     if (!f) return;
     setCropping(false);
     setError(null);
+    focusNext.current = 'picked';
     onPick(f);
   };
   const inputs = (
@@ -120,10 +151,14 @@ export function PhotoStep({
       <input type="checkbox" checked={thai} onChange={(e) => onThai(e.target.checked)} />
       <span>
         Struk Thailand
-        <span className="hint" style={{ display: 'block' }}>Baca huruf Thai. Pembacanya diunduh sekali, sekitar 1 MB.</span>
+        <span className="hint" style={{ display: 'block' }}>Baca huruf Thai. Data hurufnya {formatMb(OCR_SIZES['lang/tha.traineddata.gz'] ?? 0)}, diunduh sekali.</span>
       </span>
     </label>
   );
+  // Before the first scan on this device (or the first in Thai): what Pakai foto ini will download.
+  const downloadNote = download ? (
+    <p className="hint">Scan ini mengunduh sekitar {formatMb(download)} data pembaca struk, sekali saja. Setelah itu tersimpan di HP.</p>
+  ) : null;
 
   if (!photo) {
     return (
@@ -132,7 +167,7 @@ export function PhotoStep({
         {retake && <p className="notice">Item dan member yang sudah diisi tetap tersimpan.</p>}
         <p className="muted">Foto struknya lurus dan terang. Dibaca di HP ini, tidak dikirim ke mana pun.</p>
         <div className="rf-pick">
-          <button type="button" className="btn btn-primary btn-wide" onClick={() => camera.current?.click()}>
+          <button ref={cameraBtn} type="button" className="btn btn-primary btn-wide" onClick={() => camera.current?.click()}>
             <Icon name="camera" size={20} /> Ambil foto
           </button>
           <button type="button" className="btn btn-wide" onClick={() => gallery.current?.click()}>
@@ -140,6 +175,7 @@ export function PhotoStep({
           </button>
         </div>
         {thaiToggle}
+        {downloadNote}
       </div>
     );
   }
@@ -148,6 +184,7 @@ export function PhotoStep({
   return (
     <div className="form">
       {inputs}
+      <p ref={pickedLine} className="small" tabIndex={-1}>Foto dipilih. Putar atau potong kalau perlu, lalu Pakai foto ini.</p>
       <div className="rf-photo">
         {shown ? (
           <div className="rf-photo-frame">
@@ -168,7 +205,7 @@ export function PhotoStep({
         )}
       </div>
       <div className="photo-actions">
-        <button type="button" className="btn btn-sm" onClick={() => { setCropping(false); onClear(); }}>Ulangi</button>
+        <button type="button" className="btn btn-sm" onClick={() => { setCropping(false); focusNext.current = 'pick'; onClear(); }}>Ulangi</button>
         <button type="button" className="btn btn-sm" onClick={() => { onRotate(); onCrop(NO_CROP); }}>Putar 90°</button>
         <button type="button" className="btn btn-sm chip-toggle" aria-pressed={cropping} onClick={() => setCropping(!cropping)}>Potong</button>
       </div>
@@ -192,6 +229,7 @@ export function PhotoStep({
         </fieldset>
       )}
       {thaiToggle}
+      {downloadNote}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { Dispatch } from 'react';
+import { useRef, type Dispatch, type KeyboardEvent } from 'react';
 import { formatAmount } from '../../lib/money';
 import { itemTotals, lineState } from '../../lib/receiptAssign';
 import { readDraft } from '../../lib/receiptDraft';
@@ -23,6 +23,17 @@ export function SplitStep({ s, dispatch, labelOf }: { s: FlowState; dispatch: Di
   const totals = equal ?? final ?? itemTotals(read.lines, s.assignments, people);
   const cur = d.currency;
   const open = read.lines.filter((l) => !lineState(l, s.assignments[l.id], people).assigned).length;
+  const chips = useRef<HTMLDivElement>(null);
+  // One person at a time: a radio group. Arrow keys (and Home, End) move and select, like native radios.
+  const onChipKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const i = people.indexOf(active ?? '');
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: people.length - 1 }[e.key];
+    if (to === undefined || people.length === 0) return;
+    e.preventDefault();
+    const next = (to + people.length) % people.length;
+    dispatch({ type: 'set-active', person: people[next] });
+    chips.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+  };
 
   return (
     <div className="form">
@@ -50,13 +61,16 @@ export function SplitStep({ s, dispatch, labelOf }: { s: FlowState; dispatch: Di
       ) : (
         <>
           <div className="person-bar">
-            <div className="chips" role="group" aria-label="Pilih orang, lalu ketuk pesanannya">
+            <div ref={chips} className="chips" role="radiogroup" aria-label="Pilih orang, lalu ketuk pesanannya">
               {people.map((p) => (
                 <button
                   key={p}
                   type="button"
+                  role="radio"
                   className="btn btn-sm chip-toggle person-chip"
-                  aria-pressed={p === active}
+                  aria-checked={p === active}
+                  tabIndex={p === active ? 0 : -1}
+                  onKeyDown={onChipKey}
                   onClick={() => dispatch({ type: 'set-active', person: p })}
                 >
                   <span>{labelOf(p)}</span>

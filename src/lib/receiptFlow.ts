@@ -1,4 +1,4 @@
-import type { OcrLang } from '../ocr/paths';
+import type { OcrLang } from './ocrAssets';
 import { defaultMode, dropLine, dropPerson, setLineMode, stepUnits, toggleEqual, type Assignments } from './receiptAssign';
 import { draftFromScan, emptyDraft, readDraft, type Draft, type EditAdjustment, type EditLine } from './receiptDraft';
 import type { ReceiptDraft } from './receiptParse';
@@ -16,6 +16,8 @@ export type OcrState = {
   run: number;
   /** Languages of the current run, e.g. 'ind+eng'. */
   langs: string;
+  /** A new photo, or the same photo read again (Baca ulang dengan huruf Thai). */
+  source: 'photo' | 'rescan';
   reason?: 'load' | 'read';
 };
 
@@ -44,6 +46,8 @@ export type FlowState = {
   modes: Record<string, LineAssignment['mode']>;
   active: string | null;
   wholeEqual: boolean;
+  /** Bagi rata semua: the person chose the printed total although the lines add up to something else. */
+  totalConfirmed: boolean;
   title: string;
   titleTouched: boolean;
   category: string;
@@ -64,7 +68,7 @@ export function initialFlow(i: { me: string; currency: string; today: string }):
     payerUid: i.me,
     currency: i.currency,
     thai: i.currency === 'THB',
-    ocr: { status: 'idle', progress: 0, run: 0, langs: '' },
+    ocr: { status: 'idle', progress: 0, run: 0, langs: '', source: 'photo' },
     draft: null,
     touched: false,
     pendingScan: null,
@@ -73,6 +77,7 @@ export function initialFlow(i: { me: string; currency: string; today: string }):
     modes: {},
     active: i.me,
     wholeEqual: false,
+    totalConfirmed: false,
     title: '',
     titleTouched: false,
     category: 'Makan',
@@ -91,7 +96,7 @@ export function ocrLangs(s: Pick<FlowState, 'thai'>): OcrLang[] {
 export type FlowAction =
   | { type: 'go'; step: Step }
   | { type: 'set-thai'; on: boolean }
-  | { type: 'accept-photo'; run: number }
+  | { type: 'accept-photo'; run: number; rescan?: boolean }
   | { type: 'ocr-progress'; run: number; progress: number }
   | { type: 'ocr-done'; run: number; scan: ReceiptDraft; title: string }
   | { type: 'ocr-failed'; run: number; reason: 'load' | 'read' }
@@ -115,6 +120,7 @@ export type FlowAction =
   | { type: 'step-units'; lineId: string; person: string; delta: number }
   | { type: 'set-line-mode'; lineId: string; mode: LineAssignment['mode'] }
   | { type: 'whole-equal'; on: boolean }
+  | { type: 'confirm-total' }
   | { type: 'spread-discounts' }
   | { type: 'set-field'; field: 'title' | 'category' | 'date' | 'bank' | 'account'; value: string };
 
@@ -129,8 +135,9 @@ function withoutPerson(s: FlowState, person: string): FlowState {
   return next;
 }
 
+/** Any change to the draft also takes back a confirmed total: the person confirms against what they see. */
 function editDraft(s: FlowState, f: (d: Draft) => Draft): FlowState {
-  return s.draft ? { ...s, draft: f(s.draft), touched: true } : s;
+  return s.draft ? { ...s, draft: f(s.draft), touched: true, totalConfirmed: false } : s;
 }
 
 function lineQty(s: FlowState, lineId: string): number | null {
@@ -138,7 +145,7 @@ function lineQty(s: FlowState, lineId: string): number | null {
 }
 
 function applyScan(s: FlowState, draft: Draft, title: string): FlowState {
-  const next: FlowState = { ...s, draft, touched: false, pendingScan: null, pendingTitle: '', assignments: {}, modes: {} };
+  const next: FlowState = { ...s, draft, touched: false, pendingScan: null, pendingTitle: '', assignments: {}, modes: {}, totalConfirmed: false };
   if (!s.titleTouched && title) next.title = title;
   return next;
 }
@@ -153,15 +160,17 @@ export function flowReducer(s: FlowState, a: FlowAction): FlowState {
       return {
         ...s,
         step: s.peopleDone ? 'check' : 'people',
-        ocr: { status: 'running', progress: 0, run: a.run, langs: ocrLangs(s).join('+') },
+        ocr: { status: 'running', progress: 0, run: a.run, langs: ocrLangs(s).join('+'), source: a.rescan ? 'rescan' : 'photo' },
       };
     case 'ocr-progress':
       return a.run === s.ocr.run && s.ocr.status === 'running' ? { ...s, ocr: { ...s.ocr, progress: a.progress } } : s;
     case 'ocr-done': {
       if (a.run !== s.ocr.run) return s;
-      const ocr: OcrState = { status: 'done', progress: 1, run: a.run, langs: s.ocr.langs };
+      const ocr: OcrState = { status: 'done', progress: 1, run: a.run, langs: s.ocr.langs, source: s.ocr.source };
       const draft = draftFromScan(a.scan, `s${a.run}`);
-      if (s.draft && s.touched) return { ...s, ocr, pendingScan: draft, pendingTitle: a.title };
+      // Edits or Bagi menu taps are the person's work: a newer scan waits until they choose it.
+      const worked = s.touched || Object.keys(s.assignments).length > 0;
+      if (s.draft && worked) return { ...s, ocr, pendingScan: draft, pendingTitle: a.title };
       return { ...applyScan(s, draft, a.title), ocr };
     }
     case 'ocr-failed':
@@ -188,7 +197,8 @@ export function flowReducer(s: FlowState, a: FlowAction): FlowState {
       return editDraft(s, (d) => ({ ...d, lines: d.lines.map((l) => (l.id === a.id ? { ...l, ...a.patch, flagged: false } : l)) }));
     case 'add-line': {
       const id = `m${s.nextId}`;
-      return { ...editDraft(s, (d) => ({ ...d, lines: [...d.lines, { id, name: '', qty: '', amount: '', flagged: false }] })), nextId: s.nextId + 1 };
+      const lines = (d: Draft) => [...d.lines, { id, name: '', qty: '', amount: '', flagged: false }];
+      return { ...editDraft(s, (d) => ({ ...d, lines: lines(d), flags: d.flags.filter((f) => f !== 'no-lines') })), nextId: s.nextId + 1 };
     }
     case 'remove-line': {
       const next = editDraft(s, (d) => ({
@@ -229,7 +239,9 @@ export function flowReducer(s: FlowState, a: FlowAction): FlowState {
       return { ...s, assignments: setLineMode(s.assignments, line, a.mode), modes: { ...s.modes, [a.lineId]: a.mode } };
     }
     case 'whole-equal':
-      return { ...s, wholeEqual: a.on };
+      return { ...s, wholeEqual: a.on, totalConfirmed: false };
+    case 'confirm-total':
+      return { ...s, totalConfirmed: true };
     case 'spread-discounts':
       return editDraft(s, (d) => ({
         ...d,

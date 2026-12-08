@@ -1,8 +1,17 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { ocrSizes, ocrVersion } from './scripts/ocr-assets.mjs';
+
+const root = import.meta.dirname;
 
 export default defineConfig({
+  // The installed OCR package versions name the service worker's OCR cache; the file sizes feed the
+  // download note shown before a first scan (src/lib/ocrAssets.ts).
+  define: {
+    __OCR_VERSION__: JSON.stringify(ocrVersion(root)),
+    __OCR_SIZES__: JSON.stringify(ocrSizes(root)),
+  },
   plugins: [
     react(),
     VitePWA({

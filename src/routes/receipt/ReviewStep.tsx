@@ -1,9 +1,10 @@
 import type { Dispatch } from 'react';
-import { guestRows, itemsByPerson } from '../../lib/expenseForm';
+import { guestRows, itemsByPerson, shareRows } from '../../lib/expenseForm';
 import { formatAmount } from '../../lib/money';
 import type { FlowAction, FlowState } from '../../lib/receiptFlow';
 import { buildReceiptExpense } from '../../lib/receiptSave';
 import type { PhotoValue } from '../../ui/PhotoField';
+import { ReceiptLines } from './ReceiptLines';
 
 /**
  * Step 5: what will be saved. Payer, currency, total, and each person's items and share (guests
@@ -34,18 +35,16 @@ export function ReviewStep({
   const mayAccount = s.payerUid === me;
   const set = (field: 'title' | 'category' | 'date' | 'bank' | 'account', value: string) => dispatch({ type: 'set-field', field, value });
 
+  // The same rows, in the same order, as the saved detail and the WhatsApp recap.
   const rows = built.ok
     ? (() => {
         const e = built.input;
-        const guests = guestRows(e);
-        const people = [...e.participants, ...guests.map((g) => g.id)];
+        const people = [...e.participants, ...guestRows(e).map((g) => g.id)];
         const items = built.items ? itemsByPerson(built.items, e.amountMinor, people) : null;
-        return [
-          ...e.participants.map((uid) => ({ id: uid, name: nameOf(uid), amountMinor: e.shares[uid] ?? 0 })),
-          ...guests,
-        ].map((r) => ({ ...r, items: items?.[r.id] ?? [] }));
+        return shareRows(e, nameOf).map((r) => ({ ...r, items: items?.[r.id] ?? [] }));
       })()
     : [];
+  const perItem = built.ok && built.input.splitMode === 'items';
 
   return (
     <div className="form">
@@ -95,8 +94,9 @@ export function ReviewStep({
                 </li>
               ))}
             </ul>
-            {built.items && <p className="small muted">Harga item sebelum pajak, servis, dan diskon.</p>}
+            {perItem && <p className="small muted">Harga item sebelum pajak, servis, dan diskon.</p>}
           </section>
+          {!perItem && built.items && <ReceiptLines items={built.items} currency={built.input.currency} id="rf-lines-h" />}
         </>
       ) : (
         <p className="error-text" role="alert">{built.error}</p>

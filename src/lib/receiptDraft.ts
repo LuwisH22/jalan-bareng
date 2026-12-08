@@ -37,7 +37,8 @@ export function draftFromScan(d: ReceiptDraft, prefix: string): Draft {
       kind: a.kind,
       amount: amountToInput(a.amountMinor, d.currency),
       mode: typeof a.mode === 'object' ? { lineId: id(a.mode.lineId) } : a.mode,
-      flagged: guessedTax && a.kind === 'tax',
+      // The parser moves only the taxes it guessed into the prices; a tax still added on top is not a guess.
+      flagged: guessedTax && a.kind === 'tax' && a.mode === 'included',
     })),
     total: d.totalMinor === null ? '' : amountToInput(d.totalMinor, d.currency),
     flags: d.flags.filter((f) => f !== 'total-mismatch'),

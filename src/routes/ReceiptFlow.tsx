@@ -6,8 +6,10 @@ import { flowReducer, initialFlow, ocrLangs, STEPS, type FlowState, type Step } 
 import { buildReceiptExpense, stepGate } from '../lib/receiptSave';
 import { parseReceipt } from '../lib/receiptParse';
 import { guestLabel } from '../lib/receiptPeople';
+import { createScanRuns } from '../lib/scanRuns';
 import { todayInTz } from '../lib/time';
 import { renderEdits, type Rotation } from '../lib/photoEdit';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { explainError, useQueuedWrite, useToast } from '../ui/feedback';
 import type { PhotoValue } from '../ui/PhotoField';
 import { Sheet } from '../ui/Sheet';
@@ -62,14 +64,15 @@ export default function ReceiptFlow({
   const [done, setDone] = useState<{ id: string; queued: boolean } | null>(null);
   // The accepted photo as turned and cropped: read again for Baca ulang dengan huruf Thai.
   const [edited, setEdited] = useState<Blob | null>(null);
-  const run = useRef(0);
-  const abort = useRef<AbortController | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [runs] = useState(createScanRuns);
   const stepLine = useRef<HTMLParagraphElement>(null);
   const firstStep = useRef(true);
   const queued = useQueuedWrite();
   const toast = useToast();
 
-  useEffect(() => () => abort.current?.abort(), []);
+  // Closing the sheet stops a scan in progress, also one whose worker is still loading.
+  useEffect(() => () => runs.stop(), [runs]);
   useEffect(() => () => void (stored && URL.revokeObjectURL(stored.previewUrl)), [stored]);
   // A new step is announced: focus moves to its first line, not left on the button that was pressed.
   useEffect(() => {
@@ -85,13 +88,10 @@ export default function ReceiptFlow({
     return g ? guestLabel(g.name) : nameOf(id);
   };
 
-  /** Reads `blob` on this device; a newer scan or closing the sheet stops this one. */
-  function scan(blob: Blob, state: FlowState) {
-    abort.current?.abort();
-    const ctrl = new AbortController();
-    abort.current = ctrl;
-    const id = ++run.current;
-    dispatch({ type: 'accept-photo', run: id });
+  /** Reads `blob` on this device. A newer scan cancels this one, so only one ever runs. */
+  function scan(blob: Blob, state: FlowState, rescan = false) {
+    const { id, signal } = runs.start();
+    dispatch({ type: 'accept-photo', run: id, rescan });
     const langs = ocrLangs(state);
     const currency = scanCurrency(state);
     void (async () => {
@@ -101,15 +101,17 @@ export default function ReceiptFlow({
       try {
         [ocr, prep] = await Promise.all([import('../ocr/runOcr'), import('../ocr/prepare')]);
       } catch {
-        if (!ctrl.signal.aborted) dispatch({ type: 'ocr-failed', run: id, reason: 'load' });
+        if (runs.isCurrent(id)) dispatch({ type: 'ocr-failed', run: id, reason: 'load' });
         return;
       }
       try {
+        if (signal.aborted) return;
         const prepared = await prep.prepareForOcr(blob);
-        const text = await ocr.runOcr(prepared, langs, (p) => dispatch({ type: 'ocr-progress', run: id, progress: p }), ctrl.signal);
-        if (!ctrl.signal.aborted) dispatch({ type: 'ocr-done', run: id, scan: parseReceipt(text, currency), title: guessTitle(text) });
+        if (signal.aborted) return;
+        const text = await ocr.runOcr(prepared, langs, (p) => runs.isCurrent(id) && dispatch({ type: 'ocr-progress', run: id, progress: p }), signal);
+        if (runs.isCurrent(id)) dispatch({ type: 'ocr-done', run: id, scan: parseReceipt(text, currency), title: guessTitle(text) });
       } catch (e) {
-        if (!ctrl.signal.aborted) dispatch({ type: 'ocr-failed', run: id, reason: e instanceof ocr.OcrError && e.kind === 'load' ? 'load' : 'read' });
+        if (runs.isCurrent(id)) dispatch({ type: 'ocr-failed', run: id, reason: e instanceof ocr.OcrError && e.kind === 'load' ? 'load' : 'read' });
       }
     })();
   }
@@ -166,19 +168,23 @@ export default function ReceiptFlow({
   }
 
   const index = STEPS.indexOf(s.step);
-  const back = () => {
-    if (index === 0) {
-      if (!dirty() || confirmDiscard()) onClose();
-    } else dispatch({ type: 'go', step: STEPS[index - 1] });
-  };
   const dirty = () => photo !== null || s.draft !== null;
-  const confirmDiscard = () => window.confirm('Buang struk ini? Foto, item, dan pembagian yang belum disimpan akan hilang.');
+  /** True when the sheet may close now; otherwise asks first (ConfirmDialog below). */
+  const mayClose = () => {
+    if (done !== null || !dirty()) return true;
+    setAsking(true);
+    return false;
+  };
+  const back = () => {
+    if (index > 0) dispatch({ type: 'go', step: STEPS[index - 1] });
+    else if (mayClose()) onClose();
+  };
   const gate = stepGate(s, s.step, labelOf);
   const thaiRescan =
     edited && s.draft?.currency === 'THB' && !s.ocr.langs.includes('tha') && s.ocr.status !== 'running'
       ? () => {
           dispatch({ type: 'set-thai', on: true });
-          scan(edited, { ...s, thai: true });
+          scan(edited, { ...s, thai: true }, true);
         }
       : null;
 
@@ -200,8 +206,11 @@ export default function ReceiptFlow({
       {reason && !reason.ok && (
         <div className="rf-reason" aria-live="polite">
           <span className="small">{reason.reason}</span>
-          {reason.fix === 'check' && s.step !== 'check' && (
+          {(reason.fix === 'check' || reason.fix === 'total') && s.step !== 'check' && (
             <button type="button" className="btn btn-sm" onClick={() => dispatch({ type: 'go', step: 'check' })}>Ke Cek hasil scan</button>
+          )}
+          {reason.fix === 'total' && (
+            <button type="button" className="btn btn-sm" onClick={() => dispatch({ type: 'confirm-total' })}>Pakai total struk</button>
           )}
           {reason.fix === 'spread' && (
             <button type="button" className="btn btn-sm" onClick={() => dispatch({ type: 'spread-discounts' })}>Bagi diskon ke semua</button>
@@ -225,8 +234,22 @@ export default function ReceiptFlow({
       open
       title={done ? 'Tersimpan' : TITLES[s.step]}
       onClose={onClose}
-      confirmClose={() => done !== null || !dirty() || confirmDiscard()}
+      confirmClose={mayClose}
       footer={footer}
+      overlay={
+        asking ? (
+          <ConfirmDialog
+            title="Buang struk ini?"
+            message="Foto, item, dan pembagian yang belum disimpan akan hilang."
+            confirmLabel="Buang"
+            onConfirm={() => {
+              setAsking(false);
+              onClose();
+            }}
+            onCancel={() => setAsking(false)}
+          />
+        ) : null
+      }
     >
       <p ref={stepLine} className="rf-step" tabIndex={-1}>
         {done ? 'Selesai' : `Langkah ${index + 1} dari ${STEPS.length}`}
@@ -247,6 +270,7 @@ export default function ReceiptFlow({
             onRotate={() => setPhoto((p) => (p ? { ...p, rotation: (((p.rotation + 90) % 360) as Rotation) } : p))}
             onCrop={(crop) => setPhoto((p) => (p ? { ...p, crop } : p))}
             thai={s.thai}
+            langs={ocrLangs(s)}
             onThai={(on) => dispatch({ type: 'set-thai', on })}
             retake={s.peopleDone}
           />

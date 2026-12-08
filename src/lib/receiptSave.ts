@@ -1,4 +1,5 @@
 import type { ExpenseInput, ExpenseItemsDoc } from '../data/types';
+import { payInput, type PayInput } from './expenseForm';
 import { formatAmount } from './money';
 import { readDraft, type ReadDraft } from './receiptDraft';
 import { splitPeopleOf, type FlowState, type Step } from './receiptFlow';
@@ -6,7 +7,8 @@ import { guestLabel } from './receiptPeople';
 import { splitReceipt, splitWholeEqually, type SplitResult } from './receiptSplit';
 import { todayInTz } from './time';
 
-export type Gate = { ok: true } | { ok: false; reason: string; fix?: 'check' | 'spread' };
+/** `fix`: a button next to the reason. check: back to Cek hasil scan; spread: discounts for everyone; total: use the printed total. */
+export type Gate = { ok: true } | { ok: false; reason: string; fix?: 'check' | 'spread' | 'total' };
 
 /** The split as Bagi menu would save it right now. */
 export function currentSplit(s: FlowState): { read: ReadDraft | null; people: string[]; result: SplitResult | null } {
@@ -25,6 +27,9 @@ export function currentSplit(s: FlowState): { read: ReadDraft | null; people: st
 }
 
 const list = (xs: string[]) => xs.join(', ');
+
+const mismatchText = (diff: number, currency: string) =>
+  `Item, pajak, servis, dan diskon ${diff > 0 ? 'lebih' : 'kurang'} ${formatAmount(Math.abs(diff), currency)} dari total struk.`;
 
 /**
  * Whether a step may be left forward, and if not, why, in words the person can act on. `labelOf` names
@@ -48,7 +53,26 @@ export function stepGate(s: FlowState, step: Step, labelOf?: (id: string) => str
     if (!read.ok) return { ok: false, reason: 'Ada item yang belum lengkap. Cek yang ditandai.', fix: 'check' };
     if (step === 'check') return { ok: true };
   }
-  if (s.wholeEqual) return splitPeopleOf(s).length > 0 ? { ok: true } : { ok: false, reason: 'Pilih minimal satu orang.' };
+  const split = s.wholeEqual ? equalGate(s, read) : itemGate(s, read, label);
+  if (!split.ok) return split;
+  if (step === 'review' && !s.title.trim()) return { ok: false, reason: 'Isi nama pengeluaran.' };
+  return { ok: true };
+}
+
+/**
+ * Bagi rata semua splits the total, and keeps the checked lines for the record. Lines that add up to
+ * something else are not saved quietly: the person fixes them or says the printed total is right.
+ */
+function equalGate(s: FlowState, read: ReadDraft): Gate {
+  if (splitPeopleOf(s).length === 0) return { ok: false, reason: 'Pilih minimal satu orang.' };
+  if (read.lines.length > 0 && read.diff !== null && read.diff !== 0 && !s.totalConfirmed && s.draft) {
+    const total = formatAmount(read.totalMinor ?? 0, s.draft.currency);
+    return { ok: false, reason: `${mismatchText(read.diff, s.draft.currency)} Cek lagi di Cek hasil scan, atau bagi rata total struk ${total}.`, fix: 'total' };
+  }
+  return { ok: true };
+}
+
+function itemGate(s: FlowState, read: ReadDraft, label: (id: string) => string): Gate {
   if (read.lines.length === 0) return { ok: false, reason: 'Belum ada item. Pakai Bagi rata semua, atau tambah item di Cek hasil scan.', fix: 'check' };
   const { result } = currentSplit(s);
   if (!result) return { ok: false, reason: 'Isi item atau total dulu.', fix: 'check' };
@@ -60,11 +84,7 @@ export function stepGate(s: FlowState, step: Step, labelOf?: (id: string) => str
       case 'over-assigned':
         return { ok: false, reason: `Unit ${names(result.lineIds)} lebih dari jumlahnya. Kurangi unitnya.` };
       case 'mismatch':
-        return {
-          ok: false,
-          reason: `Item, pajak, servis, dan diskon ${result.diff > 0 ? 'lebih' : 'kurang'} ${formatAmount(Math.abs(result.diff), read.lines.length ? s.draft.currency : s.currency)} dari total struk. Cek lagi di Cek hasil scan.`,
-          fix: 'check',
-        };
+        return { ok: false, reason: `${mismatchText(result.diff, s.draft!.currency)} Cek lagi di Cek hasil scan.`, fix: 'check' };
       case 'negative':
         return {
           ok: false,
@@ -73,16 +93,15 @@ export function stepGate(s: FlowState, step: Step, labelOf?: (id: string) => str
         };
     }
   }
-  if (step === 'review' && !s.title.trim()) return { ok: false, reason: 'Isi nama pengeluaran.' };
   return { ok: true };
 }
-
-export type PayInput = { account: string; bank: string | null };
 
 /**
  * The expense as createExpense writes it, from a finished flow: `participants` and `shares` hold member
  * uids only, guests sit in `guests` with their exact share, and every share adds up to the total.
- * An item split also returns its private items doc; Bagi rata semua saves an equal split without one.
+ * The private items doc keeps the checked lines: with who had what for an item split, and with no
+ * assignments for Bagi rata semua (none when nothing was itemised). Bank and Nomor rekening count only
+ * when I am the payer; what I typed before handing the payment to someone else is dropped.
  */
 export function buildReceiptExpense(
   s: FlowState,
@@ -91,7 +110,8 @@ export function buildReceiptExpense(
 ): { ok: true; input: ExpenseInput; items: ExpenseItemsDoc | null; account: PayInput | null } | { ok: false; error: string } {
   const title = s.title.trim().replace(/\s+/g, ' ');
   if (!title) return { ok: false, error: 'Isi nama pengeluaran.' };
-  if (s.bank.trim() && !s.account.trim()) return { ok: false, error: 'Isi juga nomor rekeningnya, atau kosongkan Bank.' };
+  const mine = s.payerUid === s.me;
+  if (mine && s.bank.trim() && !s.account.trim()) return { ok: false, error: 'Isi juga nomor rekeningnya, atau kosongkan Bank.' };
   const gate = stepGate(s, 'split');
   if (!gate.ok) return { ok: false, error: gate.reason };
   const { read, people, result } = currentSplit(s);
@@ -100,8 +120,10 @@ export function buildReceiptExpense(
 
   let all: Record<string, number>;
   let items: ExpenseItemsDoc | null = null;
+  const guestNames = Object.fromEntries(s.guests.map((g) => [g.id, g.name]));
   if (s.wholeEqual) {
     all = splitWholeEqually(total, people);
+    if (read.lines.length > 0) items = { lines: read.lines, adjustments: read.adjustments, assignments: [], guests: guestNames };
   } else {
     if (!result?.ok) return { ok: false, error: 'Pembagian belum selesai.' };
     all = result.shares;
@@ -116,7 +138,7 @@ export function buildReceiptExpense(
           mode: x.mode,
           portions: Object.fromEntries(Object.entries(x.portions).filter(([p, v]) => v > 0 && people.includes(p))),
         })),
-      guests: Object.fromEntries(s.guests.map((g) => [g.id, g.name])),
+      guests: guestNames,
     };
   }
   const shares = Object.fromEntries(s.members.map((u) => [u, all[u] ?? 0]));
@@ -124,7 +146,6 @@ export function buildReceiptExpense(
   const sum = Object.values(shares).reduce((a, b) => a + b, 0) + Object.values(guests).reduce((a, g) => a + g.share, 0);
   if (sum !== total) return { ok: false, error: 'Pembagian tidak pas dengan totalnya.' };
 
-  const digits = s.account.replace(/\s+/g, '');
   const input: ExpenseInput = {
     title,
     category: s.category.trim() || 'Lainnya',
@@ -138,5 +159,5 @@ export function buildReceiptExpense(
     date: /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : todayInTz(now, tz),
     ...(s.guests.length > 0 ? { guests } : {}),
   };
-  return { ok: true, input, items, account: digits ? { account: digits, bank: s.bank.trim() || null } : null };
+  return { ok: true, input, items, account: mine ? payInput(s.account, s.bank) : null };
 }

@@ -3,7 +3,7 @@ import { initializeApp } from 'firebase/app';
 import { getMessaging } from 'firebase/messaging/sw';
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { OCR_CACHE, OCR_CHUNK_PREFIX, OCR_DIR } from './ocr/paths';
+import { OCR_CACHE, OCR_CHUNK_PREFIX, OCR_DIR } from './lib/ocrAssets';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
@@ -33,7 +33,7 @@ registerRoute(
 self.addEventListener('activate', (event) => {
   // Older OCR caches (a previous tesseract version) go once this worker takes over.
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('ocr-') && k !== OCR_CACHE).map((k) => caches.delete(k)))),
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('ocr-tesseract-') && k !== OCR_CACHE).map((k) => caches.delete(k)))),
   );
 });
 

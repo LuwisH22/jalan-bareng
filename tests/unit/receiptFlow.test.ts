@@ -204,7 +204,7 @@ describe('flow', () => {
     expect(s.members).toEqual(['u1']);
     s = flowReducer(s, { type: 'accept-photo', run: 1 });
     expect(s.step).toBe('people');
-    expect(s.ocr).toEqual({ status: 'running', progress: 0, run: 1, langs: 'ind+eng' });
+    expect(s.ocr).toEqual({ status: 'running', progress: 0, run: 1, langs: 'ind+eng', source: 'photo' });
     s = flowReducer(s, { type: 'ocr-done', run: 1, scan: parseReceipt(IDR_TEXT, 'IDR'), title: 'WARUNG CONTOH' });
     expect(s.step).toBe('people');
     expect(s.draft?.lines).toHaveLength(3);
@@ -362,7 +362,7 @@ describe('buildReceiptExpense', () => {
     expect(splitPeopleOf(s)).toEqual(people);
   });
 
-  it('saves Bagi rata semua as an equal split of the total, guests included, without items', () => {
+  it('saves Bagi rata semua as an equal split of the total, guests included, lines without assignments', () => {
     let s = flowWith(IDR_TEXT);
     s = flowReducer(s, { type: 'toggle-member', uid: 'u2' });
     s = flowReducer(s, { type: 'add-guest', name: 'Budi', id: 'g_budi01', memberNames: [] });
@@ -371,7 +371,7 @@ describe('buildReceiptExpense', () => {
     const b = buildReceiptExpense(s, TZ, NOW);
     if (!b.ok) throw new Error(b.error);
     expect(b.input.splitMode).toBe('equal');
-    expect(b.items).toBeNull();
+    expect(b.items?.assignments).toEqual([]);
     expect(b.input.shares).toEqual({ u1: 33000, u2: 33000 });
     expect(b.input.guests).toEqual({ g_budi01: { name: 'Budi', share: 33000 } });
   });

@@ -1,7 +1,6 @@
-import type { Expense, ExpenseGuest, ExpenseInput, ExpenseItemsDoc, WithId } from '../data/types';
+import type { Expense, ExpenseGuest, ExpenseInput, WithId } from '../data/types';
 import { amountToInput, convertToIdr, currencyExp, formatAmount, parseAmount, splitEqual, validateShares } from './money';
 import type { PayLoadStatus } from './prep';
-import { splitReceipt } from './receiptSplit';
 import { todayInTz } from './time';
 
 /** What the expense sheet holds while someone types. Amounts stay as typed strings until saved. */
@@ -117,7 +116,7 @@ export type PayInput = { account: string; bank: string | null };
  * Bank and Nomor rekening as saved: the account as text without spaces (leading zeros kept, so it pastes
  * as one number), the bank trimmed. No account means no pay doc, whatever the bank says.
  */
-function payInput(account: string, bank: string): PayInput | null {
+export function payInput(account: string, bank: string): PayInput | null {
   const digits = account.replace(/\s+/g, '');
   return digits ? { account: digits, bank: bank.trim() || null } : null;
 }
@@ -216,64 +215,7 @@ export function accountToSend({
   return typed !== null && loaded ? value : 'keep';
 }
 
-/** Guests of an expense by name (then id), each labelled "<name> (tamu)" so a namesake member stays distinct. */
-export function guestRows(e: Pick<Expense, 'guests'>): { id: string; name: string; amountMinor: number }[] {
-  return Object.entries(e.guests ?? {})
-    .sort(([ia, a], [ib, b]) => a.name.localeCompare(b.name, 'id') || (ia < ib ? -1 : ia > ib ? 1 : 0))
-    .map(([id, g]) => ({ id, name: `${g.name} (tamu)`, amountMinor: g.share }));
-}
-
-/**
- * One WhatsApp row per saved share with the exact saved minor units: members in the order the form
- * saved them, then any other share holder by name, then the guests (see guestRows). `itemsOf` (an item
- * split the viewer may read) adds each person's item labels to their row.
- */
-export function summaryRows(
-  e: Pick<Expense, 'shares' | 'participants' | 'guests'>,
-  nameOf: (uid: string | null | undefined) => string,
-  itemsOf?: (id: string) => string[],
-): { name: string; amountMinor: number; items?: string[] }[] {
-  const listed = e.participants.filter((uid) => e.shares[uid] !== undefined);
-  const rest = Object.keys(e.shares)
-    .filter((uid) => !e.participants.includes(uid))
-    .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'id'));
-  const withItems = (id: string, row: { name: string; amountMinor: number }) => {
-    const items = itemsOf?.(id) ?? [];
-    return items.length > 0 ? { ...row, items } : row;
-  };
-  const members = [...new Set([...listed, ...rest])].map((uid) => withItems(uid, { name: nameOf(uid), amountMinor: e.shares[uid] }));
-  return [...members, ...guestRows(e).map(({ id, name, amountMinor }) => withItems(id, { name, amountMinor }))];
-}
-
-/**
- * Each person's items from a saved item breakdown, with their part of each item price (before tax,
- * service and discount). Null when the breakdown no longer splits to `totalMinor` exactly.
- */
-export function itemsByPerson(
-  d: ExpenseItemsDoc,
-  totalMinor: number,
-  people: string[],
-): Record<string, { label: string; amountMinor: number }[]> | null {
-  const r = splitReceipt({ lines: d.lines, assignments: d.assignments, adjustments: d.adjustments, totalMinor, people });
-  if (!r.ok) return null;
-  const lines = new Map(d.lines.map((l) => [l.id, l]));
-  const byLine = new Map(d.assignments.map((a) => [a.lineId, a]));
-  const out: Record<string, { label: string; amountMinor: number }[]> = {};
-  for (const [person, parts] of Object.entries(r.items)) {
-    out[person] = parts.map(({ lineId, amountMinor }) => {
-      const line = lines.get(lineId)!;
-      const a = byLine.get(lineId)!;
-      let label = line.name;
-      if (a.mode === 'units' && (line.qty ?? 1) > 1) label = `${a.portions[person]}× ${line.name}`;
-      if (a.mode === 'equal') {
-        const holders = Object.entries(a.portions).filter(([p, v]) => v > 0 && people.includes(p)).length;
-        if (holders > 1) label = `${line.name} (dibagi ${holders})`;
-      }
-      return { label, amountMinor };
-    });
-  }
-  return out;
-}
+export { guestRows, itemsByPerson, receiptLineRows, shareRows, summaryRows } from './expenseRows';
 
 /** Same people the Rules let read an expense's receipt and account. */
 export function canReadPrivate(e: Pick<Expense, 'payerUid' | 'createdBy' | 'participants'>, uid: string, isManager: boolean): boolean {

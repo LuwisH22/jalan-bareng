@@ -1488,8 +1488,10 @@ select { max-width: 100%; }
 .prep-state.is-paid { color: var(--green); }
 
 /* Multi-select chips (Member in the booking sheet): pressed reads as the green selected state. */
-.chip-toggle[aria-pressed='true'] { background: var(--green); border-color: var(--green); color: var(--on-green); }
-.chip-toggle[aria-pressed='true']:hover { background: var(--green-press); }
+.chip-toggle[aria-pressed='true'],
+.chip-toggle[aria-checked='true'] { background: var(--green); border-color: var(--green); color: var(--on-green); }
+.chip-toggle[aria-pressed='true']:hover,
+.chip-toggle[aria-checked='true']:hover { background: var(--green-press); }
 
 /* Rows that wrap their action under the text on a narrow phone instead of squeezing the text. */
 .row-main.prep-due,
@@ -1927,3 +1929,28 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
 .stepper .btn { min-width: 44px; padding: 0; font-size: 20px; }
 .stepper output { min-width: 2ch; text-align: center; font-weight: 700; font-size: 17px; }
 .split-item .link-btn { justify-self: start; }
+
+/* Confirm dialog (inside a sheet) --------------------------------------------- */
+
+.confirm-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: var(--s4);
+  background: rgb(21 35 30 / 0.45);
+}
+
+.confirm-dialog {
+  display: grid;
+  gap: var(--s3);
+  width: min(100%, 400px);
+  padding: var(--s4);
+  border-radius: var(--r-lg);
+  background: var(--paper-raised);
+  box-shadow: 0 8px 40px rgb(21 35 30 / 0.3);
+}
+
+.confirm-dialog h2 { font-size: 19px; }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); }
