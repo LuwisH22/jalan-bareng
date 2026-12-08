@@ -19,6 +19,7 @@ import type {
   BudgetLine,
   Comment,
   Expense,
+  ExpenseItemsDoc,
   ExpensePayDetail,
   Highlight,
   Invite,
@@ -122,6 +123,18 @@ export function useExpensePay(tripId: string, expenseId: string | null, enabled:
     version,
   );
   return { status: r.status, account: r.data?.account ?? null, bank: r.data?.bank ?? null, pending: r.pending === true };
+}
+
+/**
+ * trips/{t}/expenses/{e}/private/items, read once while `enabled` (an item expense is open and the
+ * viewer may read it), again for every new `version`.
+ */
+export function useExpenseItems(tripId: string, expenseId: string | null, enabled: boolean, version?: number) {
+  return useDocOnce<ExpenseItemsDoc>(
+    enabled && tripId && expenseId ? ['trips', tripId, 'expenses', expenseId, 'private', 'items'] : null,
+    (d) => Array.isArray(d.lines) && Array.isArray(d.assignments),
+    version,
+  );
 }
 
 /** One expense, live. Its status is 'pending' while this device holds writes the server has not confirmed. */

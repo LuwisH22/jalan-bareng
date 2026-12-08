@@ -10,6 +10,7 @@ import {
   canReadPrivate,
   equalPreview,
   formFromExpense,
+  guestRows,
   shareCheck,
   shareMismatchText,
   type ExpenseFormState,
@@ -25,6 +26,33 @@ import { Sheet } from '../ui/Sheet';
 import { useTripCtx } from './TripShell';
 
 const FORM_ID = 'expense-form';
+
+/**
+ * The total and shares of an item split (Foto struk), guests included, as saved. Read-only here so a
+ * guest's share can never shift onto a member.
+ */
+function LockedSplit({ lock }: { lock: NonNullable<ExpenseFormState['locked']> }) {
+  const { nameOf } = useTripCtx();
+  const rows = [
+    ...lock.participants.filter((uid) => lock.shares[uid] !== undefined).map((uid) => ({ id: uid, name: nameOf(uid), amountMinor: lock.shares[uid] })),
+    ...guestRows(lock),
+  ];
+  return (
+    <div className="field">
+      <span className="label">Jumlah</span>
+      <p className="detail-amount nums">{formatAmount(lock.amountMinor, lock.currency)}</p>
+      <ul className="share-list" aria-label="Bagian tiap orang">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <span className="grow">{r.name}</span>
+            <span className="nums">{formatAmount(r.amountMinor, lock.currency)}</span>
+          </li>
+        ))}
+      </ul>
+      <span className="hint">Jumlah dan pembagian ikut struk. Untuk mengubahnya, hapus lalu catat ulang.</span>
+    </div>
+  );
+}
 
 type Photo = PhotoValue | 'keep' | null;
 
@@ -187,7 +215,7 @@ function ExpenseForm({
         <label htmlFor="e-title">Nama pengeluaran</label>
         <input id="e-title" value={f.title} maxLength={80} onChange={(e) => set({ title: e.target.value })} placeholder="Contoh: Taksi bandara" />
       </div>
-      <div className="field">
+      {!f.locked && (<div className="field">
         <label htmlFor="e-amount">Jumlah</label>
         <input
           id="e-amount"
@@ -198,11 +226,11 @@ function ExpenseForm({
           onChange={(e) => set({ amount: e.target.value })}
           placeholder={amountExample(f.currency)}
         />
-      </div>
+      </div>)}
       <div className="form-row">
         <div className="field">
           <label htmlFor="e-cur">Mata uang</label>
-          <select id="e-cur" value={f.currency} onChange={(e) => set({ currency: e.target.value })}>
+          <select id="e-cur" value={f.currency} disabled={f.locked !== undefined} onChange={(e) => set({ currency: e.target.value })}>
             {!CURRENCIES[f.currency] && <option value={f.currency}>{f.currency}</option>}
             {Object.keys(CURRENCIES).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -229,7 +257,9 @@ function ExpenseForm({
         </div>
       </div>
 
-      <div className="field">
+      {f.locked ? (
+        <LockedSplit lock={f.locked} />
+      ) : (<div className="field">
         <span className="label" aria-hidden="true">Cara bagi</span>
         <Segmented
           label="Cara bagi"
@@ -274,7 +304,7 @@ function ExpenseForm({
             </span>
           </>
         )}
-      </div>
+      </div>)}
 
       <div className="field">
         <div className="form-row">
@@ -317,7 +347,7 @@ function ExpenseForm({
         )}
       </div>
 
-      <div className="field">
+      {!f.locked && (<div className="field">
         <span className="label" id="e-members-l">Member</span>
         <div className="chips" role="group" aria-labelledby="e-members-l">
           {chips.map((c) => (
@@ -326,7 +356,7 @@ function ExpenseForm({
             </button>
           ))}
         </div>
-      </div>
+      </div>)}
 
       <PhotoField
         label="Foto struk"

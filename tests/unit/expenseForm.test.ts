@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Expense, WithId } from '../../src/data/types';
+import type { Expense, ExpenseItemsDoc, WithId } from '../../src/data/types';
 import {
   accountSource,
   accountToSend,
   buildExpense,
   canReadPrivate,
   formFromExpense,
+  itemsByPerson,
   myShare,
   shareCheck,
   summaryRows,
@@ -205,6 +206,12 @@ describe('myShare', () => {
     expect(myShare(list, 'b', { THB: '470' })).toEqual({ idr: 30000 + 47000, other: { USD: 1000 }, converted: ['THB'] });
     expect(myShare(list, 'z', {})).toEqual({ idr: 0, other: {}, converted: [] });
   });
+
+  it('a guest share never lands in anyone\'s total', () => {
+    const e = exp('g1', { amountMinor: 120000, splitMode: 'items', participants: ['a', 'b'], shares: { a: 45000, b: 45000 }, guests: { g_abc123: { name: 'Budi', share: 30000 } } });
+    expect(myShare([e], 'a', {})).toEqual({ idr: 45000, other: {}, converted: [] });
+    expect(myShare([e], 'b', {})).toEqual({ idr: 45000, other: {}, converted: [] });
+  });
 });
 
 describe('private detail readers', () => {
@@ -250,6 +257,76 @@ describe('formFromExpense', () => {
   });
 });
 
+describe('item expenses with guests in the sheet', () => {
+  const items = exp('it1', {
+    amountMinor: 120000,
+    splitMode: 'items',
+    participants: ['a', 'b'],
+    shares: { a: 50000, b: 40000 },
+    guests: { g_abc123: { name: 'Budi', share: 30000 } },
+  });
+
+  it('opens with the amount and split locked to what the receipt saved', () => {
+    const f = formFromExpense(items);
+    expect(f.locked).toEqual({ amountMinor: 120000, currency: 'IDR', participants: ['a', 'b'], shares: { a: 50000, b: 40000 }, guests: { g_abc123: { name: 'Budi', share: 30000 } } });
+    // An ordinary expense is not locked.
+    expect(formFromExpense(exp('plain')).locked).toBeUndefined();
+  });
+
+  it('saving keeps the guests, the shares and the total, whatever the other fields say', () => {
+    const f: ExpenseFormState = { ...formFromExpense(items), title: 'Makan siang', amount: '1', members: ['a'], mode: 'custom', payerUid: 'b' };
+    const r = buildExpense(f, TZ);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.input).toMatchObject({
+      title: 'Makan siang',
+      payerUid: 'b',
+      amountMinor: 120000,
+      currency: 'IDR',
+      splitMode: 'items',
+      participants: ['a', 'b'],
+      shares: { a: 50000, b: 40000 },
+      guests: { g_abc123: { name: 'Budi', share: 30000 } },
+    });
+  });
+
+  it('a manual expense carries no guests key', () => {
+    const r = buildExpense(form(), TZ);
+    expect(r.ok && 'guests' in r.input).toBe(false);
+  });
+});
+
+describe('itemsByPerson', () => {
+  const doc: ExpenseItemsDoc = {
+    lines: [
+      { id: 'l1', name: 'Nasi goreng', qty: 1, amountMinor: 40000, flagged: false },
+      { id: 'l2', name: 'Es teh', qty: 3, amountMinor: 30000, flagged: false },
+      { id: 'l3', name: 'Pisang goreng', qty: 1, amountMinor: 30000, flagged: false },
+    ],
+    adjustments: [{ id: 'a1', kind: 'tax', amountMinor: 10000, mode: 'proportional' }],
+    assignments: [
+      { lineId: 'l1', portions: { a: 1 }, mode: 'units' },
+      { lineId: 'l2', portions: { a: 1, b: 1, g_abc123: 1 }, mode: 'units' },
+      { lineId: 'l3', portions: { b: 1, g_abc123: 1 }, mode: 'equal' },
+    ],
+    guests: { g_abc123: 'Budi' },
+  };
+
+  it('lists what each person ordered with their part of the price', () => {
+    const out = itemsByPerson(doc, 110000, ['a', 'b', 'g_abc123']);
+    expect(out).toEqual({
+      a: [{ label: 'Nasi goreng', amountMinor: 40000 }, { label: '1× Es teh', amountMinor: 10000 }],
+      b: [{ label: '1× Es teh', amountMinor: 10000 }, { label: 'Pisang goreng (dibagi 2)', amountMinor: 15000 }],
+      g_abc123: [{ label: '1× Es teh', amountMinor: 10000 }, { label: 'Pisang goreng (dibagi 2)', amountMinor: 15000 }],
+    });
+  });
+
+  it('gives nothing for a breakdown that no longer adds up', () => {
+    expect(itemsByPerson(doc, 999, ['a', 'b', 'g_abc123'])).toBeNull();
+    expect(itemsByPerson({ ...doc, assignments: [] }, 110000, ['a', 'b', 'g_abc123'])).toBeNull();
+  });
+});
+
 describe('summaryRows', () => {
   const names: Record<string, string> = { a: 'Dewi', b: 'Luwis', c: 'Rafi' };
   const nameOf = (uid: string | null | undefined) => (uid ? names[uid] ?? 'Mantan member' : '');
@@ -272,6 +349,25 @@ describe('summaryRows', () => {
   it('keeps custom and rounded shares exactly as saved, and skips members outside the split', () => {
     const rows = summaryRows(exp('e2', { amountMinor: 100000, splitMode: 'custom', participants: ['a', 'b'], shares: { a: 66667, b: 33333 } }), nameOf);
     expect(rows).toEqual([{ name: 'Dewi', amountMinor: 66667 }, { name: 'Luwis', amountMinor: 33333 }]);
+    expect(rows.reduce((s, r) => s + r.amountMinor, 0)).toBe(100000);
+  });
+
+  it('adds guests after the members, marked (tamu), with their exact share; the rows sum to the total', () => {
+    const e = exp('g1', {
+      amountMinor: 100000,
+      splitMode: 'items',
+      participants: ['b', 'a'],
+      shares: { a: 40000, b: 30001 },
+      guests: { g_zzz999: { name: 'Budi', share: 19999 }, g_abc123: { name: 'Ani', share: 10000 }, g_dup111: { name: 'Dewi', share: 0 } },
+    });
+    const rows = summaryRows(e, nameOf);
+    expect(rows).toEqual([
+      { name: 'Luwis', amountMinor: 30001 },
+      { name: 'Dewi', amountMinor: 40000 },
+      { name: 'Ani (tamu)', amountMinor: 10000 },
+      { name: 'Budi (tamu)', amountMinor: 19999 },
+      { name: 'Dewi (tamu)', amountMinor: 0 },
+    ]);
     expect(rows.reduce((s, r) => s + r.amountMinor, 0)).toBe(100000);
   });
 

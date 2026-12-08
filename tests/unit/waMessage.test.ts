@@ -369,6 +369,23 @@ describe('expenseMessages', () => {
     expect(m.account).toBe('0012345678');
   });
 
+  it('a guest gets their own row after the members, and the rows add up to the total', () => {
+    const withGuest: Expense = {
+      ...expense,
+      amountMinor: 130000,
+      splitMode: 'items',
+      shares: { dewi: 40000, luwis: 30000, rafi: 30000 },
+      guests: { g_abc123: { name: 'Budi', share: 30000 } },
+    };
+    const m = expenseMessages({ tripName: 'Lesgow', expense: withGuest, nameOf, pay: saved, mayRead: true, saved: true });
+    const rows = m.summary.split('\n').filter((l) => l.startsWith('- '));
+    expect(rows).toEqual(['- Dewi : Rp40.000', '- Luwis : Rp30.000', '- Rafi : Rp30.000', '- Budi (tamu) : Rp30.000']);
+    const sum = rows.reduce((s, r) => s + Number(r.replace(/\D/g, '')), 0);
+    expect(sum).toBe(130000);
+    expect(m.summary).not.toContain('0012345678');
+    expect(m.summary).not.toContain('g_abc123');
+  });
+
   it('never puts the account number in the summary', () => {
     for (const pay of [saved, { account: '0012345678', bank: null }, null]) {
       for (const mayRead of [true, false]) {

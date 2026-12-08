@@ -299,6 +299,39 @@ service cloud.firestore {
         allow list: if canDeleteTrip(tripId);
       }
       match /expenses/{id} {
+        // Guests of an item split: at most 20, ids g_<6..20 letters or digits>, each exactly
+        // { name: 1..40 chars, share: int >= 0 }. Rules cannot loop, so each slot is checked by index.
+        // A write may evaluate at most 1000 expressions and a create with 20 guests uses most of that
+        // (the Rules test with 20 guests guards it), so keep this walk lean. A missing name or share is
+        // an error, which denies.
+        function guestOk(v) {
+          return v.size() == 2 && v.name.matches('(?s).{1,40}') && v.share is int && v.share >= 0;
+        }
+        function guestsShapeOk(g) {
+          let n = g.size();
+          let ks = g.keys();
+          return n <= 20
+            && (n == 0 || ks.join(',').matches('g_[A-Za-z0-9]{6,20}(,g_[A-Za-z0-9]{6,20})*'))
+            && (n < 1 || guestOk(g[ks[0]])) && (n < 2 || guestOk(g[ks[1]]))
+            && (n < 3 || guestOk(g[ks[2]])) && (n < 4 || guestOk(g[ks[3]]))
+            && (n < 5 || guestOk(g[ks[4]])) && (n < 6 || guestOk(g[ks[5]]))
+            && (n < 7 || guestOk(g[ks[6]])) && (n < 8 || guestOk(g[ks[7]]))
+            && (n < 9 || guestOk(g[ks[8]])) && (n < 10 || guestOk(g[ks[9]]))
+            && (n < 11 || guestOk(g[ks[10]])) && (n < 12 || guestOk(g[ks[11]]))
+            && (n < 13 || guestOk(g[ks[12]])) && (n < 14 || guestOk(g[ks[13]]))
+            && (n < 15 || guestOk(g[ks[14]])) && (n < 16 || guestOk(g[ks[15]]))
+            && (n < 17 || guestOk(g[ks[16]])) && (n < 18 || guestOk(g[ks[17]]))
+            && (n < 19 || guestOk(g[ks[18]])) && (n < 20 || guestOk(g[ks[19]]));
+        }
+        function guestsShapedOk(d) { return !('guests' in d) || (d.guests is map && guestsShapeOk(d.guests)); }
+        // A guest is in this expense only: never a participant, never a member share key.
+        function guestsApart(d) {
+          return !('guests' in d)
+            || (!d.get('participants', []).hasAny(d.guests.keys()) && !d.get('shares', {}).keys().hasAny(d.guests.keys()));
+        }
+        // The guests come with the item split when it is created. An edit keeps them as they were or
+        // removes them, so an update never walks the map (and stays far from the expression limit).
+        function guestsKept() { return unchanged('guests') || !('guests' in incoming()); }
         function expensePayPath() {
           return /databases/$(database)/documents/trips/$(tripId)/expenses/$(id)/private/pay;
         }
@@ -314,18 +347,21 @@ service cloud.firestore {
         allow create: if isMember(tripId)
           && willBeMine('createdBy')
           && incoming().version == 1
-          && incoming().amountMinor is int && incoming().amountMinor > 0;
+          && incoming().amountMinor is int && incoming().amountMinor > 0
+          && guestsShapedOk(incoming()) && guestsApart(incoming());
         allow update: if isMember(tripId)
           && (canEdit(tripId) || isMine('createdBy') || isMine('payerUid'))
           && unchanged('createdBy')
           && incoming().version == existing().version + 1
           && incoming().amountMinor is int && incoming().amountMinor > 0
+          && guestsKept() && guestsApart(incoming())
           && payerChangeOk();
         allow delete: if canDeleteTrip(tripId) || (isMember(tripId) && (canEdit(tripId) || isMine('createdBy')));
         allow list: if canDeleteTrip(tripId);
       }
-      // Receipt photo and payer account of one expense. Writes read the expense after the batch,
-      // so the expense and its private docs can be created together.
+      // Receipt photo, payer account and item breakdown of one expense. Writes read the expense after
+      // the batch, so the expense and its private docs can be created together. Only trip members
+      // read them, so an app admin outside the trip never does.
       match /expenses/{expenseId}/private/{docId} {
         function expensePath() {
           return /databases/$(database)/documents/trips/$(tripId)/expenses/$(expenseId);
@@ -333,16 +369,27 @@ service cloud.firestore {
         function mayUpdate(e) {
           return isMember(tripId) && (canEdit(tripId) || e.createdBy == me() || e.payerUid == me());
         }
-        allow read: if docId in ['pay', 'receipt']
+        // Receipt lines, adjustments, who had what, and guest names: at most 100 lines.
+        function itemsOk(d) {
+          return d.keys().hasOnly(['lines', 'adjustments', 'assignments', 'guests'])
+            && d.keys().hasAll(['lines', 'adjustments', 'assignments', 'guests'])
+            && d.lines is list && d.lines.size() <= 100
+            && d.adjustments is list && d.adjustments.size() <= 100
+            && d.assignments is list && d.assignments.size() <= 100
+            && d.guests is map && d.guests.size() <= 20;
+        }
+        allow read: if docId in ['pay', 'receipt', 'items']
           && isMember(tripId)
           && (isManager(tripId)
             || get(expensePath()).data.payerUid == me()
             || get(expensePath()).data.createdBy == me()
             || me() in get(expensePath()).data.participants);
-        allow create, update: if docId in ['pay', 'receipt']
+        allow create, update: if docId in ['pay', 'receipt', 'items']
           && mayUpdate(getAfter(expensePath()).data)
           && (docId == 'receipt'
             ? mediaOk(incoming())
+            : docId == 'items'
+            ? itemsOk(incoming())
             : incoming().keys().hasOnly(['account', 'bank']) && incoming().account is string
               && incoming().account.size() <= 64
               && (!('bank' in incoming()) || (incoming().bank is string && incoming().bank.size() <= 40))
@@ -350,15 +397,17 @@ service cloud.firestore {
               && getAfter(expensePath()).data.payerUid == me());
         // Checked against the expense before the batch, so it can go together with the expense.
         // Anyone who may update the expense may remove the account, e.g. when the payer changes.
-        // Trip deletion removes them by id, unread; items (the item split) is covered before it exists.
+        // Trip deletion removes them by id, unread (canDeleteTrip stays first, see above).
         allow delete: if (docId in ['pay', 'receipt', 'items'] && canDeleteTrip(tripId))
-          || (docId in ['pay', 'receipt'] && mayUpdate(get(expensePath()).data));
+          || (docId in ['pay', 'receipt', 'items'] && mayUpdate(get(expensePath()).data));
       }
       match /settlements/{id} {
         allow read: if isMember(tripId);
         allow create: if isMember(tripId)
           && willBeMine('createdBy')
           && (willBeMine('fromUid') || willBeMine('toUid'))
+          // Guests hold no balance, so nobody transfers to or from one in the app.
+          && !incoming().fromUid.matches('^g_.*') && !incoming().toUid.matches('^g_.*')
           && incoming().status == 'dicatat'
           && incoming().amountMinor is int && incoming().amountMinor > 0;
         allow update: if isMember(tripId)

@@ -194,7 +194,8 @@ describe('outside a deletion', () => {
     await assertFails(deleteDoc(doc(d, 'trips/t1/activity/ac1')));
     await assertFails(deleteDoc(doc(d, 'trips/t1/notices/n1')));
     await assertFails(deleteDoc(doc(d, 'trips/t1/invites/inv1')));
-    await assertFails(deleteDoc(doc(d, 'trips/t1/expenses/e1/private/items')));
+    // The owner edits expenses, so private/items goes like the receipt; an unknown private doc does not.
+    await assertFails(deleteDoc(doc(d, 'trips/t1/expenses/e1/private/other')));
     await assertFails(getDocs(collection(d, 'trips/t1/packing')));
     await assertFails(deleteDoc(doc(d, 'trips/t1')));
   });
@@ -244,7 +245,10 @@ describe('trip deletion', () => {
       await assertFails(deleteDoc(doc(db(who), 'trips/t1')));
     }
     await assertFails(deleteDoc(doc(db('a'), 'trips/t1/notices/n1')));
-    await assertFails(deleteDoc(doc(db('a'), 'trips/t1/expenses/e1/private/items')));
+    // A trip admin may edit the expense (so its items doc goes like the receipt), but not an unknown doc;
+    // an outsider touches neither.
+    await assertFails(deleteDoc(doc(db('a'), 'trips/t1/expenses/e1/private/other')));
+    await assertFails(deleteDoc(doc(db('x'), 'trips/t1/expenses/e1/private/items')));
     await assertFails(deleteDoc(doc(db('m'), 'trips/t1/media/cover')));
     await assertFails(getDocs(collection(db('m'), 'trips/t1/packing')));
     // Not even once the owner has started the deletion.

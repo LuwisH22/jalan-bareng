@@ -1,6 +1,7 @@
-import type { Expense, ExpenseInput, WithId } from '../data/types';
+import type { Expense, ExpenseGuest, ExpenseInput, ExpenseItemsDoc, WithId } from '../data/types';
 import { amountToInput, convertToIdr, currencyExp, formatAmount, parseAmount, splitEqual, validateShares } from './money';
 import type { PayLoadStatus } from './prep';
+import { splitReceipt } from './receiptSplit';
 import { todayInTz } from './time';
 
 /** What the expense sheet holds while someone types. Amounts stay as typed strings until saved. */
@@ -18,7 +19,23 @@ export type ExpenseFormState = {
   custom: Record<string, string>;
   /** Legacy receipt link of an older expense; kept unless removed. */
   receiptUrl?: string;
+  /**
+   * An item split (from Foto struk): the total and every share, guests included, stay as saved.
+   * The sheet then edits only the other fields, so no guest share can move onto a member.
+   */
+  locked?: {
+    amountMinor: number;
+    currency: string;
+    participants: string[];
+    shares: Record<string, number>;
+    guests?: Record<string, ExpenseGuest>;
+  };
 };
+
+/** Item splits and anything with guests keep their split when edited from the manual sheet. */
+export function isLockedSplit(e: Pick<Expense, 'splitMode' | 'guests'>): boolean {
+  return e.splitMode === 'items' || Object.keys(e.guests ?? {}).length > 0;
+}
 
 /** Suggestions for Kategori; any text is allowed and stored categories are offered too. */
 export const EXPENSE_CATEGORIES = ['Makan', 'Transport', 'Penginapan', 'Tiket & masuk', 'Belanja', 'Lainnya'];
@@ -38,6 +55,17 @@ export function formFromExpense(e: Expense): ExpenseFormState {
     members: [...e.participants],
     custom: Object.fromEntries(Object.entries(e.shares).map(([uid, v]) => [uid, amountToInput(v, e.currency)])),
     receiptUrl: e.receiptUrl ?? '',
+    ...(isLockedSplit(e)
+      ? {
+          locked: {
+            amountMinor: e.amountMinor,
+            currency: e.currency,
+            participants: [...e.participants],
+            shares: { ...e.shares },
+            ...(e.guests ? { guests: { ...e.guests } } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -104,11 +132,35 @@ export function buildExpense(
   const title = form.title.trim();
   if (!title) return { ok: false, error: 'Isi nama pengeluaran.' };
   if (form.bank.trim() && !form.account.trim()) return { ok: false, error: 'Isi juga nomor rekeningnya, atau kosongkan Bank.' };
+  if (!form.payerUid) return { ok: false, error: 'Pilih yang bayar.' };
+  const common = {
+    title,
+    category: form.category.trim() || 'Lainnya',
+    payerUid: form.payerUid,
+    receiptUrl: form.receiptUrl ?? '',
+    date: /^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : todayInTz(now, tz),
+  };
+  const lock = form.locked;
+  if (lock) {
+    if (!validateShares(lock.amountMinor, lock.shares, lock.guests).ok) return { ok: false, error: 'Pembagian struk ini tidak pas dengan totalnya.' };
+    return {
+      ok: true,
+      input: {
+        ...common,
+        amountMinor: lock.amountMinor,
+        currency: lock.currency,
+        participants: [...lock.participants],
+        splitMode: 'items',
+        shares: { ...lock.shares },
+        ...(lock.guests ? { guests: { ...lock.guests } } : {}),
+      },
+      account: payInput(form.account, form.bank),
+    };
+  }
   const amount = parseAmount(form.amount, form.currency);
   if (amount === null || amount <= 0) {
     return { ok: false, error: `Jumlah belum benar. Contoh: ${amountExample(form.currency)}.` };
   }
-  if (!form.payerUid) return { ok: false, error: 'Pilih yang bayar.' };
   const members = [...new Set(form.members)];
   if (members.length === 0) return { ok: false, error: 'Pilih minimal satu member.' };
 
@@ -127,16 +179,12 @@ export function buildExpense(
   return {
     ok: true,
     input: {
-      title,
-      category: form.category.trim() || 'Lainnya',
+      ...common,
       amountMinor: amount,
       currency: form.currency,
-      payerUid: form.payerUid,
       participants: members,
       splitMode: form.mode,
       shares,
-      receiptUrl: form.receiptUrl ?? '',
-      date: /^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : todayInTz(now, tz),
     },
     account: payInput(form.account, form.bank),
   };
@@ -165,19 +213,57 @@ export function accountToSend({
   return typed !== null && loaded ? value : 'keep';
 }
 
+/** Guests of an expense by name (then id), each labelled "<name> (tamu)" so a namesake member stays distinct. */
+export function guestRows(e: Pick<Expense, 'guests'>): { id: string; name: string; amountMinor: number }[] {
+  return Object.entries(e.guests ?? {})
+    .sort(([ia, a], [ib, b]) => a.name.localeCompare(b.name, 'id') || (ia < ib ? -1 : ia > ib ? 1 : 0))
+    .map(([id, g]) => ({ id, name: `${g.name} (tamu)`, amountMinor: g.share }));
+}
+
 /**
  * One WhatsApp row per saved share with the exact saved minor units: members in the order the form
- * saved them, then any other share holder by name. Guest shares (none yet) would follow the members.
+ * saved them, then any other share holder by name, then the guests (see guestRows).
  */
 export function summaryRows(
-  e: Pick<Expense, 'shares' | 'participants'>,
+  e: Pick<Expense, 'shares' | 'participants' | 'guests'>,
   nameOf: (uid: string | null | undefined) => string,
 ): { name: string; amountMinor: number }[] {
   const listed = e.participants.filter((uid) => e.shares[uid] !== undefined);
   const rest = Object.keys(e.shares)
     .filter((uid) => !e.participants.includes(uid))
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'id'));
-  return [...new Set([...listed, ...rest])].map((uid) => ({ name: nameOf(uid), amountMinor: e.shares[uid] }));
+  const members = [...new Set([...listed, ...rest])].map((uid) => ({ name: nameOf(uid), amountMinor: e.shares[uid] }));
+  return [...members, ...guestRows(e).map(({ name, amountMinor }) => ({ name, amountMinor }))];
+}
+
+/**
+ * Each person's items from a saved item breakdown, with their part of each item price (before tax,
+ * service and discount). Null when the breakdown no longer splits to `totalMinor` exactly.
+ */
+export function itemsByPerson(
+  d: ExpenseItemsDoc,
+  totalMinor: number,
+  people: string[],
+): Record<string, { label: string; amountMinor: number }[]> | null {
+  const r = splitReceipt({ lines: d.lines, assignments: d.assignments, adjustments: d.adjustments, totalMinor, people });
+  if (!r.ok) return null;
+  const lines = new Map(d.lines.map((l) => [l.id, l]));
+  const byLine = new Map(d.assignments.map((a) => [a.lineId, a]));
+  const out: Record<string, { label: string; amountMinor: number }[]> = {};
+  for (const [person, parts] of Object.entries(r.items)) {
+    out[person] = parts.map(({ lineId, amountMinor }) => {
+      const line = lines.get(lineId)!;
+      const a = byLine.get(lineId)!;
+      let label = line.name;
+      if (a.mode === 'units' && (line.qty ?? 1) > 1) label = `${a.portions[person]}× ${line.name}`;
+      if (a.mode === 'equal') {
+        const holders = Object.entries(a.portions).filter(([p, v]) => v > 0 && people.includes(p)).length;
+        if (holders > 1) label = `${line.name} (dibagi ${holders})`;
+      }
+      return { label, amountMinor };
+    });
+  }
+  return out;
 }
 
 /** Same people the Rules let read an expense's receipt and account. */

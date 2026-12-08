@@ -14,7 +14,23 @@ export type MoneyExpense = {
   currency: string;
   payerUid: string;
   shares: Record<string, number>;
+  /** Shares of people outside the trip (item expenses). They hold no balance. */
+  guests?: Record<string, GuestShare>;
 };
+
+export type GuestShare = { name: string; share: number };
+
+/** Expense-local guest ids, `g_` plus 6 to 20 letters or digits. Firebase uids never contain `_`. */
+export const GUEST_ID = /^g_[A-Za-z0-9]{6,20}$/;
+
+export function isGuestId(id: string): boolean {
+  return GUEST_ID.test(id);
+}
+
+/** What the guests of one expense owe the payer, 0 without guests. */
+export function guestTotal(e: Pick<MoneyExpense, 'guests'>): number {
+  return Object.values(e.guests ?? {}).reduce((s, g) => s + g.share, 0);
+}
 
 export type MoneySettlement = {
   fromUid: string;
@@ -92,10 +108,21 @@ export function splitEqual(amount: number, uids: string[]): Record<string, numbe
   return out;
 }
 
-export function validateShares(amount: number, shares: Record<string, number>): { ok: boolean; diff: number } {
-  const values = Object.values(shares);
+/**
+ * Shares (and, for item expenses, guest shares) must be whole minor units, not negative, and add up
+ * to the amount exactly. A guest id among the member shares is refused.
+ */
+export function validateShares(
+  amount: number,
+  shares: Record<string, number>,
+  guests: Record<string, GuestShare> = {},
+): { ok: boolean; diff: number } {
+  const values = [...Object.values(shares), ...Object.values(guests).map((g) => g.share)];
   const sum = values.reduce((a, b) => a + b, 0);
-  const wellFormed = values.length > 0 && values.every((v) => Number.isSafeInteger(v) && v >= 0);
+  const wellFormed =
+    values.length > 0 &&
+    values.every((v) => Number.isSafeInteger(v) && v >= 0) &&
+    !Object.keys(shares).some((id) => id in guests);
   return { ok: wellFormed && sum === amount, diff: sum - amount };
 }
 
@@ -109,7 +136,8 @@ export function balances(
     out[currency][uid] = (out[currency][uid] ?? 0) + delta;
   };
   for (const e of expenses) {
-    add(e.currency, e.payerUid, e.amountMinor);
+    // The payer is owed what the members ate; what the guests ate is settled outside the app.
+    add(e.currency, e.payerUid, e.amountMinor - guestTotal(e));
     for (const [uid, share] of Object.entries(e.shares)) add(e.currency, uid, -share);
   }
   for (const s of settlements) {

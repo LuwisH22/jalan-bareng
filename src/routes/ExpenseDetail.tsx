@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { deleteExpense } from '../data/contrib';
-import { useExpensePay } from '../data/hooks';
+import { useExpenseItems, useExpensePay } from '../data/hooks';
 import { useReceipt } from '../data/media';
 import type { Expense, WithId } from '../data/types';
-import { canReadPrivate } from '../lib/expenseForm';
+import { canReadPrivate, guestRows, itemsByPerson } from '../lib/expenseForm';
 import { safeHttpUrl } from '../lib/links';
 import { formatAmount } from '../lib/money';
 import { formatDateShort } from '../lib/time';
@@ -85,6 +85,56 @@ function ReceiptView({ expense }: { expense: WithId<Expense> }) {
   );
 }
 
+const SPLIT_LABEL: Record<Expense['splitMode'], string> = { equal: 'Rata', custom: 'Pembagian', items: 'Per item' };
+
+/**
+ * Every share of one expense: members by name, then guests marked (tamu). For an item split the
+ * viewer may read, each person's items sit under their row.
+ */
+function ShareRows({ expense, reader, who }: { expense: WithId<Expense>; reader: boolean; who: (uid: string) => string }) {
+  const { tripId } = useTripCtx();
+  const isItems = expense.splitMode === 'items';
+  const items = useExpenseItems(tripId, expense.id, isItems && reader, expense.version);
+  const guests = guestRows(expense);
+  const people = [...expense.participants, ...guests.map((g) => g.id)];
+  const byPerson = items.status === 'ok' && items.data ? itemsByPerson(items.data, expense.amountMinor, people) : null;
+  const rows = [
+    ...Object.entries(expense.shares)
+      .sort(([a], [b]) => who(a).localeCompare(who(b), 'id'))
+      .map(([uid, v]) => ({ id: uid, name: who(uid), amountMinor: v })),
+    ...guests,
+  ];
+  return (
+    <section aria-labelledby="ed-shares-h">
+      <h3 id="ed-shares-h" className="detail-sub">{guests.length > 0 ? 'Bagian tiap orang' : 'Bagian tiap member'}</h3>
+      <ul className="share-list">
+        {rows.map((r) => {
+          const mine = byPerson?.[r.id] ?? [];
+          return (
+            <li key={r.id} className={mine.length > 0 ? 'has-items' : undefined}>
+              <span className="grow">{r.name}</span>
+              <span className="nums">{formatAmount(r.amountMinor, expense.currency)}</span>
+              {mine.length > 0 && (
+                <ul className="share-items" aria-label={`Pesanan ${r.name}`}>
+                  {mine.map((it, i) => (
+                    <li key={i}>
+                      <span className="grow">{it.label}</span>
+                      <span className="nums">{formatAmount(it.amountMinor, expense.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {isItems && reader && items.status === 'loading' && <p className="loading-line">Memuat rincian item…</p>}
+      {isItems && reader && items.status === 'error' && <p className="small muted">Rincian item gagal dimuat. Coba lagi saat online.</p>}
+      {isItems && byPerson && <p className="small muted">Harga item sebelum pajak, servis, dan diskon.</p>}
+    </section>
+  );
+}
+
 /** Tapping an expense row: who paid, the split, and the receipt and account on request. */
 export function ExpenseDetail({
   expense,
@@ -120,21 +170,9 @@ export function ExpenseDetail({
             <div><dt>Yang bayar</dt><dd>{who(expense.payerUid)}</dd></div>
             <div><dt>Tanggal</dt><dd>{formatDateShort(expense.date)}</dd></div>
             <div><dt>Kategori</dt><dd>{expense.category}</dd></div>
-            <div><dt>Cara bagi</dt><dd>{expense.splitMode === 'custom' ? 'Pembagian' : 'Rata'}</dd></div>
+            <div><dt>Cara bagi</dt><dd>{SPLIT_LABEL[expense.splitMode] ?? 'Rata'}</dd></div>
           </dl>
-          <section aria-labelledby="ed-shares-h">
-            <h3 id="ed-shares-h" className="detail-sub">Bagian tiap member</h3>
-            <ul className="share-list">
-              {Object.entries(expense.shares)
-                .sort(([a], [b]) => who(a).localeCompare(who(b), 'id'))
-                .map(([uid, v]) => (
-                  <li key={uid}>
-                    <span className="grow">{who(uid)}</span>
-                    <span className="nums">{formatAmount(v, expense.currency)}</span>
-                  </li>
-                ))}
-            </ul>
-          </section>
+          <ShareRows expense={expense} reader={reader} who={who} />
           <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} aria-haspopup="dialog" onClick={() => onShare(expense)}>
             Bagikan ke WhatsApp
           </button>
@@ -153,7 +191,7 @@ export function ExpenseDetail({
               style={{ justifySelf: 'start' }}
               disabled={remove.busy}
               onClick={async () => {
-                if (!confirm(`Hapus "${expense.title}"? Struk dan nomor rekeningnya ikut terhapus.`)) return;
+                if (!confirm(`Hapus "${expense.title}"? Struk, rincian item, dan nomor rekeningnya ikut terhapus.`)) return;
                 if (await remove.run(expense.id)) onClose();
               }}
             >

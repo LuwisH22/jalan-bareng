@@ -160,6 +160,35 @@ if (phase === 'berlangsung') {
   });
 }
 
+// Item split with a guest: Raka paid 220.000 for himself, Dewi and Budi (a guest, not a member).
+// Budi's 44.000 never reaches anyone's balance; Dewi already transferred her 88.000, so balances
+// stay as they were without this expense.
+const guestId = 'g_budi0001';
+await put(`trips/${tripId}/expenses/seedItems`, {
+  title: 'Makan malam Thipsamai', category: 'Makan', amountMinor: 220000, currency: 'IDR', payerUid: raka,
+  participants: [raka, dewi], splitMode: 'items', shares: { [raka]: 88000, [dewi]: 88000 },
+  guests: { [guestId]: { name: 'Budi', share: 44000 } },
+  receiptUrl: '', date: start, createdBy: raka, version: 1, updatedAt: now, hasReceipt: false, hasAccount: false,
+});
+await put(`trips/${tripId}/expenses/seedItems/private/items`, {
+  lines: [
+    { id: 'l1', name: 'Pad thai', qty: 2, amountMinor: 120000, flagged: false },
+    { id: 'l2', name: 'Tom yum', qty: 1, amountMinor: 60000, flagged: false },
+    { id: 'l3', name: 'Es teh Thai', qty: 1, amountMinor: 20000, flagged: false },
+  ],
+  adjustments: [{ id: 'a1', kind: 'tax', amountMinor: 20000, mode: 'proportional' }],
+  assignments: [
+    { lineId: 'l1', portions: { [raka]: 1, [dewi]: 1 }, mode: 'units' },
+    { lineId: 'l2', portions: { [raka]: 1, [dewi]: 1, [guestId]: 1 }, mode: 'equal' },
+    { lineId: 'l3', portions: { [guestId]: 1 }, mode: 'units' },
+  ],
+  guests: { [guestId]: 'Budi' },
+});
+await put(`trips/${tripId}/settlements/seedItemsPaid`, {
+  fromUid: dewi, toUid: raka, amountMinor: 88000, currency: 'IDR', status: 'dikonfirmasi',
+  createdBy: dewi, createdAt: now, confirmedAt: now,
+});
+
 // Persiapan fixture: a new-style trip whose Home stays closed until Dewi's share of the villa is paid.
 // Sari joins as a plain member so the owner can delegate Admin trip to her.
 const lombokId = 'demo-lombok';

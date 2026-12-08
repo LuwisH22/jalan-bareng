@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   runTransaction,
   serverTimestamp,
@@ -14,7 +15,7 @@ import { getDb } from '../firebase/app';
 import { zonedToInstant } from '../lib/time';
 import type { Actor } from './items';
 import { mediaPayload, receiptRef, type PhotoBytes } from './media';
-import type { AlbumLink, Booking, BudgetLine, Expense, ExpenseInput, ExpensePayDetail, Poll, Task } from './types';
+import type { AlbumLink, Booking, BudgetLine, Expense, ExpenseInput, ExpenseItemsDoc, ExpensePayDetail, Poll, Task } from './types';
 
 const col = (tripId: string, name: string) => collection(getDb(), 'trips', tripId, name);
 const ref = (tripId: string, name: string, id: string) => doc(getDb(), 'trips', tripId, name, id);
@@ -97,10 +98,25 @@ export function expensePayRef(tripId: string, expenseId: string) {
   return doc(getDb(), 'trips', tripId, 'expenses', expenseId, 'private', 'pay');
 }
 
+/** The receipt lines behind an item split; read and written like the receipt. */
+export function expenseItemsRef(tripId: string, expenseId: string) {
+  return doc(getDb(), 'trips', tripId, 'expenses', expenseId, 'private', 'items');
+}
+
 /** Private parts of an expense. 'keep' (edits only) leaves the stored doc as it is, null removes it. */
 export type ExpensePayInput = { account: string; bank: string | null };
-export type ExpenseExtras = { account: ExpensePayInput | null; receipt: PhotoBytes | null };
-export type ExpenseEditExtras = { account: ExpensePayInput | null | 'keep'; receipt: PhotoBytes | null | 'keep' };
+export type ExpenseExtras = { account: ExpensePayInput | null; receipt: PhotoBytes | null; items?: ExpenseItemsDoc | null };
+export type ExpenseEditExtras = {
+  account: ExpensePayInput | null | 'keep';
+  receipt: PhotoBytes | null | 'keep';
+  items?: ExpenseItemsDoc | null | 'keep';
+};
+
+/** The expense fields as written: no `guests` key at all when there are none (Firestore refuses undefined). */
+function expenseFields(input: ExpenseInput): Omit<ExpenseInput, 'guests'> & { guests?: ExpenseInput['guests'] } {
+  const { guests, ...rest } = input;
+  return guests && Object.keys(guests).length > 0 ? { ...rest, guests } : rest;
+}
 
 /** The pay doc as stored: no `bank` key when none was given. */
 function payDoc(p: ExpensePayInput): ExpensePayDetail {
@@ -116,7 +132,7 @@ export function createExpense(tripId: string, input: ExpenseInput, actor: Actor,
   const r = doc(col(tripId, 'expenses'));
   const batch = writeBatch(getDb());
   batch.set(r, {
-    ...input,
+    ...expenseFields(input),
     hasReceipt: extras.receipt !== null,
     ...(extras.receipt ? { receiptVersion: Date.now() } : {}),
     hasAccount: Boolean(extras.account),
@@ -126,6 +142,7 @@ export function createExpense(tripId: string, input: ExpenseInput, actor: Actor,
   });
   if (extras.account) batch.set(expensePayRef(tripId, r.id), payDoc(extras.account));
   if (extras.receipt) batch.set(receiptRef(tripId, r.id), mediaPayload(extras.receipt, actor));
+  if (extras.items) batch.set(expenseItemsRef(tripId, r.id), extras.items);
   return { id: r.id, write: batch.commit() };
 }
 
@@ -140,7 +157,7 @@ export async function updateExpense(
   baseVersion: number,
   input: ExpenseInput,
   actor: Actor,
-  extras: ExpenseEditExtras = { account: 'keep', receipt: 'keep' },
+  extras: ExpenseEditExtras = { account: 'keep', receipt: 'keep', items: 'keep' },
 ) {
   const db = getDb();
   await runTransaction(db, async (tx) => {
@@ -167,15 +184,34 @@ export async function updateExpense(
       }
       flags.hasReceipt = extras.receipt !== null;
     }
-    tx.update(r, { ...input, ...flags, version: baseVersion + 1, updatedAt: serverTimestamp(), updatedBy: actor.uid });
+    const items = extras.items ?? 'keep';
+    if (items !== 'keep') {
+      if (items) tx.set(expenseItemsRef(tripId, id), items);
+      else tx.delete(expenseItemsRef(tripId, id));
+    }
+    const fields = expenseFields(input);
+    // An edit without guests removes the stored ones, so no guest outlives the split it belonged to.
+    const guests = fields.guests ?? (current.guests ? deleteField() : undefined);
+    tx.update(r, {
+      ...fields,
+      ...(guests ? { guests } : {}),
+      ...flags,
+      version: baseVersion + 1,
+      updatedAt: serverTimestamp(),
+      updatedBy: actor.uid,
+    });
   });
 }
 
-/** The private docs go in the same batch, so a later expense can never inherit an orphaned receipt or account. */
+/**
+ * The private docs go in the same batch, so a later expense can never inherit an orphaned receipt,
+ * account or item breakdown.
+ */
 export function deleteExpense(tripId: string, id: string) {
   const batch = writeBatch(getDb());
   batch.delete(expensePayRef(tripId, id));
   batch.delete(receiptRef(tripId, id));
+  batch.delete(expenseItemsRef(tripId, id));
   batch.delete(ref(tripId, 'expenses', id));
   return batch.commit();
 }

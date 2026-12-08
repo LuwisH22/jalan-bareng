@@ -575,3 +575,139 @@ describe('whatsapp group link', () => {
     await assertFails(create('t5', 'https://example.test/grup'));
   });
 });
+
+describe('expense guests and item breakdown', () => {
+  const guest = (name: string, share: number) => ({ name, share });
+  // e paid 300.000: m 100.000, e 100.000, the guest Budi 100.000. Created by the admin.
+  const withGuests = (extra: Record<string, unknown> = {}) =>
+    expense({ splitMode: 'items', shares: { m: 100000, e: 100000 }, guests: { g_budi01: guest('Budi', 100000) }, ...extra });
+  const itemsDoc = (extra: Record<string, unknown> = {}) => ({
+    lines: [{ id: 'l1', name: 'Nasi goreng', qty: 3, amountMinor: 300000, flagged: false }],
+    adjustments: [],
+    assignments: [{ lineId: 'l1', portions: { m: 1, e: 1, g_budi01: 1 }, mode: 'units' }],
+    guests: { g_budi01: 'Budi' },
+    ...extra,
+  });
+
+  beforeEach(async () => {
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/expenses/g1'), withGuests());
+      await setDoc(doc(d, 'trips/t1/expenses/g1/private/items'), itemsDoc());
+      // x is an app admin who is not in the trip.
+      await setDoc(doc(d, 'admins/x'), {});
+    });
+  });
+
+  it('a member saves an expense with guests of the right shape', async () => {
+    await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g2'), withGuests({ createdBy: 'm' })));
+    const many = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`g_tamu${String(i).padStart(2, '0')}`, guest(`Tamu ${i}`, 0)]));
+    await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g3'), withGuests({ createdBy: 'm', guests: many })));
+    // Twenty guests stay within the Rules' expression budget on an update too (payer change included).
+    await assertSucceeds(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 2, title: 'Makan siang', payerUid: 'm' }));
+    // Guests are fixed once the split is saved: an edit keeps them or removes them, never swaps them.
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 3, 'guests.g_tamu00.share': 5 }));
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 3, 'guests.g_lain001': guest('Lain', 0) }));
+    await assertSucceeds(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 3, guests: deleteField() }));
+    // An expense without guests cannot gain them in an edit either.
+    await assertFails(updateDoc(doc(db('m'), 'trips/t1/expenses/g3'), { version: 4, guests: { g_budi01: guest('Budi', 0) } }));
+    await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g8'), withGuests({ createdBy: 'm', guests: {} })));
+    await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/g4'), withGuests({ createdBy: 'm', guests: { g_budi01: guest('B'.repeat(40), 0) } })));
+  });
+
+  it('refuses a badly shaped guests map', async () => {
+    const bad: Record<string, unknown>[] = [
+      { guests: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`g_tamu${String(i).padStart(2, '0')}`, guest('Tamu', 0)])) },
+      { guests: { g_budi01: guest('', 0) } },
+      { guests: { g_budi01: guest('B'.repeat(41), 0) } },
+      { guests: { g_budi01: guest('Budi', -1) } },
+      { guests: { g_budi01: guest('Budi', 1.5) } },
+      { guests: { g_budi01: { name: 'Budi', share: '100' } } },
+      { guests: { g_budi01: { name: 'Budi' } } },
+      { guests: { g_budi01: { name: 'Budi', share: 1, uid: 'm' } } },
+      { guests: { budi: guest('Budi', 1) } },
+      { guests: { g_bud: guest('Budi', 1) } },
+      { guests: { 'g_budi-01': guest('Budi', 1) } },
+      { guests: ['Budi'] },
+      { guests: 'Budi' },
+    ];
+    for (const [i, extra] of bad.entries()) {
+      await assertFails(setDoc(doc(db('m'), `trips/t1/expenses/bad${i}`), withGuests({ createdBy: 'm', ...extra })));
+    }
+  });
+
+  it('a guest id never joins participants or member shares, on create or update', async () => {
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/g5'), withGuests({ createdBy: 'm', participants: ['m', 'e', 'g_budi01'] })));
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/g6'), withGuests({ createdBy: 'm', shares: { m: 100000, e: 100000, g_budi01: 0 } })));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 2, participants: ['m', 'e', 'g_budi01'] }));
+    await assertFails(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 2, 'shares.g_budi01': 1 }));
+    // The payer edits the title; the guests stay. Removing them is allowed too.
+    await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 2, title: 'Makan siang' }));
+    await assertSucceeds(updateDoc(doc(db('e'), 'trips/t1/expenses/g1'), { version: 3, guests: deleteField() }));
+  });
+
+  it('an older expense without guests still saves and updates', async () => {
+    await assertSucceeds(setDoc(doc(db('m'), 'trips/t1/expenses/old1'), expense({ createdBy: 'm' })));
+    await assertSucceeds(updateDoc(doc(db('m'), 'trips/t1/expenses/old1'), { version: 2, title: 'Makan pagi' }));
+  });
+
+  it('a settlement never names a guest', async () => {
+    const s = (fromUid: string, toUid: string) => ({
+      fromUid, toUid, amountMinor: 100000, currency: 'IDR', status: 'dicatat', createdBy: 'e', createdAt: serverTimestamp(), confirmedAt: null,
+    });
+    await assertFails(setDoc(doc(db('e'), 'trips/t1/settlements/s1'), s('g_budi01', 'e')));
+    await assertFails(setDoc(doc(db('e'), 'trips/t1/settlements/s2'), s('e', 'g_budi01')));
+    await assertSucceeds(setDoc(doc(db('e'), 'trips/t1/settlements/s3'), s('e', 'm')));
+  });
+
+  it('the item breakdown is read like the receipt: participants, payer, creator, managers; not others or the app admin', async () => {
+    const path = 'trips/t1/expenses/g1/private/items';
+    for (const who of ['m', 'e', 'a', 'o'] as const) await assertSucceeds(getDoc(doc(db(who), path)));
+    await assertFails(getDoc(doc(db('n'), path)));
+    await assertFails(getDoc(doc(db('x'), path)));
+    // The creator reads even outside the split.
+    await seed(async (d) => {
+      await setDoc(doc(d, 'trips/t1/expenses/g7'), withGuests({ createdBy: 'n', payerUid: 'e', participants: ['m', 'e'] }));
+      await setDoc(doc(d, 'trips/t1/expenses/g7/private/items'), itemsDoc());
+    });
+    await assertSucceeds(getDoc(doc(db('n'), 'trips/t1/expenses/g7/private/items')));
+  });
+
+  it('the breakdown is written with its expense by whoever may update it, in the right shape', async () => {
+    const create = (who: Who, id: string, items: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+      const d = db(who);
+      const b = writeBatch(d);
+      b.set(doc(d, `trips/t1/expenses/${id}`), withGuests({ createdBy: who, payerUid: who, ...extra }));
+      b.set(doc(d, `trips/t1/expenses/${id}/private/items`), items);
+      return b.commit();
+    };
+    await assertSucceeds(create('m', 'i1', itemsDoc()));
+    // A participant who neither created nor paid it, and is no editor, may not.
+    await assertFails(setDoc(doc(db('m'), 'trips/t1/expenses/g1/private/items'), itemsDoc()));
+    await assertSucceeds(setDoc(doc(db('e'), 'trips/t1/expenses/g1/private/items'), itemsDoc()));
+    await assertFails(setDoc(doc(db('x'), 'trips/t1/expenses/g1/private/items'), itemsDoc()));
+    // Shape: only the four keys, at most 100 lines.
+    const line = (i: number) => ({ id: `l${i}`, name: 'Es teh', qty: 1, amountMinor: 1000, flagged: false });
+    await assertSucceeds(create('m', 'i2', itemsDoc({ lines: Array.from({ length: 100 }, (_, i) => line(i)) })));
+    await assertFails(create('m', 'i3', itemsDoc({ lines: Array.from({ length: 101 }, (_, i) => line(i)) })));
+    await assertFails(create('m', 'i4', itemsDoc({ photo: 'x' })));
+    await assertFails(create('m', 'i5', itemsDoc({ lines: 'Nasi goreng' })));
+    await assertFails(create('m', 'i6', itemsDoc({ guests: [] })));
+    await assertFails(create('m', 'i7', { lines: [], adjustments: [], assignments: [] }));
+    // Any other private doc id stays refused.
+    await assertFails(setDoc(doc(db('e'), 'trips/t1/expenses/g1/private/other'), itemsDoc()));
+  });
+
+  it('deleting the expense takes the breakdown with it; a stranger cannot remove it', async () => {
+    await assertFails(deleteDoc(doc(db('n'), 'trips/t1/expenses/g1/private/items')));
+    await assertFails(deleteDoc(doc(db('x'), 'trips/t1/expenses/g1/private/items')));
+    const d = db('e');
+    const b = writeBatch(d);
+    for (const p of ['private/pay', 'private/receipt', 'private/items', '']) b.delete(doc(d, `trips/t1/expenses/g1${p ? `/${p}` : ''}`));
+    await assertSucceeds(b.commit());
+    let gone = false;
+    await seed(async (s) => {
+      gone = !(await getDoc(doc(s, 'trips/t1/expenses/g1/private/items'))).exists();
+    });
+    if (!gone) throw new Error('private/items survived the delete batch');
+  });
+});

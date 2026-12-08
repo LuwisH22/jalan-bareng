@@ -1,4 +1,6 @@
 import type { Bytes, Timestamp } from 'firebase/firestore';
+import type { Adjustment, ReceiptLine } from '../lib/receiptParse';
+import type { LineAssignment } from '../lib/receiptSplit';
 
 export type Role = 'owner' | 'admin' | 'editor' | 'member';
 /** Invites never carry owner or admin; the owner grants admin after someone joins. */
@@ -178,7 +180,8 @@ export type Expense = {
   currency: string;
   payerUid: string;
   participants: string[];
-  splitMode: 'equal' | 'custom';
+  splitMode: 'equal' | 'custom' | 'items';
+  /** Member uids only. Guests sit in `guests`; Σ shares + Σ guest shares === amountMinor. */
   shares: Record<string, number>;
   receiptUrl: string;
   date: string;
@@ -189,6 +192,19 @@ export type Expense = {
   hasReceipt?: boolean;
   receiptVersion?: number;
   hasAccount?: boolean;
+  /**
+   * People outside the trip in this expense only (ids `g_<random>`): no account, membership or
+   * notifications, never in `participants` or a balance. Absent on manual and older expenses.
+   */
+  guests?: Record<string, ExpenseGuest>;
+};
+export type ExpenseGuest = { name: string; share: number };
+/** trips/{t}/expenses/{e}/private/items: the receipt lines behind an item split. `guests` maps id to name. */
+export type ExpenseItemsDoc = {
+  lines: ReceiptLine[];
+  adjustments: Adjustment[];
+  assignments: LineAssignment[];
+  guests: Record<string, string>;
 };
 /** What a form saves; the data layer adds createdBy, version and updatedAt. */
 export type ExpenseInput = Omit<Expense, 'createdBy' | 'version' | 'updatedAt'>;

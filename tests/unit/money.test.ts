@@ -8,6 +8,8 @@ import {
   parseRate,
   splitEqual,
   suggestTransfers,
+  guestTotal,
+  isGuestId,
   validateShares,
   type MoneyExpense,
   type MoneySettlement,
@@ -61,6 +63,35 @@ describe('validateShares', () => {
     expect(validateShares(10, { a: 11, b: -1 }).ok).toBe(false);
     expect(validateShares(10, { a: 9.5, b: 0.5 }).ok).toBe(false);
   });
+  it('counts guest shares toward the total for item expenses', () => {
+    const guests = { g_abc123: { name: 'Budi', share: 30000 } };
+    expect(validateShares(100000, { a: 50000, b: 20000 }, guests)).toEqual({ ok: true, diff: 0 });
+    expect(validateShares(100000, { a: 50000, b: 20000 }, {})).toEqual({ ok: false, diff: -30000 });
+    expect(validateShares(100000, { a: 50000, b: 20001 }, guests)).toEqual({ ok: false, diff: 1 });
+    // Only guests is still a split; an empty one is not.
+    expect(validateShares(30000, {}, guests).ok).toBe(true);
+    expect(validateShares(0, {}, {}).ok).toBe(false);
+  });
+  it('refuses bad guest shares and a guest id among the member shares', () => {
+    expect(validateShares(100, { a: 100 }, { g_abc123: { name: 'Budi', share: -1 } }).ok).toBe(false);
+    expect(validateShares(100, { a: 99 }, { g_abc123: { name: 'Budi', share: 0.5 } }).ok).toBe(false);
+    expect(validateShares(100, { a: 50, g_abc123: 0 }, { g_abc123: { name: 'Budi', share: 50 } }).ok).toBe(false);
+  });
+});
+
+describe('guest ids', () => {
+  it('matches only expense-local guest ids', () => {
+    expect(isGuestId('g_abc123')).toBe(true);
+    expect(isGuestId('g_' + 'a'.repeat(20))).toBe(true);
+    expect(isGuestId('g_ab12')).toBe(false);
+    expect(isGuestId('g_' + 'a'.repeat(21))).toBe(false);
+    expect(isGuestId('Xc9fKq2Lm0PzR8sT4vW6yB1nD3hJ')).toBe(false);
+    expect(isGuestId('g_abc-123')).toBe(false);
+  });
+  it('adds up guest shares, zero without guests', () => {
+    expect(guestTotal({})).toBe(0);
+    expect(guestTotal({ guests: { g_abc123: { name: 'Budi', share: 30000 }, g_def456: { name: 'Ani', share: 5000 } } })).toBe(35000);
+  });
 });
 
 describe('balances and transfers', () => {
@@ -80,6 +111,28 @@ describe('balances and transfers', () => {
       { from: 'a', to: 'c', amount: 45000 },
       { from: 'b', to: 'c', amount: 45000 },
     ]);
+  });
+  it('guest share credited off the payer: members keep only their own shares', () => {
+    // c paid 120.000: a and b had 45.000 each, the guest Budi 30.000.
+    const withGuest: MoneyExpense = { ...lunch, amountMinor: 120000, guests: { g_abc123: { name: 'Budi', share: 30000 } } };
+    const b = balances([withGuest], []);
+    expect(b).toEqual({ IDR: { a: -45000, b: -45000, c: 90000 } });
+    // The same as the expense without the guest: only the payer's credit changes.
+    expect(b).toEqual(balances([lunch], []));
+    expect(Object.keys(b.IDR)).not.toContain('g_abc123');
+    // Balances still clear to zero, so transfers never involve the guest.
+    expect(Object.values(b.IDR).reduce((s, v) => s + v, 0)).toBe(0);
+    expect(suggestTransfers(b.IDR).flatMap((t) => [t.from, t.to])).not.toContain('g_abc123');
+  });
+  it('a guest share never moves to a member who is the payer or a participant', () => {
+    // a paid 100.000 and also ate 40.000; b 30.000; guest 30.000.
+    const e: MoneyExpense = { amountMinor: 100000, currency: 'IDR', payerUid: 'a', shares: { a: 40000, b: 30000 }, guests: { g_abc123: { name: 'Budi', share: 30000 } } };
+    expect(balances([e], []).IDR).toEqual({ a: 30000, b: -30000 });
+  });
+  it('an older expense without guests is unchanged', () => {
+    const legacy: MoneyExpense = { amountMinor: 90000, currency: 'IDR', payerUid: 'c', shares: { a: 45000, b: 45000 } };
+    expect(balances([legacy], [])).toEqual({ IDR: { a: -45000, b: -45000, c: 90000 } });
+    expect(balances([{ ...legacy, guests: {} }], [])).toEqual(balances([legacy], []));
   });
   it('zeroes a balance after a recorded settlement', () => {
     const paid: MoneySettlement = { fromUid: 'a', toUid: 'c', amountMinor: 45000, currency: 'IDR' };
