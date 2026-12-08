@@ -233,14 +233,19 @@ textarea:focus-visible {
 
 .form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s4);
 }
 
 .form-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s3);
 }
+
+/* Date and time inputs have a wide intrinsic size; let them shrink with their column. */
+.field input:not([type='checkbox'], [type='radio']),
+.field select { min-width: 0; width: 100%; }
 
 .check {
   display: flex;
@@ -961,3 +966,7 @@ details[open] > summary::before { transform: rotate(90deg); }
 
 /* Over the photo the accent ring sits near 3:1; white stays clear on any part of the scrim. */
 .cover :focus-visible { outline-color: #fff; }
+
+/* Fieldsets default to min-width: min-content, so a long option (time zone names) widens the whole form. */
+fieldset { min-width: 0; }
+select { max-width: 100%; }
