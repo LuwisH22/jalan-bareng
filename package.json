@@ -16,7 +16,8 @@
     "seed": "node scripts/seed.mjs",
     "test:worker": "firebase emulators:exec --only firestore --project demo-jalan-bareng \"vitest run --no-file-parallelism tests/worker\"",
     "icons": "node scripts/render-icons.mjs",
-    "test:offline": "firebase emulators:exec --only auth,firestore --project demo-jalan-bareng \"node tests/e2e/offline.mjs\""
+    "test:offline": "firebase emulators:exec --only auth,firestore --project demo-jalan-bareng \"node tests/e2e/offline.mjs\"",
+    "test:redesign": "firebase emulators:exec --only auth,firestore --project demo-jalan-bareng \"node tests/e2e/redesign.mjs\""
   },
   "dependencies": {
     "firebase": "^13.4.0",

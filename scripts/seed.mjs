@@ -1,5 +1,7 @@
-// Seeds the local emulators with a demo trip. Never points at a live project.
+// Seeds the local emulators with demo trips. Never points at a live project.
 // Usage: node scripts/seed.mjs [--phase=sebelum|imminent|berlangsung|selesai] [--long-title]
+// demo-bangkok is a legacy trip (no Persiapan); demo-lombok uses Persiapan with one unpaid booking.
+// --phase and --long-title only shape demo-bangkok.
 const PROJECT = 'demo-jalan-bareng';
 const AUTH = 'http://127.0.0.1:9099';
 const FS = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`;
@@ -89,6 +91,7 @@ if (!wipe.ok) throw new Error(`Could not clear the Firestore emulator: ${wipe.st
 const raka = await user('raka@contoh.test', 'Raka');
 const dewi = await user('dewi@contoh.test', 'Dewi');
 await user('luar@contoh.test', 'Orang Luar');
+const sari = await user('admin@contoh.test', 'Sari');
 
 const tripId = 'demo-bangkok';
 // Raka is the only organizer in the fixture; Dewi and Luar can join trips but not start one.
@@ -154,5 +157,62 @@ if (phase === 'berlangsung') {
   });
 }
 
+// Persiapan fixture: a new-style trip whose Home stays closed until Dewi's share of the villa is paid.
+// Sari joins as a plain member so the owner can delegate Admin trip to her.
+const lombokId = 'demo-lombok';
+const lombokStart = addDays(today, 14);
+// Lombok is on Asia/Makassar time, UTC+8 with no DST.
+const wita = (date, time) => new Date(`${date}T${time}:00+08:00`);
+await put(`trips/${lombokId}`, {
+  name: 'Lombok bareng',
+  destination: 'Lombok',
+  tz: 'Asia/Makassar',
+  startDate: lombokStart,
+  endDate: addDays(lombokStart, 3),
+  ownerUid: raka,
+  archived: false,
+  cover: null,
+  prepRequired: true,
+  target: {
+    kind: 'meetup',
+    at: wita(lombokStart, '09:00'),
+    tz: 'Asia/Makassar',
+    label: 'Titik kumpul',
+    place: 'Bandara Lombok',
+    mapsUrl: '',
+    version: 1,
+  },
+  extraCountdowns: [],
+  fxRates: {},
+  createdAt: now,
+});
+await put(`trips/${lombokId}/members/${raka}`, member(raka, 'raka@contoh.test', 'Raka', 'owner', 'ikut', 'siap'));
+await put(`trips/${lombokId}/members/${dewi}`, member(dewi, 'dewi@contoh.test', 'Dewi', 'member', 'tentatif', null));
+await put(`trips/${lombokId}/members/${sari}`, member(sari, 'admin@contoh.test', 'Sari', 'member', 'tentatif', null));
+await put(`trips/${lombokId}/bookings/villa`, {
+  type: 'hotel',
+  title: 'Villa Senggigi',
+  ref: 'SGG-2412',
+  startAt: wita(lombokStart, '14:00'),
+  endAt: wita(addDays(lombokStart, 3), '12:00'),
+  checkInAt: null,
+  tz: 'Asia/Makassar',
+  address: 'Senggigi, Lombok Barat',
+  mapsUrl: '',
+  driveUrl: '',
+  notes: '',
+  forUids: [raka, dewi],
+  createdBy: raka,
+  required: true,
+  payerUid: raka,
+  currency: 'IDR',
+  // Raka paid the villa and covers his own share; Dewi still owes hers.
+  shares: { [raka]: 1250000, [dewi]: 1250000 },
+  paid: {},
+  updatedAt: now,
+});
+await put(`trips/${lombokId}/bookings/villa/private/pay`, { account: '0081234567', note: 'BCA a.n. Raka (contoh)' });
+
 console.log(`Seeded trip ${tripId} (${phase}). Start ${start}, end ${end}, meetup ${target.toISOString()}`);
-console.log(`Accounts (password ${PASSWORD}): raka@contoh.test (owner), dewi@contoh.test (member), luar@contoh.test (not in trip)`);
+console.log(`Seeded trip ${lombokId} (Persiapan, Dewi unpaid). Start ${lombokStart}`);
+console.log(`Accounts (password ${PASSWORD}): raka@contoh.test (owner), dewi@contoh.test (member), admin@contoh.test (Sari, member of ${lombokId}), luar@contoh.test (not in any trip)`);
