@@ -69,23 +69,29 @@ The browser tests use the installed Microsoft Edge. Set `E2E_CHANNEL=chrome` to 
 
 After sign-in and email verification, every account on every browser or installed app goes through "Siapkan HP ini" once. Three steps, and "Lanjut" unlocks only when all three have actually completed:
 
-1. **Pengingat** set to Push.
-2. **Aktifkan di perangkat ini**: asks for notification permission and registers the device for push.
-3. **Simpan data trip di perangkat**: turns on the offline cache for this account.
+1. **Pengingat lewat Push**: the Push button sets Pengingat to Push. An account already on Keduanya (push and email) has this step done and stays on Keduanya.
+2. **Notifikasi di HP ini**: "Aktifkan di perangkat ini" asks for notification permission and registers the device for push.
+3. **Bisa dibuka tanpa sinyal**: "Simpan data trip di perangkat" turns on the offline cache for this account.
+
+Pengaturan offers only Push and Keduanya for Pengingat, with a hint that push has to stay on for this phone and that notifications can be muted in the phone's own settings. Email-only and Nonaktif are gone, because both would send the account back to "Siapkan HP ini".
 
 Nothing is stored as "done". The state is derived on each load from the profile, this browser's storage and the device record, so a second account or a wiped browser starts again. If permission is denied or the browser can't do push, the screen explains how to recover. On iPhone, "Tambah ke Layar Utama" has to come first (iOS 16.4 or newer).
 
 ### Persiapan and trip admins
 
-- A new trip has `prepRequired` set. It opens on **Persiapan** until at least one required booking exists and everyone who owes money is marked **lunas**. Home and its direct URL are gated until then ("Buka Home" appears when it clears).
-- Legacy trips (no `prepRequired`) aren't gated unless the owner or an admin turns on "Pakai alur persiapan". Only the owner can turn it off.
+- A new trip has `prepRequired` set. Before departure it opens on **Persiapan** until at least one required booking exists and everyone who owes money is marked **lunas**. Home and its direct URL are gated until then ("Buka Home" appears when it clears).
+- The gate holds only before departure. From the meetup time on, Home opens for everyone even if something is still unpaid, so a trip never locks mid-way.
+- An online phone with an older cached "not paid" waits for the server for at most 8 seconds, then its cache decides.
+- Legacy trips (no `prepRequired`) aren't gated unless the owner turns on "Pakai alur persiapan" (it asks to confirm first). Only the owner can turn it on or off; the Rules refuse it from an admin.
+- Each booking in Persiapan has a **Perlu dibayar** switch, on for new bookings. On: payer, members, amount per member and currency, and it counts toward lunas. Off: only the title, members and ticket details; it never counts toward the gate.
+- Bookings that are not Perlu dibayar, including older ones made before Persiapan existed, show to the owner and admins under **Booking lain**. Tapping one opens the same sheet to change it (Simpan) or delete it (Hapus booking, after a confirm). Older ticket fields such as the Drive link, address and notes are kept on save.
 - The owner grants or revokes **Admin trip** in Orang. The owner and admins manage bookings and mark people paid ("Kelola persiapan").
 - Members see what they owe and the payer's payment detail for their own share only.
 - Booking payments don't create Patungan debts.
 
 ### Booking
 
-Booking is a read-only viewer for every role. Tickets stay as restricted Drive links ("Buka tiket").
+Booking is a read-only viewer for every role. Tickets stay as restricted Drive links ("Buka tiket"). The owner and admins add, change and delete bookings in Persiapan.
 
 ### Photos stay on Spark
 
@@ -97,7 +103,7 @@ The trip cover ("Foto trip") and the expense receipt ("Foto struk") are re-encod
 
 ### Bank accounts
 
-"Nomor rekening" on an expense can be set only by that expense's payer. It sits in a private document and is visible only to the people involved in the expense and to trip managers.
+"Nomor rekening" on an expense can be set only by that expense's payer. It sits in a private document and is visible only to the people involved in the expense and to trip managers. When the payer changes, the old number is removed in the same save (the Rules refuse a payer change that keeps it), unless the new payer enters their own.
 
 ### Removed from the UI
 
@@ -127,6 +133,9 @@ These need real accounts and devices, so nobody has checked them yet:
 - Real verification and password-reset emails from Firebase Auth.
 - A real push notification through FCM, on Android Chrome and on an iPhone with the app added to the Home Screen (iOS 16.4 or newer).
 - Installing the PWA on a real Android phone and a real iPhone.
+- The label of the iOS share sheet: the app tells people to pick "Tambah ke Layar Utama", which has not been checked on a real iPhone set to Indonesian.
+- HEIC conversion on a real iPhone when picking a cover or receipt photo.
+- How the on-screen keyboard behaves on a real phone (sheets, the amount fields and the bottom bar).
 - A real Apps Script run: OAuth consent, the trigger, MailApp and FCM sends.
 - Drive links opened by a member who wasn't given access in Drive.
 - The reminder worker was not touched in this redesign. Its H-1 push text, "Cek jadwal dan barang bawaan." (`apps-script/Core.js`), still mentions packing, which the UI no longer has. Changing it needs a `clasp push` by the owner.
@@ -143,7 +152,7 @@ These need real accounts and devices, so nobody has checked them yet:
 
 ### 2. Deploy
 
-Before building, check that `.env.production.local` (or the environment of the build) sets `VITE_FCM_VAPID_KEY`. Vite bakes it in at build time. Without it, push reports "not configured" and every user is stuck on "Siapkan HP ini", because Lanjut needs the push step to complete.
+Before building, check that `.env.production.local` (or the environment of the build) sets `VITE_FCM_VAPID_KEY`. Vite bakes it in at build time. Without it, the push step says "Notifikasi belum disiapkan di aplikasi ini." and every user is stuck on "Siapkan HP ini", because Lanjut needs the push step to complete.
 
 ```powershell
 npx firebase login
