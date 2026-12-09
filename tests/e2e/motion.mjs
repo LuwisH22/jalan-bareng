@@ -412,8 +412,12 @@ const watchBusy = (page) =>
 
 /**
  * Init script for the skeleton steps: each skeleton region (.skel) that enters the page (window.__skel), with
- * the section it sits in, whether a region above it is aria-busy, its first block's opacity every frame (ms
- * after it entered), and its box on the first frame that block is fully shown.
+ * the section it sits in, whether a region above it is aria-busy, and its box on the first frame its first block
+ * is fully shown. Every frame adds a sample [ms since it entered, that block's opacity, the currentTime of the
+ * block's own skel-in animation]. The 200 ms delay runs on that animation's clock, whose startTime is a frame
+ * time on document.timeline and can fall a few ms before this observer runs, so timing checks use the third
+ * value; `tl0` (document.timeline.currentTime when the region entered) and `start` (the animation's startTime)
+ * let a step check that clock did not start before the frame the region entered in.
  */
 function skeletonWatch() {
   window.__skel = [];
@@ -426,6 +430,8 @@ function skeletonWatch() {
           const rec = {
             section: el.closest('section')?.getAttribute('aria-label') ?? el.closest('section')?.className ?? null,
             busy: Boolean(el.closest('[aria-busy="true"]')),
+            tl0: document.timeline.currentTime,
+            start: null,
             samples: [],
             shown: null,
             gone: null,
@@ -439,7 +445,10 @@ function skeletonWatch() {
               return;
             }
             const opacity = block ? Number(getComputedStyle(block).opacity) : null;
-            rec.samples.push([Math.round(t), opacity]);
+            const fade = block?.getAnimations().find((a) => a.animationName === 'skel-in');
+            rec.start ??= fade?.startTime ?? null;
+            // currentTime is null while the animation is still pending (not started): 0 ms into it.
+            rec.samples.push([Math.round(t), opacity, fade ? (fade.currentTime ?? 0) : null]);
             if (opacity === 1 && !rec.shown) rec.shown = el.getBoundingClientRect().toJSON();
             requestAnimationFrame(look);
           };
@@ -1719,13 +1728,15 @@ try {
     await list.waitFor({ timeout: 20000 });
     const rec = (await p.evaluate(() => window.__skel)).find((r) => r.section === 'Pengeluaran');
     assert.ok(rec.busy, 'the skeleton sat in no aria-busy region');
-    // Every frame before 200 ms is transparent (the page is busy mounting Patungan then, so frames near 100 ms
-    // are not guaranteed; at least one past 50 ms is).
-    const early = rec.samples.filter(([t]) => t < 200);
-    assert.ok(early.some(([t]) => t >= 50), `no frame sampled between 50 and 200 ms: ${JSON.stringify(rec.samples.slice(0, 12))}`);
+    // Timed on the fade's own clock (see skeletonWatch), which started no earlier than the frame the blocks entered in.
+    // Every frame before 200 ms into it is transparent (the page is busy mounting Patungan then, so frames near
+    // 100 ms are not guaranteed; at least one past 50 ms is), and the blocks are fully shown by 500 ms.
+    assert.ok(rec.start !== null && rec.start >= rec.tl0, `the fade started at ${rec.start}, before the frame the blocks entered in (${rec.tl0})`);
+    const early = rec.samples.filter(([, , c]) => c < 200);
+    assert.ok(early.some(([, , c]) => c >= 50), `no frame sampled between 50 and 200 ms: ${JSON.stringify(rec.samples.slice(0, 12))}`);
     assert.ok(early.every(([, o]) => o === 0), `the blocks showed before 200 ms: ${JSON.stringify(early)}`);
     const full = rec.samples.find(([, o]) => o === 1);
-    assert.ok(full && full[0] <= 500, `the blocks were not fully shown by 500 ms: ${JSON.stringify(rec.samples.filter(([t]) => t <= 560))}`);
+    assert.ok(full && full[2] <= 500, `the blocks were not fully shown by 500 ms: ${JSON.stringify(rec.samples.filter(([, , c]) => c <= 560))}`);
     assert.ok(rec.gone !== null, 'the skeleton stayed after the list arrived');
     // Data in: the list stands in the skeleton's place with no entrance, and nothing is busy any more.
     assert.equal(await p.locator('.skeleton').count(), 0);
@@ -1776,9 +1787,11 @@ try {
     });
     assert.deepEqual(shimmer, { name: 'none', display: 'none' }, `shimmer under reduced motion: ${JSON.stringify(shimmer)}`);
     const rec = (await p.evaluate(() => window.__skel)).find((r) => r.section === 'Pengeluaran');
-    assert.ok(rec.samples.filter(([t]) => t < 200).every(([, o]) => o === 0), `shown before 200 ms: ${JSON.stringify(rec.samples.slice(0, 12))}`);
-    // Then at once: the first frame that is not transparent is already fully shown.
+    // On the fade's own clock (see skeletonWatch): transparent for its whole 200 ms delay, then at once fully shown.
+    assert.ok(rec.start !== null && rec.start >= rec.tl0, `the fade started at ${rec.start}, before the frame the blocks entered in (${rec.tl0})`);
+    assert.ok(rec.samples.filter(([, , c]) => c < 200).every(([, o]) => o === 0), `shown before 200 ms: ${JSON.stringify(rec.samples.slice(0, 12))}`);
     const first = rec.samples.find(([, o]) => o > 0);
+    assert.ok(first[2] >= 200, `first shown ${first[2]} ms into the fade: ${JSON.stringify(rec.samples.slice(0, 20))}`);
     assert.equal(first[1], 1, `the blocks faded in under reduced motion: ${JSON.stringify(rec.samples.slice(0, 20))}`);
     await section.locator('.expense-rows').waitFor({ timeout: 20000 });
     await ctx.close();
