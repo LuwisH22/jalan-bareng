@@ -8,6 +8,8 @@ import './push/hook';
 
 captureInstallPrompt();
 keepStorage();
+// iOS ignores user-scalable=no; its own pinch events can still be cancelled. The receipt has Perbesar.
+for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

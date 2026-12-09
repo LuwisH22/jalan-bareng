@@ -92,6 +92,8 @@ html {
      Open / Copy Link menu, and a tap leaves no grey flash. Text in fields stays selectable. */
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+  /* No pinch or double-tap zoom anywhere: the app keeps its size like a native one. Scrolling still works. */
+  touch-action: pan-x pan-y;
 }
 
 /* Controls never start a text selection on a long press; text, fields and account numbers still can. */
@@ -2025,7 +2027,6 @@ input.amount-input { min-height: 60px; font: 800 30px/1.2 var(--font-display); }
   border-radius: var(--r-input);
   background: var(--paper-sunk);
   overscroll-behavior: contain;
-  touch-action: pan-x pan-y pinch-zoom;
 }
 .receipt-view img { display: block; width: 100%; height: auto; max-height: 65vh; object-fit: contain; }
 .receipt-view.is-zoomed img { width: 200%; max-width: none; max-height: none; }

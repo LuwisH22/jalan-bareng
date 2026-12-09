@@ -1254,7 +1254,8 @@ try {
     await login(luar.page, 'luar@contoh.test');
     await luar.page.goto(once);
     await luar.page.getByRole('button', { name: 'Terima undangan' }).click();
-    await luar.page.waitForURL(/\/t\/demo-lombok\//);
+    // Joining opens the trip's Home: it no longer waits for the bookings to be paid.
+    await luar.page.waitForURL(/\/t\/demo-lombok$/);
 
     const bima = await newPhone({ width: 360 });
     await login(bima.page, 'keduanya@contoh.test');
@@ -1266,7 +1267,7 @@ try {
     assert.notEqual(group, once);
     await bima.page.goto(group);
     await bima.page.getByRole('button', { name: 'Terima undangan' }).click();
-    await bima.page.waitForURL(/\/t\/demo-lombok\//);
+    await bima.page.waitForURL(/\/t\/demo-lombok$/);
     // The group link stays open after someone joins; the owner sees how many came in through it.
     await owner.page.goto(`${BASE}/t/demo-lombok/orang`);
     await owner.page.locator('.invite-row', { hasText: 'Tautan grup' }).getByText('1 orang sudah bergabung').waitFor();
