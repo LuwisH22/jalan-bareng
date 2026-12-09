@@ -90,6 +90,24 @@ export function onboardingFailed(profileStatus: SnapStatus): boolean {
   return profileStatus === 'error' || profileStatus === 'denied';
 }
 
+/**
+ * What the failed check says, or null when it did not fail. Worded for a read (the write-oriented
+ * explainError lines would claim a save or a change that never happened).
+ */
+export function readinessFailure(profileStatus: SnapStatus, code?: string): string | null {
+  if (!onboardingFailed(profileStatus)) return null;
+  if (profileStatus === 'denied' || code === 'permission-denied') return 'Data akunmu tidak bisa dibaca saat ini.';
+  return 'Gagal mengecek akun. Periksa koneksimu.';
+}
+
+/**
+ * The guard's latch: once the check has passed in this mount, a later profile error keeps the open
+ * page (the store keeps the last data, so the channel stays known). Before that, failure blocks.
+ */
+export function readinessPassed(prev: boolean, i: { checking: boolean; failed: boolean }): boolean {
+  return prev || (!i.checking && !i.failed);
+}
+
 export type ReadinessPart = 'account' | 'device' | null;
 
 /** Which part of the check is still pending, for the loader's status line. */

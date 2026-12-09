@@ -19,8 +19,8 @@ import {
   channelToWrite,
   isOfflineFailure,
   onboardingChecking,
-  onboardingFailed,
   onboardingState,
+  readinessFailure,
   readinessPart,
   safeNext,
   type OnboardingState,
@@ -28,7 +28,7 @@ import {
   type ReadinessPart,
 } from '../onboarding/state';
 import type { PushSupport } from '../push/support';
-import { explainError, useAction, useToast } from '../ui/feedback';
+import { useAction, useToast } from '../ui/feedback';
 import { Progress } from '../ui/Progress';
 import { TravelLoader } from '../ui/TravelLoader';
 import { useStandalone } from '../ui/useStandalone';
@@ -164,9 +164,7 @@ export function useOnboarding(user: User, opts: { withSupport?: boolean } = {}):
   });
   const readiness = { profileStatus: profile.status, channel: profile.data?.notifyChannel, deviceRegistered };
   const checking = onboardingChecking(readiness);
-  const failed = onboardingFailed(profile.status)
-    ? explainError({ code: profile.code ?? (profile.status === 'denied' ? 'permission-denied' : '') })
-    : null;
+  const failed = readinessFailure(profile.status, profile.code);
   return { state, support, platform, standalone, checking, refresh, failed, part: readinessPart(readiness), retry };
 }
 

@@ -6,7 +6,9 @@ import {
   onboardingChecking,
   onboardingFailed,
   onboardingState,
+  readinessFailure,
   readinessPart,
+  readinessPassed,
   safeNext,
   type OnboardingInput,
 } from '../../src/onboarding/state';
@@ -210,6 +212,48 @@ describe('onboardingFailed', () => {
     expect(onboardingChecking({ profileStatus: 'cache', channel: 'both', deviceRegistered: true })).toBe(false);
     expect(onboardingFailed('cache')).toBe(false);
     expect(onboardingState({ ...ready, channel: 'both', platform: 'android', standalone: true }).done).toBe(true);
+  });
+});
+
+describe('readinessFailure', () => {
+  it('a denied profile read says the account data cannot be read', () => {
+    expect(readinessFailure('denied', 'permission-denied')).toBe('Data akunmu tidak bisa dibaca saat ini.');
+    expect(readinessFailure('denied')).toBe('Data akunmu tidak bisa dibaca saat ini.');
+  });
+
+  it('any other error says the check failed and points at the connection', () => {
+    for (const code of ['unavailable', 'internal', 'unauthenticated', undefined]) {
+      expect(readinessFailure('error', code)).toBe('Gagal mengecek akun. Periksa koneksimu.');
+    }
+  });
+
+  it('never uses write wording', () => {
+    for (const t of [readinessFailure('denied'), readinessFailure('error', 'internal')]) {
+      expect(t).not.toMatch(/menyimpan|perubahan/i);
+    }
+  });
+
+  it('is null when the check did not fail, a cached profile included', () => {
+    for (const status of ['loading', 'live', 'cache', 'pending'] as const) expect(readinessFailure(status)).toBeNull();
+  });
+});
+
+describe('readinessPassed (the guard latch)', () => {
+  it('stays false while checking or failed before the check ever passed', () => {
+    expect(readinessPassed(false, { checking: true, failed: false })).toBe(false);
+    expect(readinessPassed(false, { checking: false, failed: true })).toBe(false);
+  });
+
+  it('turns true once the check has passed', () => {
+    expect(readinessPassed(false, { checking: false, failed: false })).toBe(true);
+  });
+
+  it('a later failure keeps it true, so an open page is not replaced', () => {
+    let passed = readinessPassed(false, { checking: false, failed: false });
+    passed = readinessPassed(passed, { checking: false, failed: true });
+    expect(passed).toBe(true);
+    passed = readinessPassed(passed, { checking: true, failed: false });
+    expect(passed).toBe(true);
   });
 });
 

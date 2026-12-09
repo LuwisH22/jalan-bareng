@@ -208,6 +208,8 @@ async function settle(page) {
   await page.waitForFunction(
     () =>
       !/Memuat|Memeriksa|Mengecek|Membuka halaman|Mengecilkan|Menyiapkan foto/.test(document.body.innerText) &&
+      // The travel loader is hidden (so absent from innerText) for its first 400 ms; wait it out too.
+      !document.querySelector('.travel-loader') &&
       [...document.images].every((i) => i.complete) &&
       !document.querySelector('.toast'),
     undefined,

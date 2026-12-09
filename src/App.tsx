@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from 'firebase/auth';
 import { useAuthUser } from './firebase/session';
@@ -14,6 +14,7 @@ import { Orang } from './routes/Orang';
 import { Undangan } from './routes/Undangan';
 import { TripNew, TripSettings } from './routes/TripForm';
 import { Mulai, readinessStatus, useOnboarding } from './routes/Mulai';
+import { readinessPassed } from './onboarding/state';
 
 const Booking = lazy(() => import('./routes/Booking').then((m) => ({ default: m.Booking })));
 const Patungan = lazy(() => import('./routes/Patungan').then((m) => ({ default: m.Patungan })));
@@ -36,8 +37,13 @@ function Splash({ status, failed, onRetry, title }: { status: string; failed?: s
 function Onboarded({ user, children }: { user: User; children: ReactNode }) {
   const location = useLocation();
   const ob = useOnboarding(user);
+  // Once the check has passed here, a later profile error keeps the open page instead of the failed splash.
+  const [passed, setPassed] = useState(false);
+  const nowPassed = readinessPassed(passed, { checking: ob.checking, failed: ob.failed !== null });
+  if (nowPassed !== passed) setPassed(nowPassed);
+  const failed = nowPassed ? null : ob.failed;
   // One Splash for both, so a failed check and its retry keep the same loader on screen.
-  if (ob.checking || ob.failed) return <Splash status={readinessStatus(ob.part)} failed={ob.failed} onRetry={ob.retry} />;
+  if (ob.checking || failed) return <Splash status={readinessStatus(ob.part)} failed={failed} onRetry={ob.retry} />;
   if (!ob.state.done) {
     // Keyed by the location so a late navigate elsewhere (the verify screen) cannot leave this redirect spent.
     return <Navigate key={location.key} to={`/mulai?lanjut=${encodeURIComponent(location.pathname + location.search)}`} replace />;

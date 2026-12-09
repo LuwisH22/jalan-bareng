@@ -177,6 +177,9 @@ async function loadRules(content) {
   if (!res.ok) throw new Error(`loading rules: ${res.status} ${await res.text()}`);
 }
 
+// firestore.rules with reading your own profile turned off (delete stays), for the failed-check steps.
+const DENY_PROFILE = RULES.replace('allow read, delete: if signedIn() && me() == userId;', 'allow delete: if signedIn() && me() == userId;');
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const loaderSeen = (page) => page.evaluate(() => window.__loader.seen);
 const stepsShown = (page) => page.evaluate(() => window.__loader.steps);
@@ -326,18 +329,16 @@ try {
   });
 
   await step('readiness: a failed profile read shows the reason and Coba lagi, never the channel step', async () => {
-    const denyProfile = RULES.replace('allow read, delete: if signedIn() && me() == userId;', 'allow delete: if signedIn() && me() == userId;');
-    assert.notEqual(denyProfile, RULES, 'the profile read rule moved; update this step');
     phones.failed = await newPhone();
     const p = phones.failed.page;
     const failedLoader = p.locator('.travel-loader[data-phase="failed"]');
     const retry = p.getByRole('button', { name: 'Coba lagi' });
     try {
       // The guard on the home page, straight after signing in. Bima chose Keduanya, so the channel step must never show.
-      await loadRules(denyProfile);
+      await loadRules(DENY_PROFILE);
       await signIn(p, 'keduanya@contoh.test');
       await failedLoader.waitFor();
-      assert.equal(await failedLoader.locator('.travel-loader-line').textContent(), 'Kamu tidak punya izin untuk perubahan ini.');
+      assert.equal(await failedLoader.locator('.travel-loader-line').textContent(), 'Data akunmu tidak bisa dibaca saat ini.');
       await retry.waitFor();
       assert.equal(await runningAnimations(failedLoader.locator('.a-plane')), 0, 'the plane flies on a failed check');
       await shot(p, '390-loader-failed');
@@ -349,7 +350,7 @@ try {
       assert.deepEqual((await stepsShown(p)).map((s) => s.step), ['push']);
 
       // /mulai itself, on a reload.
-      await loadRules(denyProfile);
+      await loadRules(DENY_PROFILE);
       await p.reload();
       await p.locator('main.onb .travel-loader[data-phase="failed"]').waitFor();
       assert.equal(await p.getByRole('heading', { name: 'Siapkan HP ini' }).count(), 1);
@@ -364,6 +365,42 @@ try {
     }
     await phones.failed.ctx.close();
     delete phones.failed;
+  });
+
+  await step('readiness: once the page is open, a later profile error keeps it, with its open form and focus', async () => {
+    assert.notEqual(DENY_PROFILE, RULES, 'the profile read rule moved; update this step');
+    phones.latch = await newPhone();
+    const { ctx, page: p } = phones.latch;
+    await login(p, 'dewi@contoh.test');
+    await p.goto(`${BASE}/t/demo-bangkok`);
+    await p.locator('#trip-title').waitFor();
+    await p.getByRole('button', { name: 'Ubah status kehadiran' }).click();
+    const focused = () => p.evaluate(() => `${document.activeElement?.getAttribute('role')}:${document.activeElement?.textContent}`);
+    await p.waitForFunction(() => document.activeElement?.getAttribute('role') === 'radio');
+    const before = await focused();
+    // The guard's profile listener, read from the app's own store module (same instance under Vite).
+    const profileLive = () =>
+      p.evaluate(async () => (await import('/src/data/store.ts')).activeListenerKeys().some((k) => k.startsWith('profile:')));
+    assert.equal(await profileLive(), true, 'no live profile listener before the swap');
+    try {
+      await loadRules(DENY_PROFILE);
+      // Drop and restore the connection so the listener is re-checked against the new rules.
+      await ctx.setOffline(true);
+      await sleep(500);
+      await ctx.setOffline(false);
+      const t = Date.now();
+      while ((await profileLive()) && Date.now() - t < 15000) await sleep(250);
+      assert.equal(await profileLive(), false, 'the profile listener never failed, so this step proves nothing');
+      await sleep(1000);
+      assert.equal(await p.locator('.travel-loader').count(), 0, 'the open page was replaced by the loader');
+      assert.equal(await p.locator('#trip-title').count(), 1, 'the trip page is gone');
+      assert.equal(await p.locator('.status-card [role="radio"]').count() > 0, true, 'the open status form closed');
+      assert.equal(await focused(), before, 'focus moved');
+    } finally {
+      await loadRules(RULES);
+    }
+    await ctx.close();
+    delete phones.latch;
   });
 
   await step('readiness order: a phone tab stays on install; the installed app goes push, then offline, each on its tap', async () => {
