@@ -117,6 +117,25 @@ function phoneInit({ standalone }) {
     }
   }).observe(document, { childList: true, subtree: true });
 
+  // Home: each card that entered with .reveal and each countdown block that entered with .phase-in, with its
+  // class, its --i (stagger slot) and how many animations ran on it at that moment.
+  window.__enter = [];
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        for (const el of [n, ...n.querySelectorAll('.reveal, .phase-in')].filter((x) => x.matches('.reveal, .phase-in'))) {
+          window.__enter.push({
+            cls: el.getAttribute('class'),
+            i: el.style.getPropertyValue('--i'),
+            running: el.getAnimations().filter((a) => a.playState === 'running').length,
+            text: el.textContent.slice(0, 40),
+          });
+        }
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
+
   // The travel loader: each one that became visible (computed visibility and opacity), how long after it
   // entered the page and with what text; and every data-step /mulai showed, in order, with the time.
   window.__loader = { seen: [], steps: [] };
@@ -214,14 +233,35 @@ const onbStep = (page) => page.locator('main.onb[data-step]');
 
 const stages = (page) => page.evaluate(() => window.__onb);
 
-/** Signs in to the Auth emulator over REST for the account's uid, then writes an unrelated field on its profile (a realtime snapshot). */
-async function touchProfile(email) {
+/** The account's uid, from a REST sign-in to the Auth emulator. */
+async function uidOf(email) {
   const res = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password: PASSWORD, returnSecureToken: true }),
   });
-  const { localId } = await res.json();
+  return (await res.json()).localId;
+}
+
+/** Writes `fields` (Firestore REST values) on a document, as the emulator owner (a realtime snapshot for the app). */
+async function patchDoc(path, fields) {
+  const mask = Object.keys(fields).map((f) => `updateMask.fieldPaths=${f}`).join('&');
+  const top = {};
+  for (const [f, v] of Object.entries(fields)) {
+    const [head, sub] = f.split('.');
+    top[head] = sub ? { mapValue: { fields: { ...top[head]?.mapValue.fields, [sub]: v } } } : v;
+  }
+  const res = await fetch(`${FIRESTORE}/v1/projects/demo-jalan-bareng/databases/(default)/documents/${path}?${mask}`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: top }),
+  });
+  if (!res.ok) throw new Error(`write ${path}: ${res.status} ${await res.text()}`);
+}
+
+/** Signs in to the Auth emulator over REST for the account's uid, then writes an unrelated field on its profile (a realtime snapshot). */
+async function touchProfile(email) {
+  const localId = await uidOf(email);
   const url = `${FIRESTORE}/v1/projects/demo-jalan-bareng/databases/(default)/documents/users/${localId}?updateMask.fieldPaths=motionProbe`;
   const w = await fetch(url, {
     method: 'PATCH',
@@ -1247,6 +1287,185 @@ try {
     assert.deepEqual([...new Set(offsets)], ['0px']);
     await phones.saveStill.ctx.close();
     delete phones.saveStill;
+    reseed();
+  });
+
+  // Home: the first cards rise in once per trip in a page load, the cover's countdown block fades in when the trip
+  // changes state (never per tick), and a confirmed check-in tints the summary line instead of a toast.
+  await step('home: at most 3 cards rise in once; a member status write replays nothing and keeps focus', async () => {
+    phones.home = await newPhone();
+    const p = phones.home.page;
+    await login(p, 'raka@contoh.test');
+    await p.goto(bangkok);
+    await p.locator('.status-line').waitFor();
+    const rose = await p.evaluate(() => window.__enter.filter((e) => e.cls.split(' ').includes('reveal')));
+    assert.ok(rose.length >= 1 && rose.length <= 3, `cards that rose: ${JSON.stringify(rose)}`);
+    assert.ok(rose.every((r) => r.running > 0), `a card did not rise: ${JSON.stringify(rose)}`);
+    assert.deepEqual(rose.map((r) => r.i), ['0', '1', '2'].slice(0, rose.length), `stagger slots: ${JSON.stringify(rose)}`);
+    const main = p.locator('main');
+    await p.waitForFunction(() => document.querySelector('main').getAnimations({ subtree: true }).every((a) => a.playState !== 'running'));
+    if (SHOTS) {
+      // Evidence only: the same cards restarted and frozen 120 ms into the rise.
+      await p.evaluate(() => {
+        const els = [...document.querySelectorAll('.reveal')];
+        for (const el of els) el.classList.remove('reveal');
+        void document.body.offsetWidth;
+        for (const el of els) el.classList.add('reveal');
+        for (const el of els) for (const a of el.getAnimations()) (a.pause(), (a.currentTime = 120));
+      });
+      await shot(p, '390-home-mid-reveal');
+      await p.evaluate(() => document.querySelectorAll('.reveal').forEach((el) => el.getAnimations().forEach((a) => a.finish())));
+    }
+    await p.locator('.reveal').evaluateAll((els) => els.forEach((el) => (el.__mark = true)));
+    const ubah = p.getByRole('button', { name: 'Ubah status kehadiran' });
+    await ubah.focus();
+    const before = await focused(p);
+    const entered = await p.evaluate(() => window.__enter.length);
+    // Dewi checks in from her own phone: a realtime snapshot for the members list.
+    await patchDoc(`trips/demo-bangkok/members/${await uidOf('dewi@contoh.test')}`, { checkin: { stringValue: 'sampai' } });
+    await p.locator('.people-row').getByText(/udah sampai/).waitFor();
+    await sleep(300);
+    assert.equal(await runningAnimations(main), 0, 'a snapshot replayed an animation on Home');
+    assert.equal(await focused(p), before, `focus moved to ${await focused(p)}`);
+    assert.equal(await p.evaluate(() => window.__enter.length), entered, 'a snapshot mounted a card that rose again');
+    assert.equal(await p.locator('.reveal').evaluateAll((els) => els.every((el) => el.__mark === true)), true, 'a snapshot remounted a card');
+    // Away and back in the same page load: Home opens still.
+    await nav(p, 'Jadwal').click();
+    await p.getByRole('heading', { name: 'Jadwal', exact: true }).waitFor();
+    await nav(p, 'Home').click();
+    await p.locator('.status-line').waitFor();
+    await sleep(100);
+    assert.equal(await p.evaluate(() => window.__enter.length), entered, 'Home rose again on a second visit in the same page load');
+    assert.equal(await runningAnimations(main), 0, 'Home animated on a second visit');
+  });
+
+  await step('check-in: a choice presses in; after Simpan the summary shows the new status at once, tinted, with no toast', async () => {
+    const p = phones.home.page;
+    await p.getByRole('button', { name: 'Ubah status kehadiran' }).click();
+    const otw = p.getByRole('radiogroup', { name: 'Check-in' }).getByRole('radio', { name: 'OTW' });
+    // Clear of the bottom nav, so the press lands on the choice.
+    await otw.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const box = await otw.boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.mouse.down();
+    await p.waitForFunction((el) => getComputedStyle(el).transform === 'matrix(0.97, 0, 0, 0.97, 0, 0)', await otw.elementHandle(), { timeout: 2000 });
+    await p.mouse.up();
+    assert.equal(await otw.getAttribute('aria-checked'), 'true', 'the pressed choice was not picked');
+    // From inside the page: the summary line's text and class the moment it comes back.
+    const first = p.evaluate(
+      () =>
+        new Promise((r) => {
+          const look = () => {
+            const l = document.querySelector('.status-line');
+            if (l) r({ text: l.querySelector('strong').textContent, saved: l.classList.contains('just-saved'), running: l.getAnimations().filter((a) => a.playState === 'running').length });
+            else requestAnimationFrame(look);
+          };
+          look();
+        }),
+    );
+    await p.getByRole('button', { name: 'Simpan', exact: true }).click();
+    const seen = await first;
+    assert.deepEqual(seen, { text: 'Ikut · OTW', saved: true, running: 1 }, `summary line when it came back: ${JSON.stringify(seen)}`);
+    const line = p.locator('.status-line');
+    if (SHOTS) {
+      await line.evaluate((el) => el.getAnimations().forEach((a) => (a.pause(), (a.currentTime = 120))));
+      await shot(p, '390-checkin-just-saved');
+      await line.evaluate((el) => el.getAnimations().forEach((a) => a.play()));
+    }
+    await settled(line);
+    assert.equal(await line.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', 'the tint did not fade out');
+    await sleep(300);
+    assert.equal(await p.locator('.toast').count(), 0, `a check-in save toasted: ${await p.locator('.toast').allTextContents()}`);
+    // Opening the editor and leaving with Batal brings the line back plain.
+    await p.getByRole('button', { name: 'Ubah status kehadiran' }).click();
+    await p.getByRole('button', { name: 'Batal', exact: true }).click();
+    assert.equal(await line.evaluate((el) => el.classList.contains('just-saved')), false, 'Batal brought the tint back');
+    assert.equal(await runningAnimations(line), 0);
+  });
+
+  await step('check-in: offline the save is kept with the queued toast, and the summary line is not tinted as saved', async () => {
+    const { ctx, page: p } = phones.home;
+    await p.getByRole('button', { name: 'Ubah status kehadiran' }).click();
+    await p.getByRole('radiogroup', { name: 'Check-in' }).getByRole('radio', { name: 'Udah sampai' }).click();
+    await ctx.setOffline(true);
+    try {
+      await p.getByRole('button', { name: 'Simpan', exact: true }).click();
+      const toast = p.locator('.toast', { hasText: /dikirim saat sinyal kembali/ });
+      await toast.waitFor({ timeout: 10000 });
+      assert.equal(await toast.locator('.toast-clock').count(), 1, 'no clock in the queued toast');
+      const line = p.locator('.status-line');
+      await line.waitFor();
+      assert.equal(await line.locator('strong').textContent(), 'Ikut · Udah sampai');
+      assert.equal(await line.evaluate((el) => el.classList.contains('just-saved')), false, 'a queued check-in was tinted as saved');
+    } finally {
+      await ctx.setOffline(false);
+    }
+    await phones.home.ctx.close();
+    delete phones.home;
+    reseed();
+  });
+
+  await step('countdown: digits tick in tabular numerals with no animation; crossing the meetup time fades the next state in once', async () => {
+    // The meetup 90 s away, so the countdown shows seconds and the page clock can be moved across it.
+    const target = Date.now() + 90000;
+    await patchDoc('trips/demo-bangkok', { 'target.at': { timestampValue: new Date(target).toISOString() } });
+    phones.phase = await newPhone();
+    const p = phones.phase.page;
+    await login(p, 'raka@contoh.test');
+    await p.clock.install();
+    await p.goto(bangkok);
+    const cd = p.locator('.countdown');
+    await cd.waitFor();
+    assert.equal(await cd.locator('.cd-num').first().evaluate((el) => getComputedStyle(el).fontVariantNumeric), 'tabular-nums');
+    const block = p.locator('.cover-time');
+    assert.equal(await block.evaluate((el) => el.classList.contains('phase-in')), false, 'the first countdown block faded in');
+    await p.waitForFunction(() => document.querySelector('main').getAnimations({ subtree: true }).every((a) => a.playState !== 'running'));
+    // Two ticks and a bit: the digits change, nothing animates.
+    const texts = new Set();
+    let most = 0;
+    for (const t0 = Date.now(); Date.now() - t0 < 2300; await sleep(40)) {
+      const s = await block.evaluate((el) => ({ text: el.querySelector('.countdown').textContent, running: el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length }));
+      texts.add(s.text);
+      most = Math.max(most, s.running);
+    }
+    assert.ok(texts.size >= 2, `the countdown did not tick: ${[...texts]}`);
+    assert.equal(most, 0, 'a tick animated');
+    const entered = await p.evaluate(() => window.__enter.length);
+    await p.clock.setSystemTime(target + 1500);
+    await p.getByText('Udah waktunya kumpul.').waitFor();
+    const after = await p.evaluate((n) => window.__enter.slice(n), entered);
+    assert.equal(after.length, 1, `blocks that entered on the change: ${JSON.stringify(after)}`);
+    assert.ok(after[0].cls.split(' ').includes('phase-in') && after[0].running > 0, `the new state did not fade in: ${JSON.stringify(after)}`);
+    assert.match(after[0].text, /^Saatnya berangkat/);
+    await settled(block);
+    // Later ticks in the new state replay nothing.
+    await sleep(1200);
+    assert.equal(await p.evaluate(() => window.__enter.length), entered + 1, 'a tick remounted the block');
+    assert.equal(await runningAnimations(p.locator('main')), 0, 'something animates after the change');
+    await phones.phase.ctx.close();
+    delete phones.phase;
+    reseed();
+  });
+
+  await step('reduced motion: Home opens with nothing rising, and a check-in save still tints the summary line', async () => {
+    phones.homeStill = await newPhone({ reducedMotion: 'reduce' });
+    const p = phones.homeStill.page;
+    await login(p, 'raka@contoh.test');
+    await p.goto(bangkok);
+    await p.locator('.status-line').waitFor();
+    const rose = await p.evaluate(() => window.__enter.filter((e) => e.cls.split(' ').includes('reveal')));
+    assert.ok(rose.every((r) => r.running === 0), `cards rose under reduced motion: ${JSON.stringify(rose)}`);
+    assert.equal(await runningAnimations(p.locator('main')), 0);
+    await p.getByRole('button', { name: 'Ubah status kehadiran' }).click();
+    await p.getByRole('radiogroup', { name: 'Check-in' }).getByRole('radio', { name: 'OTW' }).click();
+    await p.getByRole('button', { name: 'Simpan', exact: true }).click();
+    const line = p.locator('.status-line.just-saved');
+    await line.waitFor();
+    assert.equal(await line.locator('strong').textContent(), 'Ikut · OTW');
+    // A colour fade, no movement: kept, so the save still shows.
+    assert.equal(await runningAnimations(line), 1, 'the tint did not show under reduced motion');
+    await phones.homeStill.ctx.close();
+    delete phones.homeStill;
     reseed();
   });
 } catch (e) {

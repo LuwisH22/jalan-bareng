@@ -790,6 +790,13 @@ input[type='time']:focus-within {
 .cd-label { font-size: 15px; font-weight: 600; opacity: 0.92; }
 .countdown-done { font-family: var(--font-display); font-weight: 700; font-size: clamp(26px, 8vw, 36px); line-height: 1.1; }
 
+/* The time block fades in when the trip changes state (countdown, kumpul, hari ke-N, selesai). Home.tsx keys it on
+   that state, so a tick only changes digits and never replays this. */
+.phase-in { animation: phase-in var(--dur) var(--ease-out) backwards; }
+@keyframes phase-in {
+  from { opacity: 0; }
+}
+
 .cover-target { font-weight: 600; }
 .cover-btn { margin-top: var(--s2); color: var(--on-green); border-color: var(--on-green); }
 .cover-btn:hover { background: var(--green-press); }
@@ -807,6 +814,13 @@ input[type='time']:focus-within {
 .meet-row .btn { flex: none; }
 
 .home-stack { display: grid; gap: var(--s3); margin-top: var(--s3); }
+
+/* Home's first cards (at most 3) rise 8 px and fade in, 40 ms apart by --i from Home.tsx, on the first visit to a
+   trip in a page load. The class stays put on later renders, so a realtime snapshot replays nothing. */
+.reveal { animation: reveal var(--dur) var(--ease-out) calc(var(--i, 0) * 40ms) backwards; }
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(8px); }
+}
 .status-card > h2,
 .extra-card > h2 { font-size: 18px; margin-bottom: var(--s2); }
 /* Same card rhythm as the Home stack above it; the last row drops its rule against the card edge. */
@@ -814,6 +828,18 @@ input[type='time']:focus-within {
 .extra-card .rows { border-top: 0; }
 .extra-card .rows > li:last-child { border-bottom: 0; padding-bottom: 0; }
 .status-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+/* Room for the tint below without moving anything: the padding and the negative margin cancel out. */
+.status-line { margin: -4px -8px; padding: 4px 8px; border-radius: var(--r-md); }
+/* The server has the new status: the line comes back tinted and the tint fades out. Check-in has no toast. */
+.status-line.just-saved { animation: just-saved 600ms var(--ease-out); }
+@keyframes just-saved {
+  from { background-color: var(--lime); }
+}
+/* Check-in choices give a little under the finger. */
+.status-card .segmented button {
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.status-card .segmented button:active:not(:disabled) { transform: scale(0.97); }
 .status-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .status-clear { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; }
 
@@ -1503,6 +1529,10 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
      otherwise hold the old label visible for a moment (visibility transitions too). */
   .btn-spin { display: none; }
   .save-label > * { transition: none !important; }
+  /* Home opens still and its time block just swaps. The check-in tint stays: a colour fade, nothing moves. */
+  .reveal,
+  .phase-in { animation: none !important; }
+  .status-line.just-saved { animation-duration: 600ms !important; }
 }
 
 /* Rows filtered per item render nothing when none match; this note fills the gap. */

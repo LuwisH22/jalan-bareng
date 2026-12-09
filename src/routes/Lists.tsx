@@ -87,7 +87,7 @@ function Tasks() {
   );
 }
 
-function PollCard({ poll, onRemove, removing }: { poll: WithId<Poll>; onRemove: (id: string) => Promise<boolean>; removing: boolean }) {
+function PollCard({ poll, onRemove, removing }: { poll: WithId<Poll>; onRemove: (id: string) => Promise<unknown>; removing: boolean }) {
   const { tripId, me, canEdit, members, nameOf } = useTripCtx();
   const votes = useVotes(tripId, poll.id);
   const close = useAction(() => closePoll(tripId, poll.id), 'Voting ditutup');

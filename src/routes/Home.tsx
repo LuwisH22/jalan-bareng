@@ -23,12 +23,23 @@ import { Avatar } from '../ui/Avatar';
 import { Countdown } from '../ui/Countdown';
 import { SaveLabel, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
+import { useFirstAppearance, usePanelSwap } from '../ui/motion';
 import { Progress } from '../ui/Progress';
 import { Segmented } from '../ui/Segmented';
 import { useNow } from '../ui/useNow';
 import { useOnline } from '../ui/useOnline';
 import { ExtraCountdownList, shortRemaining } from './ExtraCountdowns';
 import { useTripCtx } from './TripShell';
+
+/**
+ * The first cards of Home rise in once per trip in a page load: slot 0 to 2 staggers them by 40 ms (--i).
+ * null leaves the card as it is (a later visit, a later phase, or past the first screenful).
+ */
+type Rise = number | null;
+function rise(base: string, slot: Rise): { className: string; style?: React.CSSProperties } {
+  if (slot === null) return { className: base };
+  return { className: `${base} reveal`, style: { '--i': slot } as React.CSSProperties };
+}
 
 const KIND_KICKER = {
   meetup: 'Menuju kumpul',
@@ -41,7 +52,18 @@ const KIND_KICKER = {
  * panel. Text sits on solid green, never on the photo, so a wrapped name stays legible: on-green on
  * green is 8.91:1. The name is clamped to three lines visually; the full name stays in the DOM.
  */
-function Cover({ kicker, children }: { kicker: string; children?: React.ReactNode }) {
+function Cover({
+  kicker,
+  phase,
+  slot,
+  children,
+}: {
+  kicker: string;
+  /** The trip's state: the time block is keyed on it, so it fades in (phaseIn) when the state changes, never per tick. */
+  phase: { key: string; phaseIn: boolean };
+  slot: Rise;
+  children?: React.ReactNode;
+}) {
   const { trip, tripId } = useTripCtx();
   const photo = useCoverPhoto(tripId, trip.coverPhoto?.version);
   const legacy = trip.coverPhoto ? null : safeHttpUrl(trip.cover?.url);
@@ -50,7 +72,7 @@ function Cover({ kicker, children }: { kicker: string; children?: React.ReactNod
   const credit = legacy && !photo.url ? trip.cover?.credit : undefined;
   const creditUrl = safeHttpUrl(trip.cover?.creditUrl);
   return (
-    <section className="cover" aria-labelledby="trip-title">
+    <section {...rise('cover', slot)} aria-labelledby="trip-title">
       {hasPhoto && (
         <div className="cover-photo">
           {src && <img src={src} alt={`Foto ${trip.destination}`} width={1200} height={800} fetchPriority="high" decoding="async" />}
@@ -63,7 +85,7 @@ function Cover({ kicker, children }: { kicker: string; children?: React.ReactNod
       )}
       <div className="cover-body">
         <h1 id="trip-title">{trip.name}</h1>
-        <div className="cover-time">
+        <div key={phase.key} className={phase.phaseIn ? 'cover-time phase-in' : 'cover-time'}>
           <p className="cover-kicker">{kicker}</p>
           {children}
         </div>
@@ -72,12 +94,12 @@ function Cover({ kicker, children }: { kicker: string; children?: React.ReactNod
   );
 }
 
-function MeetupRow() {
+function MeetupRow({ slot }: { slot: Rise }) {
   const { trip } = useTripCtx();
   const at = trip.target.at.toDate();
   const maps = mapsHref(trip.target.place, trip.target.mapsUrl, trip.destination);
   return (
-    <section className="card meet-row" aria-label="Titik kumpul">
+    <section {...rise('card meet-row', slot)} aria-label="Titik kumpul">
       <span className="meet-icon" aria-hidden="true"><Icon name="pin" size={22} /></span>
       <div className="meet-text">
         <strong>{trip.target.place || trip.target.label || 'Kumpul'}</strong>
@@ -129,8 +151,9 @@ function TodayPlan({ items, today, nowMs }: { items: WithId<Item>[]; today: stri
  * One tap opens the editor, one Simpan writes rsvp and check-in together. Selections stay in local
  * state (arrow keys on a Segmented fire onChange per keypress), and the write only happens on Simpan.
  * Offline the write is queued by the app's usual useAction path (toast says it is kept on the device).
+ * Once the server has the write, the summary line comes back with a brief tint (just-saved) and no toast.
  */
-function MyStatus() {
+function MyStatus({ slot }: { slot: Rise }) {
   const { tripId, me } = useTripCtx();
   const [open, setOpen] = useState(false);
   const [rsvp, setRsvp] = useState<Rsvp>(me.rsvp);
@@ -138,6 +161,7 @@ function MyStatus() {
   const edit = useRef<HTMLDivElement>(null);
   const openBtn = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
+  const [justSaved, setJustSaved] = useState(false);
   const save = useAction((r: Rsvp, c: Checkin | null) => saveStatus(tripId, me.uid, r, c, me.checkin));
 
   useEffect(() => {
@@ -153,6 +177,7 @@ function MyStatus() {
     setRsvp(s.rsvp);
     setCheckin(s.checkin);
     save.setError(null);
+    setJustSaved(false);
     setOpen(true);
   }
   function close() {
@@ -166,15 +191,19 @@ function MyStatus() {
   }
   async function submit() {
     const s = normalizeStatus(rsvp, checkin);
-    if (await save.run(s.rsvp, s.checkin)) close();
+    const r = await save.run(s.rsvp, s.checkin);
+    if (!r) return;
+    // Queued offline is not saved yet: its toast says so, and the line comes back plain.
+    setJustSaved(r === 'saved');
+    close();
   }
 
   const choices = checkinChoices(rsvp);
   return (
-    <section className="card status-card" aria-labelledby="me-h">
+    <section {...rise('card status-card', slot)} aria-labelledby="me-h">
       <h2 id="me-h">Status kamu</h2>
       {!open ? (
-        <div className="status-line">
+        <div className={justSaved ? 'status-line just-saved' : 'status-line'}>
           <strong>{statusSummary(me.rsvp, me.checkin)}</strong>
           <button ref={openBtn} type="button" className="btn btn-sm" aria-label="Ubah status kehadiran" onClick={start}>
             Ubah status
@@ -354,24 +383,32 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
   const totalDays = dayIndex(trip.startDate, trip.endDate);
   const next = nextUpcoming(allItems.filter((i) => i.date === today), nowMs);
   const imminent = phase === 'sebelum' && targetMs - nowMs < 3600000;
+  const swap = usePanelSwap(phase);
+  const phaseKey = { key: swap.key, phaseIn: swap.className !== undefined };
+  // Only the cards of the screen Home opened on rise, and only on the first visit to this trip in this page
+  // load; a card a later phase brings in just appears. Realtime snapshots re-render the same cards: no replay.
+  const first = useFirstAppearance(`home:${tripId}`);
+  const [openedPhase] = useState(phase);
+  const slot = (i: number): Rise => (first && phase === openedPhase ? i : null);
+  const statusSlot = slot(phase === 'selesai' ? 1 : 2);
 
   let cover: React.ReactNode;
   if (phase === 'sebelum') {
     cover = (
-      <Cover kicker={imminent ? 'Kurang dari satu jam lagi' : KIND_KICKER[trip.target.kind]}>
+      <Cover kicker={imminent ? 'Kurang dari satu jam lagi' : KIND_KICKER[trip.target.kind]} phase={phaseKey} slot={slot(0)}>
         <Countdown targetMs={targetMs} nowMs={nowMs} />
       </Cover>
     );
   } else if (phase === 'kumpul') {
     cover = (
-      <Cover kicker="Saatnya berangkat">
+      <Cover kicker="Saatnya berangkat" phase={phaseKey} slot={slot(0)}>
         <p className="countdown-done">Udah waktunya kumpul.</p>
         <p className="cover-target">Hari pertama: {formatDateLong(trip.startDate)}</p>
       </Cover>
     );
   } else if (phase === 'berlangsung') {
     cover = (
-      <Cover kicker={`Hari ke-${dayIndex(trip.startDate, today)} dari ${totalDays} · ${formatDateLong(today)}`}>
+      <Cover kicker={`Hari ke-${dayIndex(trip.startDate, today)} dari ${totalDays} · ${formatDateLong(today)}`} phase={phaseKey} slot={slot(0)}>
         {next ? (
           <p className="cover-target" style={{ fontSize: 20 }}>
             Berikutnya {formatClock(next.startLocal ?? '')} {tzShortLabel(next.tz || trip.tz, next.startAt!.toDate())}: {next.title}
@@ -384,7 +421,7 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
     );
   } else {
     cover = (
-      <Cover kicker="Trip selesai">
+      <Cover kicker="Trip selesai" phase={phaseKey} slot={slot(0)}>
         <p className="cover-target">Terima kasih sudah jalan bareng.</p>
         <Link className="btn cover-btn" to={`/t/${tripId}/album`}>
           Lihat rekap
@@ -398,9 +435,9 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
       <div className="home-grid">
         <div>
           {cover}
-          {(phase === 'sebelum' || phase === 'kumpul') && <MeetupRow />}
+          {(phase === 'sebelum' || phase === 'kumpul') && <MeetupRow slot={slot(1)} />}
           {phase === 'berlangsung' && (
-            <section className="section" aria-labelledby="today-h">
+            <section {...rise('section', slot(1))} aria-labelledby="today-h">
               <div className="section-head">
                 <h2 id="today-h">Rencana hari ini</h2>
                 <Link to={`/t/${tripId}/jadwal`}>Semua hari</Link>
@@ -411,7 +448,7 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
         </div>
         <aside className="home-aside" aria-label="Status dan rombongan">
           <div className="home-stack">
-            <MyStatus />
+            <MyStatus slot={statusSlot} />
             {prep && <ManagePrep prep={prep} />}
             <People />
             <GroupRow />

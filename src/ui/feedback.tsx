@@ -89,9 +89,9 @@ export function useQueuedWrite() {
 }
 
 /**
- * Async action with busy flag and a readable error, for buttons and forms. run() resolves true
- * once the write is saved or queued offline, so do follow-up steps (close, clear) on that result,
- * not inside fn. Pass waitForServer for actions that need a real answer (permissions, tokens), and
+ * Async action with busy flag and a readable error, for buttons and forms. run() resolves 'saved' (the
+ * server has it) or 'queued' (kept offline), both truthy, or false when it failed; do follow-up steps
+ * (close, clear) on that result, not inside fn. Pass waitForServer for actions that need a real answer (permissions, tokens), and
  * kind: 'saved' for the saves whose toast carries the check (only once the server has the write).
  */
 export function useAction<A extends unknown[]>(
@@ -106,14 +106,14 @@ export function useAction<A extends unknown[]>(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = useCallback(
-    async (...args: A) => {
+    async (...args: A): Promise<'saved' | 'queued' | false> => {
       setBusy(true);
       setError(null);
       try {
         const write = fn(...args);
         const r = wait ? await write.then(() => 'saved' as const) : await queued(write);
         if (r === 'saved' && success) toast(success, kind ? { kind } : undefined);
-        return true;
+        return r;
       } catch (e) {
         console.warn(e);
         setError(explainError(e));
