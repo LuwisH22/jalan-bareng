@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { SnapStatus } from '../data/store';
 import { persistentCacheOn } from '../firebase/app';
 import { settleOrQueue } from '../lib/queued';
+import { CloudOffArt, ReceiptArt, RouteArt, TicketArt } from './art';
+import { useFirstAppearance } from './motion';
 
 type ToastApi = (message: string) => void;
 const ToastContext = createContext<ToastApi>(() => undefined);
@@ -104,11 +106,23 @@ export function useAction<A extends unknown[]>(
   return { run, busy, error, setError };
 }
 
+type StateArtKind = 'ticket' | 'route' | 'receipt' | 'off';
+
+/** The drawing for an empty or failed state; it strokes in the first time its key shows in this page load. */
+function StateArt({ kind, appearKey }: { kind: StateArtKind; appearKey: string }) {
+  const draw = useFirstAppearance(appearKey);
+  if (kind === 'ticket') return <TicketArt draw={draw} />;
+  if (kind === 'route') return <RouteArt draw={draw} />;
+  if (kind === 'receipt') return <ReceiptArt draw={draw} />;
+  return <CloudOffArt draw={draw} />;
+}
+
 export function StateBlock({
   status,
   empty,
   emptyText,
   emptyAction,
+  illustration,
   error,
   children,
 }: {
@@ -116,15 +130,27 @@ export function StateBlock({
   empty: boolean;
   emptyText: string;
   emptyAction?: ReactNode;
+  illustration?: 'ticket' | 'route' | 'receipt';
   error?: string;
   children: ReactNode;
 }) {
   if (status === 'loading') return <p className="loading-line">Memuat…</p>;
-  if (status === 'denied') return <p className="notice is-error">Kamu tidak punya akses ke bagian ini.</p>;
-  if (status === 'error') return <p className="notice is-error">Gagal memuat{error ? `: ${error}` : ''}. Coba muat ulang halaman.</p>;
+  if (status === 'denied' || status === 'error') {
+    return (
+      <div className="empty is-failed">
+        <StateArt kind="off" appearKey={`state:${status}`} />
+        {status === 'denied' ? (
+          <p className="notice is-error">Kamu tidak punya akses ke bagian ini.</p>
+        ) : (
+          <p className="notice is-error">Gagal memuat{error ? `: ${error}` : ''}. Coba muat ulang halaman.</p>
+        )}
+      </div>
+    );
+  }
   if (empty) {
     return (
       <div className="empty">
+        {illustration && <StateArt kind={illustration} appearKey={`empty:${illustration}:${emptyText}`} />}
         <p className="muted">{emptyText}</p>
         {emptyAction}
       </div>

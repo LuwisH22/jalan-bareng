@@ -21,6 +21,7 @@
     "test:offline": "firebase emulators:exec --only auth,firestore --project demo-jalan-bareng \"node tests/e2e/offline.mjs\"",
     "test:redesign": "firebase emulators:exec --only auth,firestore --project demo-jalan-bareng \"node tests/e2e/redesign.mjs\"",
     "test:followup": "node tests/e2e/followup.mjs",
+    "test:motion": "node tests/e2e/motion.mjs",
     "postinstall": "node scripts/copy-ocr-assets.mjs"
   },
   "dependencies": {

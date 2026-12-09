@@ -6,8 +6,10 @@ import { useTripDeletion } from '../data/admin';
 import { isManager, type Member, type Trip, type WithId } from '../data/types';
 import type { Actor } from '../data/items';
 import { switchAccount, signOutClean } from '../firebase/session';
+import { CloudOffArt } from '../ui/art';
 import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
+import { useFirstAppearance } from '../ui/motion';
 import { NetworkLine } from '../ui/NetworkLine';
 import { TripDeleting, TripGone } from './DeleteTrip';
 
@@ -204,9 +206,11 @@ function NoAccess({ user }: { user: User }) {
 }
 
 function LoadError() {
+  const draw = useFirstAppearance('trip:load-error');
   return (
     <main className="auth-page">
       <div className="auth-inner">
+        <CloudOffArt draw={draw} />
         <h1>Trip ini gagal dimuat</h1>
         <p className="muted">Ada gangguan saat mengambil data trip. Muat ulang halaman, biasanya langsung beres.</p>
         <div className="form">
@@ -219,9 +223,11 @@ function LoadError() {
 }
 
 function OfflineEmpty() {
+  const draw = useFirstAppearance('trip:offline-empty');
   return (
     <main className="auth-page">
       <div className="auth-inner">
+        <CloudOffArt draw={draw} />
         <h1>Trip ini belum tersimpan di perangkat ini</h1>
         <p className="muted">
           Kamu sedang offline. Sambungkan internet untuk membukanya. Supaya lain kali bisa dibuka tanpa sinyal, nyalakan

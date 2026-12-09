@@ -50,6 +50,13 @@
 
   --shadow-float: 0 10px 30px rgb(21 35 30 / 0.18);
 
+  /* Motion: control feedback, content and sheet transitions, one-shot drawings. No overshoot. */
+  --dur-fast: 140ms;
+  --dur: 220ms;
+  --dur-draw: 520ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -171,7 +178,7 @@ textarea:disabled,
   color: var(--ink);
   font: 600 16px/1.2 var(--font-ui);
   text-decoration: none;
-  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 
 .btn:hover { background: var(--paper-sunk); }
@@ -355,7 +362,7 @@ input[type='time']:focus-within {
   background: transparent;
   color: var(--ink);
   font: 600 15px/1.2 var(--font-ui);
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .segmented button { flex: 1 1 0; min-width: 0; padding: 0 var(--s2); }
@@ -519,7 +526,7 @@ input[type='time']:focus-within {
   color: var(--ink-soft);
   font: 600 12px/1.2 var(--font-ui);
   text-decoration: none;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .bottom-nav a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -766,7 +773,7 @@ input[type='time']:focus-within {
   min-height: 56px;
   color: var(--ink);
   text-decoration: none;
-  transition: background-color 150ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 .tap-card:hover,
 .people-row:hover { background: var(--paper-sunk); }
@@ -946,7 +953,7 @@ dialog.sheet {
 dialog.sheet[open] {
   display: flex;
   flex-direction: column;
-  animation: sheet-in 200ms ease-out;
+  animation: sheet-in var(--dur) var(--ease-out);
 }
 
 @keyframes sheet-in {
@@ -1044,6 +1051,62 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
 }
 
 .empty p { max-width: 46ch; }
+
+/* Drawings (src/ui/art.tsx) ----------------------------------------------------- */
+
+.art {
+  display: block;
+  flex: none;
+  overflow: visible;
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.art .a-fill { stroke: none; }
+.art .a-cream { fill: var(--paper-raised); }
+.art .a-lime { fill: var(--lime); }
+.art .a-perf { stroke-dasharray: 2 4; }
+/* Paper-coloured gap where the slash crosses the cloud outline. */
+.art .a-cut { stroke: var(--paper); stroke-width: 6; }
+.art .a-dots { stroke-width: 3; stroke-dasharray: 0 7; }
+.art .a-plane-body { fill: var(--lime); stroke-width: 1.5; }
+
+/* One-shot draw: outlines with pathLength 1 stroke in, fills and dotted lines fade in under them. */
+.art.draw [pathLength] {
+  stroke-dasharray: 1 2;
+  animation: art-draw var(--dur-draw) var(--ease-out) both;
+}
+.art.draw .a-fill,
+.art.draw .a-fade { animation: art-fade var(--dur-draw) var(--ease-out) both; }
+
+@keyframes art-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes art-fade {
+  from { opacity: 0; }
+}
+
+/* Parked mid-route unless flying; the plane group turns about the arc's centre (64, 92). */
+.art-plane .a-plane {
+  transform-box: view-box;
+  transform-origin: 64px 92px;
+}
+.art-plane.is-flying .a-plane { animation: plane-fly 2400ms linear infinite; }
+
+@keyframes plane-fly {
+  0% { transform: rotate(-54deg); opacity: 0; }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: rotate(54deg); opacity: 0; }
+}
+
+.empty .art { margin-bottom: var(--s1); }
+/* A failed load keeps its full-width notice under the drawing. */
+.empty.is-failed > .notice { justify-self: stretch; max-width: none; }
+.auth-inner > .art { margin-bottom: calc(var(--s3) - var(--s5)); }
 
 .loading-line {
   color: var(--ink-soft);
@@ -1163,7 +1226,7 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
   font: inherit;
   text-align: left;
   text-decoration: none;
-  transition: background-color 150ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .row-tap > .grow { flex: 1; min-width: 0; }
@@ -1311,6 +1374,10 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
   }
+  /* The blanket reset would end these on their last frame; show the still drawing instead:
+     outlines finished and the plane parked mid-route. */
+  .art.draw *,
+  .art-plane.is-flying .a-plane { animation: none !important; }
 }
 
 /* Rows filtered per item render nothing when none match; this note fills the gap. */
@@ -1329,7 +1396,7 @@ summary::before {
   margin-right: var(--s2);
   border-block: 5px solid transparent;
   border-left: 7px solid currentColor;
-  transition: transform 120ms ease;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 details[open] > summary::before { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { summary::before { transition: none; } }
@@ -1599,7 +1666,7 @@ select { max-width: 100%; }
 }
 .settle-btn.is-static { cursor: default; }
 .settle-who { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.chev { display: inline-flex; flex: none; transition: transform 150ms; }
+.chev { display: inline-flex; flex: none; transition: transform var(--dur-fast) var(--ease-out); }
 .chev.is-open { transform: rotate(180deg); }
 .settle-panel { display: grid; gap: var(--s3); padding: 0 var(--s4) var(--s4); }
 .settle-more { margin-top: var(--s2); }
@@ -1720,7 +1787,7 @@ input.amount-input { min-height: 60px; font: 800 30px/1.2 var(--font-display); }
   padding: 0 var(--s2);
   border-radius: var(--r-input);
   font-weight: 700;
-  transition: background-color 150ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .archive > summary:hover { background: var(--paper-sunk); }
@@ -1738,7 +1805,7 @@ input.amount-input { min-height: 60px; font: 800 30px/1.2 var(--font-display); }
   border-right: 2px solid var(--ink-soft);
   border-bottom: 2px solid var(--ink-soft);
   transform: rotate(-45deg);
-  transition: transform 150ms ease;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 .archive[open] > summary::after { transform: rotate(45deg); }
 .archive > .trip-cards { margin-top: var(--s2); }
@@ -1827,7 +1894,7 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 150ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 .add-choice:hover { background: var(--paper-sunk); }
 .add-choice > svg { flex: none; }
@@ -1913,7 +1980,7 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
   font: inherit;
   text-align: left;
 }
-.split-tap { cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; }
+.split-tap { cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
 .split-tap:hover { background: var(--paper-sunk); }
 .split-tap[aria-pressed='true'] { border: 2px solid var(--green); background: var(--paper-sunk); }
 .split-item.is-open .split-tap,

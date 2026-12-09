@@ -335,7 +335,7 @@ export function Patungan() {
 
       {tab === 'list' ? (
         <section className="section-tight" aria-label="Pengeluaran">
-          <StateBlock status={expenses.status} empty={list.length === 0} emptyText="Belum ada pengeluaran.">
+          <StateBlock status={expenses.status} empty={list.length === 0} emptyText="Belum ada pengeluaran." illustration="receipt">
             <ul className="rows expense-rows">
               {list.map((e) => (
                 <li key={e.id}>

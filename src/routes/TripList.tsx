@@ -112,6 +112,7 @@ export function TripList({ user }: { user: User }) {
         <StateBlock
           status={memberships.status}
           empty={list.length === 0}
+          illustration="ticket"
           emptyText={
             pending.length > 0
               ? 'Terima undangan di atas untuk mulai.'

@@ -159,6 +159,7 @@ export function Booking() {
         status={bookings.status}
         empty={list.length === 0}
         emptyText={noneAtAll ? 'Belum ada booking.' : 'Belum ada booking untukmu.'}
+        illustration="ticket"
         emptyAction={noneAtAll && isManager ? <Link className="btn" to={`/t/${tripId}/persiapan`}>Kelola di Persiapan</Link> : undefined}
       >
         <ul className="booking-list">

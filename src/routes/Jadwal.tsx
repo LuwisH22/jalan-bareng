@@ -328,6 +328,7 @@ export function Jadwal() {
         status={items.status}
         empty={list.length === 0}
         emptyText="Belum ada kegiatan di hari ini."
+        illustration="route"
       >
         <ol className="timeline">
           {list.map((i, idx) => {
