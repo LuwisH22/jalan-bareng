@@ -29,6 +29,8 @@ const FIRESTORE = 'http://127.0.0.1:8080';
 const RULES = readFileSync('firestore.rules', 'utf8');
 
 useEmulatorEnv();
+// The receipt steps read a photo on the device: the OCR files under public/ocr are generated, not committed.
+execFileSync(process.execPath, ['scripts/copy-ocr-assets.mjs'], { stdio: 'inherit' });
 execFileSync(process.execPath, ['scripts/seed.mjs'], { stdio: 'inherit' });
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
@@ -510,6 +512,99 @@ async function fillExpense(form, title, { bank = '', account = '' } = {}) {
   await form.getByLabel('Jumlah').fill('100.000');
   if (bank) await form.getByLabel('Bank').fill(bank);
   if (account) await form.getByLabel('Nomor rekening').fill(account);
+}
+
+/**
+ * Init script for the receipt steps: every CSS animation that starts (window.__anim: its name, the element's
+ * class, the person chip and the Bagi menu item it sits in), and every text the scan's status line showed
+ * (window.__ocrText), in order.
+ */
+function scanWatch() {
+  window.__anim = [];
+  document.addEventListener(
+    'animationstart',
+    (e) => {
+      const t = e.target;
+      window.__anim.push({
+        name: e.animationName,
+        cls: t.getAttribute('class') ?? '',
+        who: t.closest('[role="radio"]')?.firstElementChild?.textContent ?? null,
+        item: t.closest('.split-item')?.querySelector('.split-name')?.textContent ?? null,
+        text: t.textContent.slice(0, 40),
+      });
+    },
+    true,
+  );
+  window.__ocrText = [];
+  new MutationObserver(() => {
+    const t = document.querySelector('.rf-ocr [role="status"]')?.textContent;
+    if (t && window.__ocrText.at(-1) !== t) window.__ocrText.push(t);
+  }).observe(document, { childList: true, subtree: true, characterData: true });
+}
+/** The animations named `name` that started so far (see scanWatch). */
+const starts = (page, name) => page.evaluate((n) => window.__anim.filter((a) => a.name === n), name);
+
+/** An invented receipt drawn on a canvas in the page, as in followup.mjs: no real shop, person or number. */
+async function receiptPng(page) {
+  const dataUrl = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d');
+    c.width = 900;
+    c.height = 1200;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 900, 1200);
+    g.fillStyle = '#111111';
+    g.textAlign = 'center';
+    g.font = 'bold 44px monospace';
+    g.fillText('KEDAI CONTOH', 450, 90);
+    g.font = '30px monospace';
+    g.fillText('Jl. Fiktif No. 1', 450, 140);
+    g.font = '34px monospace';
+    const row = (y, left, right) => {
+      g.textAlign = 'left';
+      g.fillText(left, 60, y);
+      g.textAlign = 'right';
+      g.fillText(right, 840, y);
+    };
+    g.fillRect(60, 190, 780, 3);
+    row(260, '2 x Nasi Goreng', '100.000');
+    row(330, '3 x Es Teh', '30.000');
+    row(400, 'Sate Ayam', '40.000');
+    g.fillRect(60, 440, 780, 3);
+    g.font = 'bold 38px monospace';
+    row(520, 'TOTAL', '170.000');
+    return c.toDataURL('image/png');
+  });
+  return Buffer.from(dataUrl.split(',')[1], 'base64');
+}
+
+/** Holds every /ocr/ file of the context until the returned release() is called, so the scan stays running. */
+async function holdOcr(ctx) {
+  let release;
+  const held = new Promise((r) => (release = r));
+  await ctx.route('**/ocr/**', async (route) => {
+    await held;
+    await route.continue().catch(() => undefined);
+  });
+  return release;
+}
+
+/** The Foto struk flow, whatever step title its sheet shows. */
+const receiptFlow = (page) => page.getByRole('dialog').filter({ has: page.locator('.rf-step') });
+const OCR_LINE = /^Membaca struk… \d{1,3}%$/;
+
+/** Patungan of Bangkok, Foto struk, the invented receipt, Pakai foto ini: the scan starts and Pilih member shows. */
+async function startScan(p) {
+  await p.goto(`${bangkok}/patungan`);
+  await p.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
+  await p.getByRole('dialog', { name: 'Tambah pengeluaran' }).getByRole('button', { name: /Foto struk/ }).click();
+  const flow = receiptFlow(p);
+  await flow.getByText('Langkah 1 dari 5').waitFor();
+  await flow.locator('[data-testid="receipt-gallery"]').setInputFiles({ name: 'struk.png', mimeType: 'image/png', buffer: await receiptPng(p) });
+  await flow.getByRole('img', { name: 'Foto struk yang dipilih' }).waitFor();
+  await flow.locator('.sheet-foot').getByRole('button', { name: 'Pakai foto ini' }).click();
+  await flow.getByText('Langkah 2 dari 5').waitFor();
+  return flow;
 }
 
 try {
@@ -1681,6 +1776,137 @@ try {
     await ctx.close();
     delete phones.skelStill;
     reseed();
+  });
+
+  await step('receipt: while OCR runs a line sweeps the receipt on Cek hasil scan with the real percentage; the lines fade in once', async () => {
+    phones.scan = await newPhone();
+    const { ctx, page: p } = phones.scan;
+    await ctx.addInitScript(scanWatch);
+    await login(p, 'raka@contoh.test');
+    const release = await holdOcr(ctx);
+    const flow = await startScan(p);
+    const foot = flow.locator('.sheet-foot');
+    const line = flow.locator('.scan-line');
+    const status = flow.locator('.rf-ocr [role="status"]');
+    // Pilih member: the scan runs here too, with its percentage but no sweep.
+    await status.waitFor();
+    assert.match(await status.textContent(), OCR_LINE);
+    assert.equal(await line.count(), 0, 'a scan line on Pilih member');
+    await flow.getByRole('button', { name: 'Dewi', exact: true }).click();
+    await foot.getByRole('button', { name: 'Lanjut' }).click();
+    await flow.getByText('Langkah 3 dari 5').waitFor();
+    await line.waitFor();
+    assert.ok((await runningAnimations(line)) > 0, 'the scan line does not move');
+    assert.equal(await flow.locator('.rf-scan').getAttribute('aria-hidden'), 'true', 'the scan drawing is not hidden from screen readers');
+    assert.match(await status.textContent(), OCR_LINE);
+    // Only the text line is announced; the bar keeps the exact value outside it.
+    assert.equal(await status.locator('progress').count(), 0, 'the progress bar sits inside the announced line');
+    await flow.locator('.rf-ocr progress').waitFor();
+    await shot(p, '390-receipt-scan-line');
+
+    release();
+    await flow.locator('#rf-total').waitFor({ timeout: 120000 });
+    assert.equal(await line.count(), 0, 'the scan line stayed after the scan');
+    const texts = await p.evaluate(() => window.__ocrText);
+    for (const t of texts) assert.match(t, OCR_LINE);
+    const pcts = texts.map((t) => Number(t.match(/(\d+)%$/)[1]));
+    for (let i = 1; i < pcts.length; i++) assert.ok(pcts[i] - pcts[i - 1] >= 10, `the status line moved from ${pcts[i - 1]}% to ${pcts[i]}%: ${pcts.join(', ')}`);
+    console.log(`  status line showed ${pcts.join('%, ')}%`);
+    await p.waitForFunction(() => window.__anim.some((a) => a.name === 'result-in'), null, { timeout: 2000 });
+    assert.equal((await starts(p, 'result-in')).length, 1, 'the scanned lines did not fade in exactly once');
+
+    // Edits, a step back and forth, and Bagi menu replay nothing and bring no sweep back.
+    const items = flow.locator('section[aria-labelledby="rf-items-h"] ul.rf-lines > li');
+    const adjs = flow.locator('section[aria-labelledby="rf-adj-h"] li.rf-line');
+    const LINES = [
+      { name: 'Nasi Goreng', qty: '2', amount: '100.000' },
+      { name: 'Es Teh', qty: '3', amount: '30.000' },
+      { name: 'Sate Ayam', qty: '', amount: '40.000' },
+    ];
+    await flow.locator('#rf-cur').selectOption('IDR');
+    while ((await items.count()) > LINES.length) await items.last().locator('.rf-del').click();
+    while ((await items.count()) < LINES.length) await flow.getByRole('button', { name: 'Tambah item' }).click();
+    for (const [i, l] of LINES.entries()) {
+      const li = items.nth(i);
+      await li.getByLabel(/^Nama item/).fill(l.name);
+      await li.getByLabel('Jumlah', { exact: true }).fill(l.qty);
+      await li.getByLabel('Harga').fill(l.amount);
+    }
+    while ((await adjs.count()) > 0) await adjs.first().locator('.rf-del').click();
+    await flow.locator('#rf-total').fill('170.000');
+    await flow.locator('.rf-sum').getByText('Pas dengan total').waitFor();
+    await foot.getByRole('button', { name: 'Kembali' }).click();
+    await flow.getByText('Langkah 2 dari 5').waitFor();
+    assert.equal(await line.count(), 0, 'a scan line on Pilih member after the scan');
+    await foot.getByRole('button', { name: 'Lanjut' }).click();
+    await flow.getByText('Langkah 3 dari 5').waitFor();
+    await flow.locator('#rf-total').waitFor();
+    assert.equal(await line.count(), 0, 'a scan line on Cek hasil scan after the scan');
+    await foot.getByRole('button', { name: 'Lanjut' }).click();
+    await flow.getByText('Langkah 4 dari 5').waitFor();
+    assert.equal(await line.count(), 0, 'a scan line on Bagi menu');
+    // Absence checks wait a moment: animation events come a frame after the render.
+    await sleep(300);
+    assert.equal((await starts(p, 'result-in')).length, 1, 'editing or moving between steps faded the lines in again');
+
+    // Bagi menu opens still: no chip pops in and no amount is tinted on its first render.
+    assert.deepEqual(await starts(p, 'chip-in'), [], 'a chip popped in when Bagi menu opened');
+    assert.deepEqual(await starts(p, 'amount-changed'), [], 'an amount was tinted when Bagi menu opened');
+    await flow.getByRole('radiogroup', { name: 'Pilih orang, lalu ketuk pesanannya' }).getByRole('radio', { name: /^Dewi/ }).click();
+    await sleep(300);
+    assert.deepEqual(await starts(p, 'amount-changed'), [], 'picking a person tinted an amount');
+    const sate = flow.locator('.split-item', { hasText: 'Sate Ayam' });
+    await sate.locator('button.split-tap').click();
+    const chip = sate.locator('.holder-chip', { hasText: 'Dewi' });
+    await chip.waitFor();
+    // Evidence while the new chip and Dewi's tint are still on screen.
+    await shot(p, '390-receipt-assigned');
+    assert.ok((await chip.getAttribute('class')).split(' ').includes('chip-in'), `the new chip has class "${await chip.getAttribute('class')}"`);
+    // Animation events come a frame later; then give anything else that would start time to (the tint is 400 ms).
+    await p.waitForFunction(() => ['chip-in', 'amount-changed'].every((n) => window.__anim.some((a) => a.name === n)), null, { timeout: 2000 });
+    await sleep(450);
+    const pops = await starts(p, 'chip-in');
+    assert.equal(pops.length, 1, `chips that popped in: ${JSON.stringify(pops)}`);
+    assert.equal(pops[0].item, 'Sate Ayam');
+    const tints = await starts(p, 'amount-changed');
+    assert.equal(tints.length, 1, `amounts tinted: ${JSON.stringify(tints)}`);
+    assert.equal(tints[0].who, 'Dewi', `the tint went to ${tints[0].who}`);
+    // Tapping it again takes Dewi off: her chip goes at once and her amount changes back (tinted again).
+    await sate.locator('button.split-tap').click();
+    await chip.waitFor({ state: 'detached' });
+    await p.waitForFunction(() => window.__anim.filter((a) => a.name === 'amount-changed').length >= 2, null, { timeout: 2000 }).catch(() => undefined);
+    assert.equal((await starts(p, 'amount-changed')).length, 2, 'taking the item back did not tint the amount once');
+    assert.equal((await starts(p, 'chip-in')).length, 1, 'taking the item back popped a chip in');
+    assert.equal((await starts(p, 'result-in')).length, 1, 'Bagi menu taps replayed the scan reveal');
+
+    await p.keyboard.press('Escape');
+    await p.getByRole('alertdialog', { name: 'Buang struk ini?' }).getByRole('button', { name: 'Buang' }).click();
+    await flow.waitFor({ state: 'hidden' });
+    await ctx.close();
+    delete phones.scan;
+  });
+
+  await step('reduced motion: the scan line is hidden while OCR runs and the percentage text stays', async () => {
+    phones.scanStill = await newPhone({ reducedMotion: 'reduce' });
+    const { ctx, page: p } = phones.scanStill;
+    await ctx.addInitScript(scanWatch);
+    await login(p, 'raka@contoh.test');
+    const release = await holdOcr(ctx);
+    const flow = await startScan(p);
+    await flow.locator('.sheet-foot').getByRole('button', { name: 'Lanjut' }).click();
+    await flow.getByText('Langkah 3 dari 5').waitFor();
+    const line = flow.locator('.scan-line');
+    await line.waitFor({ state: 'attached' });
+    assert.equal(await line.evaluate((el) => getComputedStyle(el).display), 'none', 'the scan line shows under reduced motion');
+    assert.equal(await runningAnimations(flow.locator('.rf-scan')), 0, 'something moves in the scan drawing under reduced motion');
+    assert.match(await flow.locator('.rf-ocr [role="status"]').textContent(), OCR_LINE);
+    release();
+    await flow.locator('#rf-total').waitFor({ timeout: 120000 });
+    assert.equal(await line.count(), 0, 'the scan line stayed after the scan');
+    await sleep(300);
+    assert.deepEqual(await starts(p, 'result-in'), [], 'the scanned lines faded in under reduced motion');
+    await ctx.close();
+    delete phones.scanStill;
   });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);

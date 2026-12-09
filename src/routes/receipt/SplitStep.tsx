@@ -1,4 +1,4 @@
-import { useRef, type Dispatch, type KeyboardEvent } from 'react';
+import { Fragment, useRef, useState, type Dispatch, type KeyboardEvent } from 'react';
 import { formatAmount } from '../../lib/money';
 import { itemTotals, lineState } from '../../lib/receiptAssign';
 import { readDraft } from '../../lib/receiptDraft';
@@ -6,6 +6,18 @@ import { modeOf, splitPeopleOf, type FlowAction, type FlowState } from '../../li
 import { currentSplit } from '../../lib/receiptSave';
 import { splitWholeEqually } from '../../lib/receiptSplit';
 import { Icon } from '../../ui/Icon';
+
+/** A person's share: tinted briefly (amount-changed) each time its value changes, never on its first render. */
+function Share({ value, currency }: { value: number; currency: string }) {
+  const [seen, setSeen] = useState({ value, changes: 0 });
+  if (seen.value !== value) setSeen({ value, changes: seen.changes + 1 });
+  // A new key per change restarts the tint when the value changes again within it.
+  return (
+    <span key={seen.changes} className={seen.changes ? 'nums person-total amount-changed' : 'nums person-total'}>
+      {formatAmount(value, currency)}
+    </span>
+  );
+}
 
 /**
  * Step 4, Bagi menu: pick a person at the top, then tap what they had. Single items are shared equally
@@ -24,6 +36,12 @@ export function SplitStep({ s, dispatch, labelOf }: { s: FlowState; dispatch: Di
   const cur = d.currency;
   const open = read.lines.filter((l) => !lineState(l, s.assignments[l.id], people).assigned).length;
   const chips = useRef<HTMLDivElement>(null);
+  // Who has each line, as chips. Chips already there when Bagi menu opened stay still; a chip that appears
+  // after (a person added to the line) pops in (chip-in). A chip taken off just goes, and pops in again
+  // if its person comes back.
+  const holding = new Set(read.lines.flatMap((l) => lineState(l, s.assignments[l.id], people).holders.map((p) => `${l.id} ${p}`)));
+  const [still, setStill] = useState(() => holding);
+  if ([...still].some((k) => !holding.has(k))) setStill(new Set([...still].filter((k) => holding.has(k))));
   // One person at a time: a radio group. Arrow keys (and Home, End) move and select, like native radios.
   const onChipKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const i = people.indexOf(active ?? '');
@@ -74,7 +92,7 @@ export function SplitStep({ s, dispatch, labelOf }: { s: FlowState; dispatch: Di
                   onClick={() => dispatch({ type: 'set-active', person: p })}
                 >
                   <span>{labelOf(p)}</span>
-                  <span className="nums person-total">{formatAmount(totals[p] ?? 0, cur)}</span>
+                  <Share value={totals[p] ?? 0} currency={cur} />
                 </button>
               ))}
             </div>
@@ -94,17 +112,29 @@ export function SplitStep({ s, dispatch, labelOf }: { s: FlowState; dispatch: Di
               const st = lineState(l, x, people);
               const mode = modeOf(s, l);
               const mine = x?.portions[active ?? ''] ?? 0;
-              const holders = st.holders.map((p) => (mode === 'units' && x?.mode === 'units' ? `${labelOf(p)} ${x.portions[p]}` : labelOf(p))).join(', ');
-              const status = st.assigned
-                ? holders
-                : st.used > 0 && mode === 'units'
-                  ? `${holders} · sisa ${st.qty - st.used} dari ${st.qty}`
-                  : 'Belum ada yang punya';
+              // Read as "Raka, Dewi" (the commas are for screen readers and copy; the chips separate them on screen).
+              const holders = st.holders.map((p, i) => (
+                <Fragment key={p}>
+                  {i > 0 && <span className="visually-hidden">, </span>}
+                  <span className={still.has(`${l.id} ${p}`) ? 'holder-chip' : 'holder-chip chip-in'}>
+                    {mode === 'units' && x?.mode === 'units' ? `${labelOf(p)} ${x.portions[p]}` : labelOf(p)}
+                  </span>
+                </Fragment>
+              ));
+              const status = st.assigned ? (
+                holders
+              ) : st.used > 0 && mode === 'units' ? (
+                <>
+                  {holders} · sisa {st.qty - st.used} dari {st.qty}
+                </>
+              ) : (
+                'Belum ada yang punya'
+              );
               const head = (
                 <>
                   <span className="grow">
                     <span className="split-name">{st.qty > 1 ? `${st.qty}× ` : ''}{l.name}</span>
-                    <span className={st.assigned ? 'small muted' : 'small split-open'}>{status}</span>
+                    <span className={st.assigned ? 'small muted split-status' : 'small split-open split-status'}>{status}</span>
                   </span>
                   <span className="nums">{formatAmount(l.amountMinor, cur)}</span>
                 </>

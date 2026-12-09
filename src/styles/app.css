@@ -1593,10 +1593,23 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
     display: none;
   }
   .status-line.just-saved { animation: just-saved-still 700ms linear !important; }
+  /* Receipt: no sweeping line (Membaca struk… N% stays), the scanned lines and a new chip just appear, and a
+     changed share keeps its tint still, then fades it over the last 140 ms. */
+  .scan-line {
+    animation: none !important;
+    display: none;
+  }
+  .result-in,
+  .chip-in { animation: none !important; }
+  .amount-changed { animation: amount-changed-still 400ms linear !important; }
 }
 @keyframes just-saved-still {
   0%,
   80% { background-color: var(--lime); }
+}
+@keyframes amount-changed-still {
+  0%,
+  65% { background-color: color-mix(in srgb, var(--lime) 40%, transparent); }
 }
 
 /* Rows filtered per item render nothing when none match; this note fills the gap. */
@@ -2150,6 +2163,29 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
 .crop-slider { display: grid; grid-template-columns: 11ch minmax(0, 1fr); align-items: center; gap: var(--s3); min-height: 44px; font-size: 15px; }
 .crop-slider input { width: 100%; min-height: 44px; accent-color: var(--green); }
 .rf-ocr { display: grid; gap: var(--s1); }
+/* Cek hasil scan while the photo is read: a thin lime line sweeps down the receipt drawing, one pass every
+   1.6 s with a soft trail above it (transform and opacity only). Decoration: Membaca struk… N% says it. */
+.rf-scan { position: relative; justify-self: center; width: 96px; height: 96px; margin-bottom: var(--s1); }
+/* The paper of the 96 px ReceiptArt (x 27 to 69, y 15 to 75 above its torn edge): the line stays on it. */
+.rf-scan-paper { position: absolute; left: 27px; top: 15px; width: 42px; height: 60px; overflow: hidden; }
+.scan-line {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 40%, color-mix(in srgb, var(--lime) 60%, transparent) 94%, var(--lime) 94%);
+  transform: translateY(-100%);
+  animation: scan-sweep 1.6s linear infinite;
+}
+@keyframes scan-sweep {
+  0% { transform: translateY(-100%); opacity: 0; }
+  12% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(0); opacity: 0; }
+}
+/* The scanned lines arrive with one fade, keyed by the scan run (CheckStep.tsx): edits never replay it. */
+.result-in { animation: result-in var(--dur) var(--ease-out) backwards; }
+@keyframes result-in {
+  from { opacity: 0; }
+}
 .rf-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .rf-notice > span { flex: 1 1 20ch; }
 
@@ -2192,6 +2228,14 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
 }
 .person-chip { flex-direction: column; align-items: flex-start; gap: 0; min-height: 52px; padding: var(--s1) var(--s3); line-height: 1.25; }
 .person-total { font-size: 14px; font-weight: 700; }
+/* Room for the tint without moving the digits: the padding and the negative margin cancel out. A share
+   that changes (not its first render) gets a short lime tint that fades out; on the green chip of the
+   person being picked the tint stays light enough for the cream digits. */
+.person-total { margin: 0 calc(-1 * var(--s1)); padding: 0 var(--s1); border-radius: var(--r-sm); }
+.amount-changed { animation: amount-changed 400ms var(--ease-out); }
+@keyframes amount-changed {
+  from { background-color: color-mix(in srgb, var(--lime) 40%, transparent); }
+}
 .split-items { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
 .split-item { display: grid; gap: var(--s1); }
 .split-tap,
@@ -2218,6 +2262,23 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
 .split-head > .grow { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .split-name { font-weight: 600; }
 .split-open { color: var(--danger); font-weight: 600; }
+/* Who has the line, as small chips. One added here pops in (scale from 0.9 with a fade); one taken off just goes. */
+.split-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); margin-top: 2px; }
+.holder-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--s2);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-pill);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.chip-in { animation: chip-in var(--dur-fast) var(--ease-out) backwards; }
+@keyframes chip-in {
+  from { opacity: 0; transform: scale(0.9); }
+}
 .split-check { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; color: var(--green); }
 .split-units { flex-wrap: wrap; }
 .split-head { display: flex; align-items: center; gap: var(--s3); flex: 1 1 100%; }

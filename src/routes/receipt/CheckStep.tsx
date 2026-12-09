@@ -1,4 +1,4 @@
-import type { Dispatch } from 'react';
+import { useState, type Dispatch } from 'react';
 import { amountToInput, CURRENCIES, formatAmount } from '../../lib/money';
 import { readDraft, type EditAdjustment } from '../../lib/receiptDraft';
 import type { FlowAction, FlowState } from '../../lib/receiptFlow';
@@ -82,10 +82,20 @@ export function CheckStep({
   onRescanThai: (() => void) | null;
 }) {
   const d = s.draft;
+  // The scanned lines fade in once (result-in), keyed by the scan run, when this step watched that run to the
+  // end and shows its lines: `watched` is the run seen running here, `shown` the run whose lines faded in.
+  // Per mount, so edits and coming back to this step never replay it; a later scan watched here (a retake,
+  // the Thai re-read, or its held-back result taken with Pakai hasil baru) brings new lines and fades again.
+  const [reveal, setReveal] = useState({ watched: 0, shown: 0 });
+  if (s.ocr.status === 'running' && reveal.watched !== s.ocr.run) setReveal({ ...reveal, watched: s.ocr.run });
+  else if (d && s.ocr.status === 'done' && !s.pendingScan && reveal.watched === s.ocr.run && reveal.shown !== s.ocr.run) {
+    setReveal({ ...reveal, shown: s.ocr.run });
+  }
+
   if (!d) {
     return (
       <div className="form">
-        <OcrStatus ocr={s.ocr} />
+        <OcrStatus ocr={s.ocr} scan />
         {s.ocr.status === 'running' && <p className="muted">Bisa isi item sendiri sambil menunggu.</p>}
         <div className="rf-pick">
           <button type="button" className="btn btn-primary btn-wide" onClick={() => dispatch({ type: 'manual-draft' })}>Isi item sendiri</button>
@@ -101,7 +111,7 @@ export function CheckStep({
 
   return (
     <div className="form">
-      <OcrStatus ocr={s.ocr} quietWhenDone />
+      <OcrStatus ocr={s.ocr} quietWhenDone scan />
       {/* Always present, so the notice is announced when a newer scan arrives. */}
       <div aria-live="polite">
         {s.pendingScan && (
@@ -114,105 +124,107 @@ export function CheckStep({
           </div>
         )}
       </div>
-      {d.flags.filter((f): f is keyof typeof FLAG_TEXT => f in FLAG_TEXT && (f !== 'no-lines' || d.lines.length === 0)).map((f) => (
-        <p key={f} className="notice">{FLAG_TEXT[f]}</p>
-      ))}
+      <div key={reveal.shown} className={reveal.shown ? 'form result-in' : 'form'}>
+        {d.flags.filter((f): f is keyof typeof FLAG_TEXT => f in FLAG_TEXT && (f !== 'no-lines' || d.lines.length === 0)).map((f) => (
+          <p key={f} className="notice">{FLAG_TEXT[f]}</p>
+        ))}
 
-      <div className="form-row">
-        <div className="field">
-          <label htmlFor="rf-cur">Mata uang</label>
-          <select id="rf-cur" value={d.currency} onChange={(e) => dispatch({ type: 'set-currency', currency: e.target.value })}>
-            {!CURRENCIES[d.currency] && <option value={d.currency}>{d.currency}</option>}
-            {Object.keys(CURRENCIES).map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="rf-cur">Mata uang</label>
+            <select id="rf-cur" value={d.currency} onChange={(e) => dispatch({ type: 'set-currency', currency: e.target.value })}>
+              {!CURRENCIES[d.currency] && <option value={d.currency}>{d.currency}</option>}
+              {Object.keys(CURRENCIES).map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="rf-total">Total di struk</label>
+            <input id="rf-total" className="nums" inputMode="decimal" autoComplete="off" value={d.total} aria-invalid={read.totalBad && d.total !== ''} onChange={(e) => dispatch({ type: 'set-total', value: e.target.value })} />
+          </div>
         </div>
-        <div className="field">
-          <label htmlFor="rf-total">Total di struk</label>
-          <input id="rf-total" className="nums" inputMode="decimal" autoComplete="off" value={d.total} aria-invalid={read.totalBad && d.total !== ''} onChange={(e) => dispatch({ type: 'set-total', value: e.target.value })} />
-        </div>
-      </div>
-      {onRescanThai && (
-        <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={onRescanThai}>Baca ulang dengan huruf Thai</button>
-      )}
+        {onRescanThai && (
+          <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={onRescanThai}>Baca ulang dengan huruf Thai</button>
+        )}
 
-      <section aria-labelledby="rf-items-h" className="field">
-        <h3 id="rf-items-h" className="detail-sub">Item ({d.lines.length})</h3>
-        <ul className="rf-lines">
-          {d.lines.map((l, i) => {
-            const bad = read.bad[l.id] ?? [];
-            const id = `rf-l-${l.id}`;
-            return (
-              <li key={l.id} className={l.flagged ? 'rf-line is-flagged' : 'rf-line'}>
-                <div className="field">
-                  <label htmlFor={`${id}-n`}>Nama item {i + 1}{l.flagged && <span className="flag-word"> · Cek lagi</span>}</label>
-                  <input id={`${id}-n`} value={l.name} maxLength={80} autoComplete="off" aria-invalid={bad.includes('name')} onChange={(e) => dispatch({ type: 'edit-line', id: l.id, patch: { name: e.target.value } })} />
-                </div>
-                <div className="rf-line-row">
-                  <div className="field rf-qty">
-                    <label htmlFor={`${id}-q`}>Jumlah</label>
-                    <input id={`${id}-q`} className="nums" inputMode="numeric" autoComplete="off" placeholder="1" value={l.qty} aria-invalid={bad.includes('qty')} onChange={(e) => dispatch({ type: 'edit-line', id: l.id, patch: { qty: e.target.value } })} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor={`${id}-a`}>Harga</label>
-                    <input id={`${id}-a`} className="nums" inputMode="decimal" autoComplete="off" value={l.amount} aria-invalid={bad.includes('amount')} onChange={(e) => dispatch({ type: 'edit-line', id: l.id, patch: { amount: e.target.value } })} />
-                  </div>
-                  <button type="button" className="icon-btn rf-del" aria-label={`Hapus ${l.name.trim() || `item ${i + 1}`}`} onClick={() => dispatch({ type: 'remove-line', id: l.id })}>
-                    <Icon name="close" size={20} />
-                  </button>
-                </div>
-                {bad.length > 0 && (
-                  <span className="error-text">
-                    {bad.includes('name') ? 'Isi nama item. ' : ''}
-                    {bad.includes('qty') ? 'Jumlah 1 sampai 99, atau kosongkan. ' : ''}
-                    {bad.includes('amount') ? 'Isi harga total baris ini.' : ''}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        <button type="button" className="btn btn-sm btn-quiet" style={{ justifySelf: 'start' }} onClick={() => dispatch({ type: 'add-line' })}>
-          <Icon name="plus" size={18} /> Tambah item
-        </button>
-      </section>
-
-      <section aria-labelledby="rf-adj-h" className="field">
-        <h3 id="rf-adj-h" className="detail-sub">Diskon, pajak, servis</h3>
-        {d.adjustments.length > 0 && (
+        <section aria-labelledby="rf-items-h" className="field">
+          <h3 id="rf-items-h" className="detail-sub">Item ({d.lines.length})</h3>
           <ul className="rf-lines">
-            {d.adjustments.map((a) => (
-              <AdjustmentRow key={a.id} a={a} lines={lineNames} dispatch={dispatch} bad={read.badAdjustments.includes(a.id)} />
-            ))}
+            {d.lines.map((l, i) => {
+              const bad = read.bad[l.id] ?? [];
+              const id = `rf-l-${l.id}`;
+              return (
+                <li key={l.id} className={l.flagged ? 'rf-line is-flagged' : 'rf-line'}>
+                  <div className="field">
+                    <label htmlFor={`${id}-n`}>Nama item {i + 1}{l.flagged && <span className="flag-word"> · Cek lagi</span>}</label>
+                    <input id={`${id}-n`} value={l.name} maxLength={80} autoComplete="off" aria-invalid={bad.includes('name')} onChange={(e) => dispatch({ type: 'edit-line', id: l.id, patch: { name: e.target.value } })} />
+                  </div>
+                  <div className="rf-line-row">
+                    <div className="field rf-qty">
+                      <label htmlFor={`${id}-q`}>Jumlah</label>
+                      <input id={`${id}-q`} className="nums" inputMode="numeric" autoComplete="off" placeholder="1" value={l.qty} aria-invalid={bad.includes('qty')} onChange={(e) => dispatch({ type: 'edit-line', id: l.id, patch: { qty: e.target.value } })} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`${id}-a`}>Harga</label>
+                      <input id={`${id}-a`} className="nums" inputMode="decimal" autoComplete="off" value={l.amount} aria-invalid={bad.includes('amount')} onChange={(e) => dispatch({ type: 'edit-line', id: l.id, patch: { amount: e.target.value } })} />
+                    </div>
+                    <button type="button" className="icon-btn rf-del" aria-label={`Hapus ${l.name.trim() || `item ${i + 1}`}`} onClick={() => dispatch({ type: 'remove-line', id: l.id })}>
+                      <Icon name="close" size={20} />
+                    </button>
+                  </div>
+                  {bad.length > 0 && (
+                    <span className="error-text">
+                      {bad.includes('name') ? 'Isi nama item. ' : ''}
+                      {bad.includes('qty') ? 'Jumlah 1 sampai 99, atau kosongkan. ' : ''}
+                      {bad.includes('amount') ? 'Isi harga total baris ini.' : ''}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
-        )}
-        <button type="button" className="btn btn-sm btn-quiet" style={{ justifySelf: 'start' }} onClick={() => dispatch({ type: 'add-adj' })}>
-          <Icon name="plus" size={18} /> Tambah diskon, pajak, atau servis
-        </button>
-      </section>
+          <button type="button" className="btn btn-sm btn-quiet" style={{ justifySelf: 'start' }} onClick={() => dispatch({ type: 'add-line' })}>
+            <Icon name="plus" size={18} /> Tambah item
+          </button>
+        </section>
 
-      <div className="rf-sum" aria-live="polite">
-        {!partsOk ? (
-          <span className="hint">Lengkapi yang ditandai untuk melihat jumlahnya.</span>
-        ) : read.totalMinor === null ? (
-          <>
-            <span>Jumlah item dan biaya: <strong className="nums">{formatAmount(sumParts, d.currency)}</strong></span>
-            {sumParts > 0 && (
-              <button type="button" className="btn btn-sm" onClick={() => dispatch({ type: 'set-total', value: amountToInput(sumParts, d.currency) })}>
-                Pakai sebagai total
-              </button>
-            )}
-          </>
-        ) : read.diff === 0 ? (
-          <span>Pas dengan total <strong className="nums">{formatAmount(read.totalMinor, d.currency)}</strong>.</span>
-        ) : (
-          <span className="error-text">
-            Item dan biaya {formatAmount(sumParts, d.currency)}, {read.diff! > 0 ? 'lebih' : 'kurang'} {formatAmount(Math.abs(read.diff!), d.currency)} dari total.
-          </span>
-        )}
+        <section aria-labelledby="rf-adj-h" className="field">
+          <h3 id="rf-adj-h" className="detail-sub">Diskon, pajak, servis</h3>
+          {d.adjustments.length > 0 && (
+            <ul className="rf-lines">
+              {d.adjustments.map((a) => (
+                <AdjustmentRow key={a.id} a={a} lines={lineNames} dispatch={dispatch} bad={read.badAdjustments.includes(a.id)} />
+              ))}
+            </ul>
+          )}
+          <button type="button" className="btn btn-sm btn-quiet" style={{ justifySelf: 'start' }} onClick={() => dispatch({ type: 'add-adj' })}>
+            <Icon name="plus" size={18} /> Tambah diskon, pajak, atau servis
+          </button>
+        </section>
+
+        <div className="rf-sum" aria-live="polite">
+          {!partsOk ? (
+            <span className="hint">Lengkapi yang ditandai untuk melihat jumlahnya.</span>
+          ) : read.totalMinor === null ? (
+            <>
+              <span>Jumlah item dan biaya: <strong className="nums">{formatAmount(sumParts, d.currency)}</strong></span>
+              {sumParts > 0 && (
+                <button type="button" className="btn btn-sm" onClick={() => dispatch({ type: 'set-total', value: amountToInput(sumParts, d.currency) })}>
+                  Pakai sebagai total
+                </button>
+              )}
+            </>
+          ) : read.diff === 0 ? (
+            <span>Pas dengan total <strong className="nums">{formatAmount(read.totalMinor, d.currency)}</strong>.</span>
+          ) : (
+            <span className="error-text">
+              Item dan biaya {formatAmount(sumParts, d.currency)}, {read.diff! > 0 ? 'lebih' : 'kurang'} {formatAmount(Math.abs(read.diff!), d.currency)} dari total.
+            </span>
+          )}
+        </div>
+        <button type="button" className="btn btn-sm btn-quiet" style={{ justifySelf: 'start' }} onClick={onRetake}>
+          <Icon name="camera" size={18} /> Foto ulang
+        </button>
       </div>
-      <button type="button" className="btn btn-sm btn-quiet" style={{ justifySelf: 'start' }} onClick={onRetake}>
-        <Icon name="camera" size={18} /> Foto ulang
-      </button>
     </div>
   );
 }
