@@ -1447,7 +1447,7 @@ try {
     reseed();
   });
 
-  await step('reduced motion: Home opens with nothing rising, and a check-in save still tints the summary line', async () => {
+  await step('reduced motion: Home opens with nothing rising; a check-in save shows a still tint that fades in at most 140 ms', async () => {
     phones.homeStill = await newPhone({ reducedMotion: 'reduce' });
     const p = phones.homeStill.page;
     await login(p, 'raka@contoh.test');
@@ -1458,12 +1458,44 @@ try {
     assert.equal(await runningAnimations(p.locator('main')), 0);
     await p.getByRole('button', { name: 'Ubah status kehadiran' }).click();
     await p.getByRole('radiogroup', { name: 'Check-in' }).getByRole('radio', { name: 'OTW' }).click();
+    // From inside the page, every frame from the moment the tinted line comes back until its background rests.
+    const samples = p.evaluate(
+      () =>
+        new Promise((r) => {
+          const seen = [];
+          const look = () => {
+            const l = document.querySelector('.status-line.just-saved');
+            if (l) {
+              const bg = getComputedStyle(l).backgroundColor;
+              seen.push({ t: performance.now(), bg });
+              if (bg === 'rgba(0, 0, 0, 0)') return r(seen);
+            }
+            requestAnimationFrame(look);
+          };
+          look();
+        }),
+    );
     await p.getByRole('button', { name: 'Simpan', exact: true }).click();
     const line = p.locator('.status-line.just-saved');
     await line.waitFor();
     assert.equal(await line.locator('strong').textContent(), 'Ikut · OTW');
-    // A colour fade, no movement: kept, so the save still shows.
-    assert.equal(await runningAnimations(line), 1, 'the tint did not show under reduced motion');
+    // The keyframes: the tint holds still, and only the last stretch, at most --dur-fast, fades it.
+    const timing = await line.evaluate((el) =>
+      el.getAnimations().map((a) => ({ duration: a.effect.getComputedTiming().duration, frames: a.effect.getKeyframes().map((k) => ({ offset: k.computedOffset, bg: k.backgroundColor })) })),
+    );
+    assert.equal(timing.length, 1, `the tint did not show under reduced motion: ${JSON.stringify(timing)}`);
+    const { duration, frames } = timing[0];
+    const held = Math.max(...frames.filter((f) => f.bg && f.bg !== 'rgba(0, 0, 0, 0)' && f.bg !== 'transparent').map((f) => f.offset));
+    assert.ok(duration * (1 - held) <= 140, `the fade lasts ${duration * (1 - held)} ms (${JSON.stringify(timing)})`);
+    // The frames seen: the first one tinted, the same colour until the fade starts, resting at most 140 ms after.
+    const seen = await samples;
+    const tint = seen[0].bg;
+    assert.notEqual(tint, 'rgba(0, 0, 0, 0)', 'the line came back without the tint');
+    const moved = seen.findIndex((x) => x.bg !== tint);
+    assert.ok(moved > 0, `no still stretch: ${JSON.stringify(seen.slice(0, 3))}`);
+    assert.ok(seen[moved - 1].t - seen[0].t >= 400, `the tint held only ${Math.round(seen[moved - 1].t - seen[0].t)} ms`);
+    const fade = seen.at(-1).t - seen[moved].t;
+    assert.ok(fade <= 140, `the tint took ${Math.round(fade)} ms to fade (${seen.length} frames)`);
     await phones.homeStill.ctx.close();
     delete phones.homeStill;
     reseed();

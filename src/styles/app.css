@@ -1529,10 +1529,15 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
      otherwise hold the old label visible for a moment (visibility transitions too). */
   .btn-spin { display: none; }
   .save-label > * { transition: none !important; }
-  /* Home opens still and its time block just swaps. The check-in tint stays: a colour fade, nothing moves. */
+  /* Home opens still and its time block just swaps. The check-in tint is its only save signal, so it stays,
+     as a still colour for 560 ms and then a plain fade over the last 140 ms (--dur-fast); nothing moves. */
   .reveal,
   .phase-in { animation: none !important; }
-  .status-line.just-saved { animation-duration: 600ms !important; }
+  .status-line.just-saved { animation: just-saved-still 700ms linear !important; }
+}
+@keyframes just-saved-still {
+  0%,
+  80% { background-color: var(--lime); }
 }
 
 /* Rows filtered per item render nothing when none match; this note fills the gap. */
