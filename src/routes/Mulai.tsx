@@ -196,10 +196,19 @@ function Step({ n, title, done, line, showState = true, headingRef, children }: 
   );
 }
 
-/** The small check beside "Langkah selesai N/4". Keyed by N where it is used, so it draws when N first reaches a value in this page load and never on a re-render. */
-function CountCheck({ uid, n }: { uid: string; n: number }) {
-  const draw = useFirstAppearance(`count:${uid}:${n}`);
-  return <CheckDraw size={16} draw={draw} className="onb-count-check" />;
+/**
+ * The small check beside "Langkah selesai N/M". The count the page opened at shows its check finished; when N
+ * rises during this visit (a step done here) the new check draws once. Keyed by N, so re-renders and snapshots
+ * never replay it; the key also keeps a later remount from drawing a count that was already seen.
+ */
+function CountMark({ uid, n }: { uid: string; n: number }) {
+  const [arrival] = useState(n);
+  return n > 0 ? <CountCheck key={n} uid={uid} n={n} rose={n > arrival} /> : null;
+}
+
+function CountCheck({ uid, n, rose }: { uid: string; n: number; rose: boolean }) {
+  const first = useFirstAppearance(`count:${uid}:${n}`);
+  return <CheckDraw size={16} draw={first && rose} className="onb-count-check" />;
 }
 
 /** The larger check on the ready screen; mounted only there, so it draws the first time that screen shows. */
@@ -405,7 +414,7 @@ export function Mulai({ user }: { user: User }) {
             value={phoneDone}
             max={4}
             label="Langkah selesai"
-            mark={phoneDone > 0 && <CountCheck key={phoneDone} uid={uid} n={phoneDone} />}
+            mark={<CountMark uid={uid} n={phoneDone} />}
           />
         ) : (
           !ob.failed && (
@@ -413,7 +422,7 @@ export function Mulai({ user }: { user: User }) {
               value={deskDone}
               max={3}
               label="Langkah selesai"
-              mark={deskDone > 0 && <CountCheck key={deskDone} uid={uid} n={deskDone} />}
+              mark={<CountMark uid={uid} n={deskDone} />}
             />
           )
         )}

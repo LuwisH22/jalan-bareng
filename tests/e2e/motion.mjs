@@ -559,9 +559,10 @@ try {
     assert.ok(settled <= 300, `the offline step reached opacity 1 after ${Math.round(settled)} ms`);
     assert.equal(await p.locator('.onb-stage').evaluate((el) => getComputedStyle(el).opacity), '1');
     await shot(p, '390-onboarding-offline');
-    // One counter check per count reached (1, 2, 3), each drawn as it first appeared.
+    // The count the page opened at (1) shows its check finished; each count reached by a tap here (2, 3) draws once.
     const checks = (await appeared(p, 'art-check')).filter((a) => a.w === '16');
-    assert.deepEqual(checks.map((c) => c.running > 0), [true, true, true], `counter checks: ${JSON.stringify(checks)}`);
+    assert.deepEqual(checks.map((c) => c.running > 0), [false, true, true], `counter checks: ${JSON.stringify(checks)}`);
+    assert.equal(checks[0].cls.split(' ').includes('draw'), false, 'the arrival count drew');
     await p.waitForTimeout(800);
     const before = { art: (await appeared(p, 'art-check')).length, stages: (await stages(p)).length };
     assert.equal(await runningAnimations(p.locator('main.onb')), 0);
@@ -582,6 +583,11 @@ try {
     assert.equal(big.length, 1, `larger checks: ${big.length}`);
     assert.ok(big[0].running > 0, 'the ready check did not draw');
     assert.equal(big[0].cls.split(' ').includes('draw'), true);
+    // Arriving straight on the ready screen: the count check is static, only the larger check animates.
+    const small = (await appeared(p, 'art-check')).filter((a) => a.w === '16');
+    assert.deepEqual(small.map((c) => [c.running, c.cls.split(' ').includes('draw')]), [[0, false]], 'the count check drew on arrival');
+    const countOffsets = await p.locator('main.onb svg.art-check[width="16"]').evaluate((el) => [...el.querySelectorAll('path')].map((x) => getComputedStyle(x).strokeDashoffset));
+    assert.deepEqual([...new Set(countOffsets)], ['0px']);
     await shot(p, '390-onboarding-ready');
     await stable(p, 'Lanjut');
     await p.waitForTimeout(800);
@@ -627,7 +633,7 @@ try {
   await server.close();
   // Put the demo data back even when a step failed halfway.
   try {
-    execFileSync(process.execPath, ['scripts/seed.mjs'], { stdio: 'inherit' });
+    reseed();
   } catch (e) {
     report(`FAIL reseed after the run: ${String(e?.message).split('\n')[0]}`);
   }
