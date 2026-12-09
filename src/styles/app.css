@@ -959,6 +959,8 @@ input[type='time']:focus-within {
 /* A list or panel swapped by a deliberate choice (day, Semua/Punyaku, Pengeluaran/Anggaran) fades in and rises
    4 px. Keyed on the choice in the component, so a realtime snapshot never replays it. */
 .panel-in { animation: panel-in var(--dur-fast) var(--ease-out) backwards; }
+/* Cara bagi's list sits in .field; its wrapper keeps the field's spacing. */
+.split-panel { display: grid; gap: var(--s1); }
 
 @keyframes panel-in {
   from { opacity: 0; transform: translateY(4px); }

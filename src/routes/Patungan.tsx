@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useBudget, useExpenses, useSettlements } from '../data/hooks';
 import { addBudget, confirmSettlement, deleteBudget, deleteSettlement, recordSettlement } from '../data/contrib';
 import { setFxRate } from '../data/trips';
@@ -10,6 +10,7 @@ import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
+import { SHEET_CLOSE_FALLBACK_MS } from '../ui/Sheet';
 import { AccountReveal, ExpenseDetail } from './ExpenseDetail';
 import { ExpenseShareSheet } from './ExpenseShare';
 import { ExpenseSheet } from './ExpenseSheet';
@@ -289,7 +290,15 @@ export function Patungan() {
   // A snapshot: the version the sheet opened with is what the edit checks against.
   const [editing, setEditing] = useState<WithId<Expense> | 'new' | null>(null);
   const [adding, setAdding] = useState(false);
-  const [scanning, setScanning] = useState(false);
+  // Foto struk: `open` drives its sheet; the flow stays mounted a moment after closing so the sheet can slide
+  // away, and each opening gets a new key, so the next scan starts fresh.
+  const [scan, setScan] = useState<{ key: number; open: boolean } | null>(null);
+  const setScanning = (open: boolean) => setScan((v) => (open ? { key: (v?.key ?? 0) + 1, open } : v && { ...v, open }));
+  useEffect(() => {
+    if (!scan || scan.open) return;
+    const t = setTimeout(() => setScan((v) => (v && !v.open ? null : v)), SHEET_CLOSE_FALLBACK_MS + 100);
+    return () => clearTimeout(t);
+  }, [scan]);
   // After a save: offer the WhatsApp messages of that expense, read live from the saved records.
   type ShareTarget = { id: string; edited: boolean };
   const [offerFor, setOfferFor] = useState<ShareTarget | null>(null);
@@ -397,9 +406,11 @@ export function Patungan() {
           setScanning(true);
         }}
       />
-      {scanning && (
+      {scan && (
         <Suspense fallback={null}>
           <ReceiptFlow
+            key={scan.key}
+            open={scan.open}
             categories={categories}
             defaultCurrency={list[0]?.currency ?? 'IDR'}
             onClose={() => setScanning(false)}

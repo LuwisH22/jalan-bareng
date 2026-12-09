@@ -20,6 +20,7 @@ import type { PayLoadStatus } from '../lib/prep';
 import { safeHttpUrl } from '../lib/links';
 import { todayInTz } from '../lib/time';
 import { explainError, useQueuedWrite, useToast } from '../ui/feedback';
+import { usePanelSwap } from '../ui/motion';
 import { PhotoField, type PhotoValue } from '../ui/PhotoField';
 import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
@@ -141,6 +142,8 @@ function ExpenseForm({
   ];
   const selected = chips.filter((c) => f.members.includes(c.uid));
   const preview = f.mode === 'equal' ? equalPreview(f) : null;
+  // Rata and Pembagian swap the list below; it fades in on a change of mode only, never on typing.
+  const splitPanel = usePanelSwap(f.mode);
   const check = f.mode === 'custom' ? shareCheck(f) : null;
   const mismatch = check ? shareMismatchText(check, f.currency) : null;
 
@@ -270,43 +273,45 @@ function ExpenseForm({
           options={[{ value: 'equal', label: 'Rata' }, { value: 'custom', label: 'Pembagian' }]}
           onChange={setMode}
         />
-        {selected.length === 0 ? (
-          <span className="hint">Pilih member di bawah.</span>
-        ) : f.mode === 'equal' ? (
-          preview ? (
-            <ul className="share-list" aria-label="Bagian tiap member">
-              {selected.map((c) => (
-                <li key={c.uid}>
-                  <span className="grow">{c.name}</span>
-                  <span className="nums">{formatAmount(preview[c.uid] ?? 0, f.currency)}</span>
-                </li>
-              ))}
-            </ul>
+        <div key={splitPanel.key} className={['split-panel', splitPanel.className].filter(Boolean).join(' ')} data-panel="split">
+          {selected.length === 0 ? (
+            <span className="hint">Pilih member di bawah.</span>
+          ) : f.mode === 'equal' ? (
+            preview ? (
+              <ul className="share-list" aria-label="Bagian tiap member">
+                {selected.map((c) => (
+                  <li key={c.uid}>
+                    <span className="grow">{c.name}</span>
+                    <span className="nums">{formatAmount(preview[c.uid] ?? 0, f.currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span className="hint">Isi jumlah untuk melihat bagian tiap member.</span>
+            )
           ) : (
-            <span className="hint">Isi jumlah untuk melihat bagian tiap member.</span>
-          )
-        ) : (
-          <>
-            <ul className="share-list" aria-label="Bagian tiap member">
-              {selected.map((c) => (
-                <li key={c.uid}>
-                  <label className="grow" htmlFor={`share-${c.uid}`}>Bagian {c.name}</label>
-                  <input
-                    id={`share-${c.uid}`}
-                    className="nums share-input"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={f.custom[c.uid] ?? ''}
-                    onChange={(e) => set({ custom: { ...f.custom, [c.uid]: e.target.value } })}
-                  />
-                </li>
-              ))}
-            </ul>
-            <span className={mismatch ? 'error-text' : 'hint'} aria-live="polite">
-              {mismatch ?? (check?.kind === 'ok' ? 'Pas dengan jumlah.' : 'Isi bagian tiap member yang dipilih.')}
-            </span>
-          </>
-        )}
+            <>
+              <ul className="share-list" aria-label="Bagian tiap member">
+                {selected.map((c) => (
+                  <li key={c.uid}>
+                    <label className="grow" htmlFor={`share-${c.uid}`}>Bagian {c.name}</label>
+                    <input
+                      id={`share-${c.uid}`}
+                      className="nums share-input"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={f.custom[c.uid] ?? ''}
+                      onChange={(e) => set({ custom: { ...f.custom, [c.uid]: e.target.value } })}
+                    />
+                  </li>
+                ))}
+              </ul>
+              <span className={mismatch ? 'error-text' : 'hint'} aria-live="polite">
+                {mismatch ?? (check?.kind === 'ok' ? 'Pas dengan jumlah.' : 'Isi bagian tiap member yang dipilih.')}
+              </span>
+            </>
+          )}
+        </div>
       </div>)}
 
       <div className="field">

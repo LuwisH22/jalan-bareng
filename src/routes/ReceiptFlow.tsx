@@ -36,12 +36,15 @@ function scanCurrency(s: FlowState): string {
  * the compressed receipt and the payer's account.
  */
 export default function ReceiptFlow({
+  open,
   categories,
   defaultCurrency,
   onClose,
   onSaved,
   onShare,
 }: {
+  /** False while the sheet slides away after closing; the parent unmounts the flow shortly after. */
+  open: boolean;
   categories: string[];
   defaultCurrency: string;
   onClose: () => void;
@@ -73,6 +76,9 @@ export default function ReceiptFlow({
 
   // Closing the sheet stops a scan in progress, also one whose worker is still loading.
   useEffect(() => () => runs.stop(), [runs]);
+  useEffect(() => {
+    if (!open) runs.stop();
+  }, [open, runs]);
   useEffect(() => () => void (stored && URL.revokeObjectURL(stored.previewUrl)), [stored]);
   // A new step is announced: focus moves to its first line, not left on the button that was pressed.
   useEffect(() => {
@@ -231,7 +237,7 @@ export default function ReceiptFlow({
 
   return (
     <Sheet
-      open
+      open={open}
       title={done ? 'Tersimpan' : TITLES[s.step]}
       onClose={onClose}
       confirmClose={mayClose}

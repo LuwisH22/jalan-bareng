@@ -744,11 +744,66 @@ try {
     assert.equal(await first.inputValue(), 'Es kelapa');
     const box = await rect(form);
     assert.ok(box.bottom <= 844 + 1 && box.top >= 0, `the sheet spans ${box.top}-${box.bottom}`);
+    // Cara bagi: the list under it fades in when the mode changes, not when the form first shows or on typing.
+    const split = form.locator('[data-panel="split"]');
+    assert.equal(await split.evaluate((el) => el.classList.contains('panel-in')), false, 'the split list faded in on first mount');
+    assert.equal(await runningAnimations(split), 0);
+    const mode = form.getByRole('radiogroup', { name: 'Cara bagi' });
+    await mode.getByRole('radio', { name: 'Pembagian' }).click();
+    assert.equal(await split.evaluate((el) => el.classList.contains('panel-in')), true);
+    assert.ok((await runningAnimations(split)) > 0, 'the split list did not fade in on Pembagian');
+    await mode.getByRole('radio', { name: 'Rata' }).click();
+    assert.ok((await runningAnimations(split)) > 0, 'the split list did not fade in on Rata');
+    await settled(split);
+    await first.fill('Es kelapa muda');
+    assert.equal(await runningAnimations(split), 0, 'typing replayed the split fade');
     rec = await timeClose(p, form, () => p.keyboard.press('Escape'));
     assert.ok(rec.closing && rec.maxRunning > 0, `the form sheet closed without its slide: ${JSON.stringify(rec)}`);
     assert.ok(rec.closedAfter <= 260, `the form sheet closed ${Math.round(rec.closedAfter)} ms after Escape`);
     await form.waitFor({ state: 'hidden' });
     assert.equal(await focused(p), 'button "Tambah pengeluaran"', `focus is on ${await focused(p)}`);
+  });
+
+  await step('receipt: Foto struk slides away on Buang and on Tutup, focus goes back, and the next scan starts fresh', async () => {
+    const p = phones.sheet.page;
+    await p.goto(`${bangkok}/patungan`);
+    const fab = p.getByRole('button', { name: 'Tambah pengeluaran', exact: true });
+    const flow = p.getByRole('dialog', { name: 'Foto struk' });
+    const openFlow = async () => {
+      await fab.click();
+      await p.getByRole('dialog', { name: 'Tambah pengeluaran' }).getByRole('button', { name: /Foto struk/ }).click();
+      await flow.waitFor();
+      await flow.getByText('Langkah 1 dari 5').waitFor();
+      await settled(flow);
+    };
+    await openFlow();
+    const thai = flow.getByRole('checkbox', { name: /Struk Thailand/ });
+    assert.equal(await thai.isChecked(), false);
+    await thai.check();
+    // A picked photo is progress: Escape asks first, Buang closes with the slide.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    await flow.locator('[data-testid="receipt-gallery"]').setInputFiles({ name: 'struk.png', mimeType: 'image/png', buffer: png });
+    await flow.getByRole('button', { name: 'Ambil foto' }).waitFor({ state: 'detached' });
+    await p.keyboard.press('Escape');
+    const ask = p.getByRole('alertdialog', { name: 'Buang struk ini?' });
+    await ask.waitFor();
+    let rec = await timeClose(p, flow, () => ask.getByRole('button', { name: 'Buang' }).click());
+    assert.ok(rec.closing && rec.maxRunning > 0, `Foto struk closed without its slide: ${JSON.stringify(rec)}`);
+    assert.ok(rec.closedAfter <= 260, `Foto struk closed ${Math.round(rec.closedAfter)} ms after Buang`);
+    await flow.waitFor({ state: 'hidden' });
+    assert.equal(await focused(p), 'button "Tambah pengeluaran"', `after Buang, focus is on ${await focused(p)}`);
+    // The next scan starts at the photo step with nothing kept: no photo, Thai off.
+    await openFlow();
+    assert.equal(await flow.getByRole('checkbox', { name: /Struk Thailand/ }).isChecked(), false, 'Thai stayed on from the last scan');
+    await flow.getByRole('button', { name: 'Ambil foto' }).waitFor();
+    assert.equal(await p.locator('dialog.sheet[open]').count(), 1, 'more than one sheet open');
+    // Nothing to lose: Tutup closes at once with the slide.
+    rec = await timeClose(p, flow, () => flow.getByRole('button', { name: 'Tutup' }).click());
+    assert.ok(rec.closing && rec.maxRunning > 0 && rec.closedAfter <= 260, `Tutup: ${JSON.stringify(rec)}`);
+    await flow.waitFor({ state: 'hidden' });
+    assert.equal(await focused(p), 'button "Tambah pengeluaran"', `after Tutup, focus is on ${await focused(p)}`);
+    // The flow leaves the page shortly after its slide.
+    await p.waitForFunction(() => !document.querySelector('[data-testid="receipt-gallery"]'), null, { timeout: 2000 });
   });
 
   await step('Review Focus 2: reopening a sheet during its closing slide leaves it open and usable', async () => {
@@ -916,6 +971,14 @@ try {
     assert.ok(rec.closedAfter <= 260, `the sheet closed ${Math.round(rec.closedAfter)} ms after Escape`);
     await sheet.waitFor({ state: 'hidden' });
     assert.equal(await focused(p), 'button "Kegiatan"', `focus is on ${await focused(p)}`);
+    // Cara bagi's list swaps with no fade.
+    await p.goto(`${bangkok}/patungan`);
+    await p.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
+    await p.getByRole('dialog', { name: 'Tambah pengeluaran' }).getByRole('button', { name: /Isi manual/ }).click();
+    const form = p.getByRole('dialog', { name: 'Catat pengeluaran' });
+    await form.waitFor();
+    await form.getByRole('radiogroup', { name: 'Cara bagi' }).getByRole('radio', { name: 'Pembagian' }).click();
+    assert.equal(await form.locator('[data-panel="split"]').evaluate((el) => el.getAnimations().length), 0, 'the split list faded under reduced motion');
     await phones.segStill.ctx.close();
     delete phones.segStill;
   });
