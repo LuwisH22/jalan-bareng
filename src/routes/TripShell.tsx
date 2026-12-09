@@ -9,7 +9,7 @@ import { switchAccount, signOutClean } from '../firebase/session';
 import { CloudOffArt } from '../ui/art';
 import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
-import { useFirstAppearance } from '../ui/motion';
+import { useFirstAppearance, useSlidingMark } from '../ui/motion';
 import { NetworkLine } from '../ui/NetworkLine';
 import { TripDeleting, TripGone } from './DeleteTrip';
 
@@ -95,6 +95,28 @@ const NAV = [
   { to: 'patungan', label: 'Patungan', icon: 'patungan' as const },
 ];
 
+/**
+ * The trip's main menu. The lime behind the active item is one indicator (.nav-ind, decoration only) that slides
+ * to the new item; the route itself changes at once, with no page transition.
+ */
+function BottomNav({ tripId }: { tripId: string }) {
+  const { pathname } = useLocation();
+  const navRef = useRef<HTMLElement>(null);
+  const ind = useRef<HTMLSpanElement>(null);
+  useSlidingMark(navRef, ind, 'a[aria-current="page"]', pathname);
+  return (
+    <nav ref={navRef} className="bottom-nav" aria-label="Menu utama">
+      <span ref={ind} className="nav-ind" aria-hidden="true" />
+      {NAV.map((n) => (
+        <NavLink key={n.label} to={n.to ? `/t/${tripId}/${n.to}` : `/t/${tripId}`} end={n.end}>
+          <Icon name={n.icon} />
+          <span>{n.label}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
 export function TripShell({ user }: { user: User }) {
   const { tripId = '' } = useParams();
   const trip = useTrip(tripId);
@@ -174,14 +196,7 @@ export function TripShell({ user }: { user: User }) {
         </header>
         <NetworkLine status={trip.status} />
         <Outlet />
-        <nav className="bottom-nav" aria-label="Menu utama">
-          {NAV.map((n) => (
-            <NavLink key={n.label} to={n.to ? `/t/${tripId}/${n.to}` : `/t/${tripId}`} end={n.end}>
-              <Icon name={n.icon} />
-              <span>{n.label}</span>
-            </NavLink>
-          ))}
-        </nav>
+        <BottomNav tripId={tripId} />
       </div>
     </Ctx.Provider>
   );

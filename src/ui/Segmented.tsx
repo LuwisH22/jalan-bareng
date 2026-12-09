@@ -1,10 +1,12 @@
 import { useRef, type KeyboardEvent } from 'react';
+import { useSlidingMark } from './motion';
 
 export type SegmentedOption<T extends string> = { value: T; label: string };
 
 /**
  * One choice out of a few, as a radiogroup: Tab reaches the chosen option, arrow keys move and select,
  * the way native radio buttons behave. `value` may be null when nothing is chosen yet.
+ * The green behind the chosen option is one pill (.seg-pill, decoration only) that slides to the new choice.
  */
 export function Segmented<T extends string>({
   label,
@@ -23,6 +25,8 @@ export function Segmented<T extends string>({
   fit?: boolean;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const group = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLSpanElement>(null);
   const checkedIndex = options.findIndex((o) => o.value === value);
   const tabIndexAt = checkedIndex === -1 ? 0 : checkedIndex;
 
@@ -39,8 +43,11 @@ export function Segmented<T extends string>({
     onChange(options[next].value);
   }
 
+  useSlidingMark(group, pill, '[role="radio"][aria-checked="true"]', value);
+
   return (
-    <div className={fit ? 'segmented seg-fit' : 'segmented'} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
+    <div ref={group} className={fit ? 'segmented seg-fit' : 'segmented'} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
+      <span ref={pill} className="seg-pill" aria-hidden="true" />
       {options.map((o, i) => (
         <button
           key={o.value}

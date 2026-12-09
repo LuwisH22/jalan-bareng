@@ -8,6 +8,7 @@ import { balances, convertToIdr, formatAmount, formatRate, parseAmount, parseRat
 import { formatDateShort } from '../lib/time';
 import { StateBlock, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
+import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
 import { AccountReveal, ExpenseDetail } from './ExpenseDetail';
 import { ExpenseShareSheet } from './ExpenseShare';
@@ -283,6 +284,7 @@ export function Patungan() {
   const { tripId, me, nameOf } = useTripCtx();
   const expenses = useExpenses(tripId);
   const [tab, setTab] = useState<'list' | 'budget'>('list');
+  const panel = usePanelSwap(tab);
   const [detailId, setDetailId] = useState<string | null>(null);
   // A snapshot: the version the sheet opened with is what the edit checks against.
   const [editing, setEditing] = useState<WithId<Expense> | 'new' | null>(null);
@@ -333,28 +335,30 @@ export function Patungan() {
         />
       </div>
 
-      {tab === 'list' ? (
-        <section className="section-tight" aria-label="Pengeluaran">
-          <StateBlock status={expenses.status} empty={list.length === 0} emptyText="Belum ada pengeluaran." illustration="receipt">
-            <ul className="rows expense-rows">
-              {list.map((e) => (
-                <li key={e.id}>
-                  <button type="button" className="expense-row" onClick={() => setDetailId(e.id)}>
-                    <Icon name="receipt" size={24} />
-                    <span className="grow">
-                      <span className="expense-title">{e.title}</span>
-                      <span className="small muted">{formatDateShort(e.date)} · {e.payerUid === me.uid ? 'Kamu' : nameOf(e.payerUid)}</span>
-                    </span>
-                    <strong className="nums">{formatAmount(e.amountMinor, e.currency)}</strong>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </StateBlock>
-        </section>
-      ) : (
-        <BudgetSection expenses={list} />
-      )}
+      <div key={panel.key} className={panel.className} data-panel>
+        {tab === 'list' ? (
+          <section className="section-tight" aria-label="Pengeluaran">
+            <StateBlock status={expenses.status} empty={list.length === 0} emptyText="Belum ada pengeluaran." illustration="receipt">
+              <ul className="rows expense-rows">
+                {list.map((e) => (
+                  <li key={e.id}>
+                    <button type="button" className="expense-row" onClick={() => setDetailId(e.id)}>
+                      <Icon name="receipt" size={24} />
+                      <span className="grow">
+                        <span className="expense-title">{e.title}</span>
+                        <span className="small muted">{formatDateShort(e.date)} · {e.payerUid === me.uid ? 'Kamu' : nameOf(e.payerUid)}</span>
+                      </span>
+                      <strong className="nums">{formatAmount(e.amountMinor, e.currency)}</strong>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </StateBlock>
+          </section>
+        ) : (
+          <BudgetSection expenses={list} />
+        )}
+      </div>
 
       <div className="fab-bar">
         <button className="btn btn-primary" aria-label="Tambah pengeluaran" aria-haspopup="dialog" onClick={() => setAdding(true)}>

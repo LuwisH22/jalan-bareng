@@ -247,6 +247,61 @@ const stable = async (page, name) => {
 
 const nav = (page, name) => page.locator('.bottom-nav').getByRole('link', { name, exact: true });
 
+/**
+ * Runs `act` (a key press or a click) and watches the open sheet from inside the page until it is closed:
+ * whether it took `is-closing`, how long after the key or click it lost `open`, and the most animations seen
+ * running on it (backdrop included) meanwhile.
+ */
+async function timeClose(page, dialog, act) {
+  await dialog.evaluate((d) => {
+    const rec = { closing: false, closedAfter: null, maxRunning: 0, t0: null };
+    window.__close = rec;
+    const start = () => (rec.t0 ??= performance.now());
+    document.addEventListener('keydown', start, { capture: true, once: true });
+    document.addEventListener('click', start, { capture: true, once: true });
+    const look = () => {
+      if (d.classList.contains('is-closing')) rec.closing = true;
+      if (rec.t0 !== null && !d.open) {
+        rec.closedAfter ??= performance.now() - rec.t0;
+        return;
+      }
+      if (rec.t0 !== null) rec.maxRunning = Math.max(rec.maxRunning, d.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
+      requestAnimationFrame(look);
+    };
+    new MutationObserver(look).observe(d, { attributes: true, attributeFilter: ['class', 'open'] });
+    requestAnimationFrame(look);
+  });
+  await act();
+  await page.waitForFunction(() => window.__close.closedAfter !== null);
+  return page.evaluate(() => window.__close);
+}
+
+/** The focused element, as role/label/text for messages. */
+const focused = (page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    return el ? `${el.tagName.toLowerCase()} "${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 30)}"` : 'none';
+  });
+
+/** Box of `el` relative to the viewport, from inside the page (getBoundingClientRect). */
+const rect = (locator) => locator.evaluate((el) => el.getBoundingClientRect().toJSON());
+
+/** Asserts the moving mark (pill or nav indicator) covers `target` horizontally, within 1 px. */
+async function assertUnder(mark, target, what) {
+  const m = await rect(mark);
+  const t = await rect(target);
+  assert.ok(Math.abs(m.left - t.left) <= 1, `${what}: mark left ${m.left}, option left ${t.left}`);
+  assert.ok(Math.abs(m.width - t.width) <= 1, `${what}: mark width ${m.width}, option width ${t.width}`);
+}
+
+/** Waits until no transition or animation runs on the element (its own, not the subtree). */
+const settled = (locator) => locator.evaluate((el) => new Promise((r) => {
+  const look = () => (el.getAnimations().some((a) => a.playState === 'running') ? requestAnimationFrame(look) : r());
+  look();
+}));
+
+const bangkok = `${BASE}/t/demo-bangkok`;
+
 // Lombok has no Jadwal items in the seed, so every day of it shows the empty state.
 const emptyJadwal = `${BASE}/t/demo-lombok/jadwal`;
 
@@ -651,6 +706,218 @@ try {
     assert.deepEqual([...new Set(offsets)], ['0px']);
     await ctx.close();
     delete phones.desk;
+  });
+
+  await step('sheet: opened with Enter, Escape slides it away within 260 ms and focus goes back to the opener', async () => {
+    reseed();
+    phones.sheet = await newPhone({ width: 360 });
+    const p = phones.sheet.page;
+    await login(p, 'raka@contoh.test');
+    await p.goto(`${bangkok}/patungan`);
+    const fab = p.getByRole('button', { name: 'Tambah pengeluaran', exact: true });
+    const chooser = p.getByRole('dialog', { name: 'Tambah pengeluaran' });
+    await fab.focus();
+    await p.keyboard.press('Enter');
+    await chooser.waitFor();
+    await settled(chooser);
+    let rec = await timeClose(p, chooser, () => p.keyboard.press('Escape'));
+    assert.ok(rec.closing, 'the sheet closed without its closing state');
+    assert.ok(rec.maxRunning > 0, 'nothing animated while the sheet closed');
+    assert.ok(rec.closedAfter <= 260, `the sheet closed ${Math.round(rec.closedAfter)} ms after Escape`);
+    await chooser.waitFor({ state: 'hidden' });
+    // The closed dialog has no role in the tree any more; find it by its label.
+    const closed = p.locator('dialog.sheet[aria-label="Tambah pengeluaran"]');
+    assert.equal(await closed.evaluate((d) => d.classList.contains('is-closing')), false, 'is-closing stayed on the closed sheet');
+    assert.equal(await focused(p), 'button "Tambah pengeluaran"', `after the chooser, focus is on ${await focused(p)}`);
+
+    // Through to the form: type at 360 px, Escape closes it the same way, focus back on the button that started it.
+    await p.keyboard.press('Enter');
+    await chooser.waitFor();
+    await chooser.getByRole('button', { name: /Isi manual/ }).focus();
+    await p.keyboard.press('Enter');
+    const form = p.getByRole('dialog', { name: 'Catat pengeluaran' });
+    await form.waitFor();
+    await chooser.waitFor({ state: 'hidden' });
+    const first = form.locator('input:not([type]), input[type="text"]').first();
+    await first.click();
+    await p.keyboard.type('Es kelapa');
+    assert.equal(await first.inputValue(), 'Es kelapa');
+    const box = await rect(form);
+    assert.ok(box.bottom <= 844 + 1 && box.top >= 0, `the sheet spans ${box.top}-${box.bottom}`);
+    rec = await timeClose(p, form, () => p.keyboard.press('Escape'));
+    assert.ok(rec.closing && rec.maxRunning > 0, `the form sheet closed without its slide: ${JSON.stringify(rec)}`);
+    assert.ok(rec.closedAfter <= 260, `the form sheet closed ${Math.round(rec.closedAfter)} ms after Escape`);
+    await form.waitFor({ state: 'hidden' });
+    assert.equal(await focused(p), 'button "Tambah pengeluaran"', `focus is on ${await focused(p)}`);
+  });
+
+  await step('Review Focus 2: reopening a sheet during its closing slide leaves it open and usable', async () => {
+    const p = phones.sheet.page;
+    await p.goto(`${bangkok}/jadwal`);
+    const add = p.getByRole('button', { name: 'Kegiatan', exact: true });
+    const sheet = p.getByRole('dialog', { name: 'Kegiatan baru' });
+    await add.click();
+    await sheet.waitFor();
+    await settled(sheet);
+    // Tutup, then the + Kegiatan button again 60 ms later, while the sheet slides away. The page behind a modal
+    // sheet is inert to taps, so the second press is the button's click() (the same React handler).
+    const seen = await p.evaluate(async () => {
+      const d = document.querySelector('dialog.sheet[open]');
+      d.querySelector('button[aria-label="Tutup"]').click();
+      await new Promise((r) => setTimeout(r, 60));
+      const closing = d.classList.contains('is-closing');
+      [...document.querySelectorAll('.fab-bar button')].find((b) => b.textContent.trim() === 'Kegiatan').click();
+      return { closing };
+    });
+    assert.ok(seen.closing, 'the sheet was not closing 60 ms after Tutup');
+    await p.waitForTimeout(500);
+    const d = await sheet.evaluate((el) => ({ open: el.open, closing: el.classList.contains('is-closing'), opacity: getComputedStyle(el).opacity }));
+    assert.deepEqual(d, { open: true, closing: false, opacity: '1' });
+    assert.equal(await sheet.evaluate((el) => el.contains(document.activeElement)), true, `focus is on ${await focused(p)}`);
+    const title = sheet.getByLabel('Kegiatan', { exact: true });
+    await title.focus();
+    assert.equal(await p.evaluate(() => document.activeElement?.id), 'i-title');
+    await title.fill('Sarapan');
+    assert.equal(await title.inputValue(), 'Sarapan');
+    const box = await rect(sheet);
+    assert.ok(box.bottom <= 844 + 1 && box.top >= 0, `the reopened sheet spans ${box.top}-${box.bottom}`);
+    await sheet.getByRole('button', { name: 'Batal' }).click();
+    await sheet.waitFor({ state: 'hidden' });
+    await phones.sheet.ctx.close();
+    delete phones.sheet;
+  });
+
+  await step('segmented: picking another status slides the pill under it; scroll and focus stay', async () => {
+    phones.seg = await newPhone();
+    const p = phones.seg.page;
+    await login(p, 'raka@contoh.test');
+    await p.goto(`${bangkok}/jadwal`);
+    await p.getByRole('button', { name: 'Kegiatan', exact: true }).click();
+    const sheet = p.getByRole('dialog', { name: 'Kegiatan baru' });
+    await sheet.waitFor();
+    await settled(sheet);
+    const group = sheet.getByRole('radiogroup', { name: 'Status' });
+    await group.scrollIntoViewIfNeeded();
+    const pill = group.locator('.seg-pill');
+    assert.equal(await pill.count(), 1, 'no .seg-pill in the radiogroup');
+    assert.equal(await pill.getAttribute('aria-hidden'), 'true');
+    assert.equal(await pill.evaluate((el) => el.tabIndex < 0 && !el.matches('button, a, input, [tabindex]')), true, 'the pill can take focus');
+    await assertUnder(pill, group.getByRole('radio', { name: 'Wacana' }), 'Wacana at rest');
+    const before = { t: await pill.evaluate((el) => getComputedStyle(el).transform), y: await p.evaluate(() => scrollY), body: await sheet.locator('.sheet-body').evaluate((el) => el.scrollTop) };
+    const fix = group.getByRole('radio', { name: 'Fix' });
+    await fix.click();
+    assert.ok((await runningAnimations(pill)) > 0, 'the pill jumped instead of sliding');
+    await settled(pill);
+    assert.notEqual(await pill.evaluate((el) => getComputedStyle(el).transform), before.t, 'the pill transform did not change');
+    await assertUnder(pill, fix, 'Fix');
+    assert.equal(await p.evaluate(() => scrollY), before.y, 'the page scrolled');
+    assert.equal(await sheet.locator('.sheet-body').evaluate((el) => el.scrollTop), before.body, 'the sheet scrolled');
+    assert.equal(await focused(p), 'button "Fix"', `focus is on ${await focused(p)}`);
+    // Keyboard: arrows move the choice and the pill, focus follows the choice as before.
+    await p.keyboard.press('ArrowRight');
+    const batal = group.getByRole('radio', { name: 'Batal' });
+    assert.equal(await batal.getAttribute('aria-checked'), 'true');
+    await settled(pill);
+    await assertUnder(pill, batal, 'Batal');
+    assert.equal(await focused(p), 'button "Batal"', `focus is on ${await focused(p)}`);
+    await p.keyboard.press('ArrowLeft');
+    await settled(pill);
+    await assertUnder(pill, fix, 'Fix again');
+    await shot(p, '390-jadwal-status-pill');
+
+    // Evidence only: the same sheet frozen halfway through its closing slide.
+    if (SHOTS) {
+      await sheet.evaluate((d) => {
+        d.classList.add('is-closing');
+        for (const a of d.getAnimations({ subtree: true })) {
+          a.pause();
+          a.currentTime = 90;
+        }
+      });
+      await shot(p, '390-sheet-mid-close');
+      await sheet.evaluate((d) => d.classList.remove('is-closing'));
+      await settled(sheet);
+    }
+    await sheet.getByRole('button', { name: 'Batal' }).click();
+    await sheet.waitFor({ state: 'hidden' });
+  });
+
+  await step('bottom nav: the indicator slides under the active item, nothing else moves', async () => {
+    const p = phones.seg.page;
+    const ind = p.locator('.bottom-nav .nav-ind');
+    assert.equal(await ind.count(), 1, 'no .nav-ind in the bottom nav');
+    assert.equal(await ind.getAttribute('aria-hidden'), 'true');
+    await assertUnder(ind, nav(p, 'Jadwal'), 'Jadwal at rest');
+    const t = await ind.evaluate((el) => getComputedStyle(el).transform);
+    await nav(p, 'Patungan').click();
+    await p.getByRole('heading', { name: 'Patungan', exact: true }).waitFor();
+    await settled(ind);
+    assert.notEqual(await ind.evaluate((el) => getComputedStyle(el).transform), t, 'the indicator did not move');
+    await assertUnder(ind, nav(p, 'Patungan'), 'Patungan');
+    assert.equal(await runningAnimations(p.locator('main')), 0, 'the page itself animated on a nav change');
+    await nav(p, 'Home').click();
+    await settled(ind);
+    await assertUnder(ind, nav(p, 'Home'), 'Home');
+    // A page outside the nav: no indicator.
+    await p.goto(`${bangkok}/orang`);
+    await p.getByRole('heading', { name: /Orang/ }).first().waitFor();
+    assert.equal(await ind.isVisible(), false, 'the indicator shows with no active nav item');
+  });
+
+  await step('panel: a deliberate choice fades the list in once; a realtime change to it replays nothing', async () => {
+    const p = phones.seg.page;
+    await p.goto(`${bangkok}/patungan`);
+    const panel = p.locator('[data-panel]');
+    await p.getByText('Makan malam Thipsamai').waitFor();
+    assert.equal(await panel.evaluate((el) => el.classList.contains('panel-in')), false, 'the first panel faded in on page load');
+    const tabs = p.getByRole('radiogroup', { name: 'Tampilan Patungan' });
+    const y = await p.evaluate(() => scrollY);
+    await tabs.getByRole('radio', { name: 'Anggaran' }).click();
+    assert.equal(await panel.evaluate((el) => el.classList.contains('panel-in')), true);
+    assert.ok((await runningAnimations(panel)) > 0, 'the budget panel did not fade in');
+    await tabs.getByRole('radio', { name: 'Pengeluaran' }).click();
+    assert.ok((await runningAnimations(panel)) > 0, 'the list did not fade in on the way back');
+    assert.equal(await p.evaluate(() => scrollY), y, 'the page scrolled on a tab change');
+    assert.equal(await focused(p), 'button "Pengeluaran"', `focus is on ${await focused(p)}`);
+    await settled(panel);
+    await panel.evaluate((el) => (el.__mark = true));
+    const res = await fetch(`${FIRESTORE}/v1/projects/demo-jalan-bareng/databases/(default)/documents/trips/demo-bangkok/expenses/seedItems?updateMask.fieldPaths=title`, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { title: { stringValue: 'Makan malam Thipsamai (ubah)' } } }),
+    });
+    assert.ok(res.ok, `expense write: ${res.status}`);
+    await p.getByText('Makan malam Thipsamai (ubah)').waitFor();
+    assert.equal(await panel.evaluate((el) => el.__mark === true), true, 'a snapshot remounted the panel');
+    assert.equal(await runningAnimations(panel), 0, 'a snapshot replayed the fade');
+    assert.equal(await focused(p), 'button "Pengeluaran"', `focus is on ${await focused(p)}`);
+    await phones.seg.ctx.close();
+    delete phones.seg;
+    reseed();
+  });
+
+  await step('reduced motion: a sheet closes at once with nothing animating; the pill moves without a slide', async () => {
+    phones.segStill = await newPhone({ reducedMotion: 'reduce' });
+    const p = phones.segStill.page;
+    await login(p, 'raka@contoh.test');
+    await p.goto(`${bangkok}/jadwal`);
+    await p.getByRole('button', { name: 'Kegiatan', exact: true }).click();
+    const sheet = p.getByRole('dialog', { name: 'Kegiatan baru' });
+    await sheet.waitFor();
+    assert.equal(await runningAnimations(sheet), 0, 'the sheet slid in under reduced motion');
+    const group = sheet.getByRole('radiogroup', { name: 'Status' });
+    const pill = group.locator('.seg-pill');
+    const fix = group.getByRole('radio', { name: 'Fix' });
+    await fix.click();
+    assert.equal(await pill.evaluate((el) => el.getAnimations().length), 0, 'the pill slid under reduced motion');
+    await assertUnder(pill, fix, 'Fix');
+    const rec = await timeClose(p, sheet, () => p.keyboard.press('Escape'));
+    assert.equal(rec.maxRunning, 0, `${rec.maxRunning} animations ran while the sheet closed`);
+    assert.ok(rec.closedAfter <= 260, `the sheet closed ${Math.round(rec.closedAfter)} ms after Escape`);
+    await sheet.waitFor({ state: 'hidden' });
+    assert.equal(await focused(p), 'button "Kegiatan"', `focus is on ${await focused(p)}`);
+    await phones.segStill.ctx.close();
+    delete phones.segStill;
   });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);

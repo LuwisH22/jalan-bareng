@@ -351,7 +351,21 @@ input[type='time']:focus-within {
   background: var(--paper-sunk);
 }
 
-.segmented { display: flex; flex-wrap: nowrap; }
+.segmented { position: relative; display: flex; flex-wrap: nowrap; }
+
+/* The chosen option's green: one pill behind the options that Segmented.tsx moves to the checked radio
+   (transform and width from its measured box) and slides on a new choice. Out of flow, so nothing reflows. */
+.seg-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 11px;
+  background: var(--green);
+  pointer-events: none;
+  transition: transform var(--dur-fast) var(--ease-out), width var(--dur-fast) var(--ease-out);
+}
+.seg-fit .seg-pill { border-radius: 10px; }
+.segmented button { position: relative; }
 
 .seg button,
 .segmented button {
@@ -372,10 +386,11 @@ input[type='time']:focus-within {
 .segmented.seg-fit button { flex: 0 0 auto; padding: 0 var(--s3); border-radius: 10px; white-space: nowrap; }
 
 .seg button:hover,
-.segmented button:hover { background: var(--rule); }
+.segmented button:not([aria-checked='true']):hover { background: var(--rule); }
 
-.seg button[aria-pressed='true'],
-.segmented button[aria-checked='true'] { background: var(--green); color: var(--on-green); }
+.seg button[aria-pressed='true'] { background: var(--green); color: var(--on-green); }
+/* The green itself is the .seg-pill behind it. */
+.segmented button[aria-checked='true'] { color: var(--on-green); }
 
 /* Disabled while a save runs: no opacity, so the chosen option keeps its 8.91:1 label. */
 .seg button:disabled,
@@ -384,8 +399,7 @@ input[type='time']:focus-within {
 .segmented button[aria-checked='true']:disabled { color: var(--on-green); }
 .seg button:disabled:hover,
 .segmented button:disabled:hover { background: transparent; }
-.seg button[aria-pressed='true']:disabled:hover,
-.segmented button[aria-checked='true']:disabled:hover { background: var(--green); }
+.seg button[aria-pressed='true']:disabled:hover { background: var(--green); }
 
 /* Shell ------------------------------------------------------------------ */
 
@@ -532,9 +546,21 @@ input[type='time']:focus-within {
 .bottom-nav a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bottom-nav a:hover { color: var(--ink); background: var(--paper-sunk); }
 
-/* Active tab: the lime pill, ink text (11.87:1). */
+/* Active tab: the lime pill, ink text (11.87:1). The lime is .nav-ind behind the item, which TripShell
+   moves to the active item and slides on a route change (out of flow, so nothing reflows). */
+.bottom-nav a { position: relative; }
 .bottom-nav a[aria-current='page'],
-.bottom-nav a[aria-current='page']:hover { background: var(--lime); color: var(--ink); }
+.bottom-nav a[aria-current='page']:hover { background: transparent; color: var(--ink); }
+
+.nav-ind {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--r-pill);
+  background: var(--lime);
+  pointer-events: none;
+  transition: transform var(--dur-fast) var(--ease-out), width var(--dur-fast) var(--ease-out);
+}
 
 .statusline {
   display: flex;
@@ -930,6 +956,14 @@ input[type='time']:focus-within {
 .status-word.wacana { font-style: italic; font-weight: 600; color: var(--ink-soft); }
 .status-word.batal { color: var(--danger); }
 
+/* A list or panel swapped by a deliberate choice (day, Semua/Punyaku, Pengeluaran/Anggaran) fades in and rises
+   4 px. Keyed on the choice in the component, so a realtime snapshot never replays it. */
+.panel-in { animation: panel-in var(--dur-fast) var(--ease-out) backwards; }
+
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
 /* Sheet (dialog) ----------------------------------------------------------- */
 
 /*
@@ -960,7 +994,23 @@ dialog.sheet[open] {
   from { transform: translateY(32px); opacity: 0; }
 }
 
+/* Closing (Sheet.tsx adds is-closing, then closes the dialog on animationend): slides down and fades,
+   a little faster than it came in. It takes no input meanwhile. */
+dialog.sheet.is-closing {
+  pointer-events: none;
+  animation: sheet-out 180ms var(--ease-in) forwards;
+}
+
+@keyframes sheet-out {
+  to { transform: translateY(32px); opacity: 0; }
+}
+
 dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
+dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) forwards; }
+
+@keyframes fade-out {
+  to { opacity: 0; }
+}
 
 .sheet-head {
   flex: none;
@@ -1029,7 +1079,9 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  dialog.sheet[open] { animation: none; }
+  dialog.sheet[open],
+  dialog.sheet.is-closing,
+  dialog.sheet.is-closing::backdrop { animation: none; }
 }
 
 /* Notices and states --------------------------------------------------------- */
@@ -1410,6 +1462,10 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
   .art.draw *,
   .art-plane.is-flying .a-plane,
   .onb-stage { animation: none !important; }
+  /* The pill and nav indicator jump; a swapped panel just appears. */
+  .seg-pill,
+  .nav-ind { transition: none !important; }
+  .panel-in { animation: none !important; }
 }
 
 /* Rows filtered per item render nothing when none match; this note fills the gap. */

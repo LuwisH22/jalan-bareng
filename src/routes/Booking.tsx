@@ -7,6 +7,7 @@ import { isDriveUrl, mapsHref, safeHttpUrl } from '../lib/links';
 import { formatStub } from '../lib/time';
 import { StateBlock } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
+import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
 import { useTripCtx } from './TripShell';
@@ -129,6 +130,7 @@ export function Booking() {
   const { tripId, isManager, me } = useTripCtx();
   const bookings = useBookings(tripId);
   const [filter, setFilter] = useState<Filter>('semua');
+  const panel = usePanelSwap(filter);
   const [openId, setOpenId] = useState<string | null>(null);
   const all = [...(bookings.data ?? [])].sort((a, b) => (a.startAt?.toMillis() ?? Infinity) - (b.startAt?.toMillis() ?? Infinity));
   // Looked up in the live list, so the sheet follows edits and paid marks and closes if the booking is deleted.
@@ -155,19 +157,21 @@ export function Booking() {
           />
         </div>
       )}
-      <StateBlock
-        status={bookings.status}
-        empty={list.length === 0}
-        emptyText={noneAtAll ? 'Belum ada booking.' : 'Belum ada booking untukmu.'}
-        illustration="ticket"
-        emptyAction={noneAtAll && isManager ? <Link className="btn" to={`/t/${tripId}/persiapan`}>Kelola di Persiapan</Link> : undefined}
-      >
-        <ul className="booking-list">
-          {list.map((b) => (
-            <BookingRow key={b.id} b={b} onOpen={() => setOpenId(b.id)} />
-          ))}
-        </ul>
-      </StateBlock>
+      <div key={panel.key} className={panel.className} data-panel>
+        <StateBlock
+          status={bookings.status}
+          empty={list.length === 0}
+          emptyText={noneAtAll ? 'Belum ada booking.' : 'Belum ada booking untukmu.'}
+          illustration="ticket"
+          emptyAction={noneAtAll && isManager ? <Link className="btn" to={`/t/${tripId}/persiapan`}>Kelola di Persiapan</Link> : undefined}
+        >
+          <ul className="booking-list">
+            {list.map((b) => (
+              <BookingRow key={b.id} b={b} onOpen={() => setOpenId(b.id)} />
+            ))}
+          </ul>
+        </StateBlock>
+      </div>
       <BookingDetail b={open} onClose={() => setOpenId(null)} />
     </main>
   );

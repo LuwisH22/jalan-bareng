@@ -8,6 +8,7 @@ import { orderBetween } from '../lib/order';
 import { dateRange, dayIndex, formatClock, formatDateLong, formatDayChip, MAX_TRIP_DAYS, todayInTz, tzShortLabel, zonedToInstant } from '../lib/time';
 import { StateBlock, useAction, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
+import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
@@ -257,6 +258,8 @@ export function Jadwal() {
   const days = useMemo(() => dateRange(trip.startDate, trip.endDate), [trip.startDate, trip.endDate]);
   const today = todayInTz(new Date(nowMs), trip.tz);
   const day = params.get('hari') && days.includes(params.get('hari')!) ? params.get('hari')! : days.includes(today) ? today : days[0];
+  // The day's list fades in when another day is picked; a snapshot for the same day replays nothing.
+  const panel = usePanelSwap(day);
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [arranging, setArranging] = useState(false);
@@ -324,60 +327,62 @@ export function Jadwal() {
         </p>
       )}
 
-      <StateBlock
-        status={items.status}
-        empty={list.length === 0}
-        emptyText="Belum ada kegiatan di hari ini."
-        illustration="route"
-      >
-        <ol className="timeline">
-          {list.map((i, idx) => {
-            const past = isPast(i);
-            return (
-              <li key={i.id} className={`tl-entry is-${i.status}${past ? ' is-past' : ''}`}>
-                <button type="button" className="tl-row" onClick={() => setOpenId(i.id)}>
-                  <span className="tl-time">
-                    {i.startLocal ? formatClock(i.startLocal) : 'Bebas'}
-                    {i.endLocal && <span className="tl-end">s/d {formatClock(i.endLocal)}</span>}
-                  </span>
-                  <span className="tl-body">
-                    <span className="tl-title">{i.title}</span>
-                    {i.location && <span className="tl-meta">{i.location}</span>}
-                    {i.status !== 'fix' && <span className={`status-word ${i.status}`}>{STATUS_LABEL[i.status]}</span>}
-                  </span>
-                  {past && (
-                    <span className="tl-check" role="img" aria-label="Sudah lewat">
-                      <Icon name="check" size={20} />
+      <div key={panel.key} className={panel.className} data-panel>
+        <StateBlock
+          status={items.status}
+          empty={list.length === 0}
+          emptyText="Belum ada kegiatan di hari ini."
+          illustration="route"
+        >
+          <ol className="timeline">
+            {list.map((i, idx) => {
+              const past = isPast(i);
+              return (
+                <li key={i.id} className={`tl-entry is-${i.status}${past ? ' is-past' : ''}`}>
+                  <button type="button" className="tl-row" onClick={() => setOpenId(i.id)}>
+                    <span className="tl-time">
+                      {i.startLocal ? formatClock(i.startLocal) : 'Bebas'}
+                      {i.endLocal && <span className="tl-end">s/d {formatClock(i.endLocal)}</span>}
                     </span>
+                    <span className="tl-body">
+                      <span className="tl-title">{i.title}</span>
+                      {i.location && <span className="tl-meta">{i.location}</span>}
+                      {i.status !== 'fix' && <span className={`status-word ${i.status}`}>{STATUS_LABEL[i.status]}</span>}
+                    </span>
+                    {past && (
+                      <span className="tl-check" role="img" aria-label="Sudah lewat">
+                        <Icon name="check" size={20} />
+                      </span>
+                    )}
+                  </button>
+                  {arranging && (
+                    <div className="tl-tools">
+                      <button className="icon-btn" disabled={idx === 0 || move.busy} onClick={() => shift(idx, -1)} aria-label={`Naikkan ${i.title}`}>
+                        <Icon name="up" />
+                      </button>
+                      <button className="icon-btn" disabled={idx === list.length - 1 || move.busy} onClick={() => shift(idx, 1)} aria-label={`Turunkan ${i.title}`}>
+                        <Icon name="down" />
+                      </button>
+                      <label className="visually-hidden" htmlFor={`mv-${i.id}`}>Pindahkan {i.title} ke hari</label>
+                      <select
+                        id={`mv-${i.id}`}
+                        value={i.date}
+                        style={{ width: 'auto' }}
+                        onChange={(e) => {
+                          const target = all.filter((x) => x.date === e.target.value);
+                          move.run(i, e.target.value, orderBetween(target.at(-1)?.order ?? null, null));
+                        }}
+                      >
+                        {days.map((d, n) => <option key={d} value={d}>Pindah ke H{n + 1}</option>)}
+                      </select>
+                    </div>
                   )}
-                </button>
-                {arranging && (
-                  <div className="tl-tools">
-                    <button className="icon-btn" disabled={idx === 0 || move.busy} onClick={() => shift(idx, -1)} aria-label={`Naikkan ${i.title}`}>
-                      <Icon name="up" />
-                    </button>
-                    <button className="icon-btn" disabled={idx === list.length - 1 || move.busy} onClick={() => shift(idx, 1)} aria-label={`Turunkan ${i.title}`}>
-                      <Icon name="down" />
-                    </button>
-                    <label className="visually-hidden" htmlFor={`mv-${i.id}`}>Pindahkan {i.title} ke hari</label>
-                    <select
-                      id={`mv-${i.id}`}
-                      value={i.date}
-                      style={{ width: 'auto' }}
-                      onChange={(e) => {
-                        const target = all.filter((x) => x.date === e.target.value);
-                        move.run(i, e.target.value, orderBetween(target.at(-1)?.order ?? null, null));
-                      }}
-                    >
-                      {days.map((d, n) => <option key={d} value={d}>Pindah ke H{n + 1}</option>)}
-                    </select>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </StateBlock>
+                </li>
+              );
+            })}
+          </ol>
+        </StateBlock>
+      </div>
       {move.error && <p className="error-text" role="alert">{move.error}</p>}
 
       {canEdit && (
