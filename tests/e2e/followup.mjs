@@ -208,6 +208,8 @@ async function settle(page) {
   await page.waitForFunction(
     () =>
       !/Memuat|Memeriksa|Mengecek|Membuka halaman|Mengecilkan|Menyiapkan foto/.test(document.body.innerText) &&
+      // A skeleton keeps a hidden Memuat… line, so the text test above waits it out; this says so outright.
+      !document.querySelector('.skel') &&
       // The travel loader is hidden (so absent from innerText) for its first 400 ms; wait it out too.
       !document.querySelector('.travel-loader') &&
       [...document.images].every((i) => i.complete) &&

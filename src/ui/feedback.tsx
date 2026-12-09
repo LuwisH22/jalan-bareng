@@ -161,6 +161,7 @@ export function StateBlock({
   emptyText,
   emptyAction,
   illustration,
+  skeleton,
   error,
   children,
 }: {
@@ -169,10 +170,12 @@ export function StateBlock({
   emptyText: string;
   emptyAction?: ReactNode;
   illustration?: 'ticket' | 'route' | 'receipt';
+  /** Shown instead of the Memuat… line while loading: a `Skeleton` shaped like the content. */
+  skeleton?: ReactNode;
   error?: string;
   children: ReactNode;
 }) {
-  if (status === 'loading') return <p className="loading-line">Memuat…</p>;
+  if (status === 'loading') return skeleton ?? <p className="loading-line">Memuat…</p>;
   if (status === 'denied' || status === 'error') {
     return (
       <div className="empty is-failed">

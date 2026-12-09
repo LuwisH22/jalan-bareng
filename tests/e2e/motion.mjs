@@ -400,6 +400,82 @@ const watchBusy = (page) =>
     new MutationObserver(look).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
   });
 
+/**
+ * Init script for the skeleton steps: each skeleton region (.skel) that enters the page (window.__skel), with
+ * the section it sits in, whether a region above it is aria-busy, its first block's opacity every frame (ms
+ * after it entered), and its box on the first frame that block is fully shown.
+ */
+function skeletonWatch() {
+  window.__skel = [];
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        for (const el of [n, ...n.querySelectorAll('.skel')].filter((x) => x.matches('.skel'))) {
+          const block = el.querySelector('.skeleton');
+          const rec = {
+            section: el.closest('section')?.getAttribute('aria-label') ?? el.closest('section')?.className ?? null,
+            busy: Boolean(el.closest('[aria-busy="true"]')),
+            samples: [],
+            shown: null,
+            gone: null,
+          };
+          window.__skel.push(rec);
+          const t0 = performance.now();
+          const look = () => {
+            const t = performance.now() - t0;
+            if (!el.isConnected) {
+              rec.gone = t;
+              return;
+            }
+            const opacity = block ? Number(getComputedStyle(block).opacity) : null;
+            rec.samples.push([Math.round(t), opacity]);
+            if (opacity === 1 && !rec.shown) rec.shown = el.getBoundingClientRect().toJSON();
+            requestAnimationFrame(look);
+          };
+          look();
+        }
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
+}
+
+/** Writes `count` IDR expenses paid by Raka for Raka and Dewi on the Bangkok trip (REST, as the emulator owner). */
+async function addExpenses(count) {
+  const raka = await uidOf('raka@contoh.test');
+  const dewi = await uidOf('dewi@contoh.test');
+  const date = new Date().toISOString().slice(0, 10);
+  for (let i = 0; i < count; i++) {
+    await patchDoc(`trips/demo-bangkok/expenses/skel${i}`, {
+      title: { stringValue: `Jajan pasar ${i + 1}` },
+      category: { stringValue: 'Makan' },
+      amountMinor: { integerValue: '50000' },
+      currency: { stringValue: 'IDR' },
+      payerUid: { stringValue: raka },
+      participants: { arrayValue: { values: [{ stringValue: raka }, { stringValue: dewi }] } },
+      splitMode: { stringValue: 'equal' },
+      shares: { mapValue: { fields: { [raka]: { integerValue: '25000' }, [dewi]: { integerValue: '25000' } } } },
+      receiptUrl: { stringValue: '' },
+      date: { stringValue: date },
+      createdBy: { stringValue: raka },
+      version: { integerValue: '1' },
+      updatedAt: { timestampValue: new Date().toISOString() },
+      hasReceipt: { booleanValue: false },
+      hasAccount: { booleanValue: false },
+    });
+  }
+}
+
+/** Every Firestore request of the context waits `ms` before it goes out. */
+const slowFirestore = (ctx, ms) =>
+  ctx.route(`${FIRESTORE}/**`, async (route) => {
+    await sleep(ms);
+    await route.continue().catch(() => undefined);
+  });
+
+/** Height of the box's part that is on screen (from its top to its bottom or the viewport's, whichever is first). */
+const onScreen = (box, vh) => Math.max(0, Math.min(box.bottom, vh) - box.top);
+
 /** Waits until the element's scrollTop has held still for 150 ms. */
 const settledScroll = (locator) =>
   locator.evaluate(
@@ -1498,6 +1574,112 @@ try {
     assert.ok(fade <= 140, `the tint took ${Math.round(fade)} ms to fade (${seen.length} frames)`);
     await phones.homeStill.ctx.close();
     delete phones.homeStill;
+    reseed();
+  });
+
+  await step('skeleton: a slow Patungan fades layout-matched blocks in after 200 ms; the list replaces them with nothing animating', async () => {
+    reseed();
+    await addExpenses(12);
+    phones.skel = await newPhone();
+    const { ctx, page: p } = phones.skel;
+    await ctx.addInitScript(skeletonWatch);
+    await login(p, 'raka@contoh.test');
+    await p.goto(bangkok);
+    await p.locator('.status-line').waitFor();
+    // Patungan has not been opened on this phone, so nothing of it is cached: its lists wait for the server.
+    await slowFirestore(ctx, 1500);
+    await nav(p, 'Patungan').click();
+    const section = p.getByRole('region', { name: 'Pengeluaran' });
+    const blocks = section.locator('.skeleton');
+    await blocks.first().waitFor();
+    assert.ok((await blocks.count()) >= 3, `only ${await blocks.count()} skeleton blocks`);
+    await section.locator('.skel[aria-busy="true"]').waitFor();
+    // The region says it is busy, and one hidden line says so in words; the blocks themselves are hidden from screen readers.
+    assert.equal(await section.locator('.skel').getAttribute('aria-busy'), 'true');
+    assert.equal(await section.locator('.skel .visually-hidden').textContent(), 'Memuat…');
+    assert.equal(await section.locator('.skel [aria-hidden="true"] .skeleton').count(), await blocks.count());
+    // The fade itself: opacity from 0, held for a 200 ms delay, over --dur (220 ms); the shimmer loops every 1.4 s.
+    const timing = await blocks.first().evaluate((el) =>
+      el.getAnimations({ subtree: true }).map((a) => ({ name: a.animationName, ...a.effect.getTiming() })).map(({ name, delay, duration, fill, iterations }) => ({ name, delay, duration, fill, iterations: String(iterations) })),
+    );
+    assert.deepEqual(
+      timing.sort((a, b) => (a.name < b.name ? -1 : 1)),
+      [
+        { name: 'skel-in', delay: 200, duration: 220, fill: 'both', iterations: '1' },
+        { name: 'skel-shimmer', delay: 0, duration: 1400, fill: 'none', iterations: 'Infinity' },
+      ],
+      `skeleton block animations: ${JSON.stringify(timing)}`,
+    );
+    await p.waitForFunction(() => window.__skel.some((r) => r.section === 'Pengeluaran' && r.shown));
+    await shot(p, '390-skeleton-patungan');
+    const list = section.locator('.expense-rows');
+    await list.waitFor({ timeout: 20000 });
+    const rec = (await p.evaluate(() => window.__skel)).find((r) => r.section === 'Pengeluaran');
+    assert.ok(rec.busy, 'the skeleton sat in no aria-busy region');
+    // Every frame before 200 ms is transparent (the page is busy mounting Patungan then, so frames near 100 ms
+    // are not guaranteed; at least one past 50 ms is).
+    const early = rec.samples.filter(([t]) => t < 200);
+    assert.ok(early.some(([t]) => t >= 50), `no frame sampled between 50 and 200 ms: ${JSON.stringify(rec.samples.slice(0, 12))}`);
+    assert.ok(early.every(([, o]) => o === 0), `the blocks showed before 200 ms: ${JSON.stringify(early)}`);
+    const full = rec.samples.find(([, o]) => o === 1);
+    assert.ok(full && full[0] <= 500, `the blocks were not fully shown by 500 ms: ${JSON.stringify(rec.samples.filter(([t]) => t <= 560))}`);
+    assert.ok(rec.gone !== null, 'the skeleton stayed after the list arrived');
+    // Data in: the list stands in the skeleton's place with no entrance, and nothing is busy any more.
+    assert.equal(await p.locator('.skeleton').count(), 0);
+    assert.equal(await p.locator('[aria-busy="true"]').count(), 0);
+    assert.equal(await runningAnimations(section), 0);
+    // Layout match: the skeleton covered about as much of the first screen as the loaded list does.
+    const vh = p.viewportSize().height;
+    const loaded = await rect(list);
+    const sk = onScreen(rec.shown, vh);
+    const real = onScreen(loaded, vh);
+    console.log(`  skeleton ${Math.round(rec.shown.top)}+${Math.round(sk)} px on screen, list ${Math.round(loaded.top)}+${Math.round(real)} px`);
+    assert.ok(real > 0 && Math.abs(sk - real) <= real * 0.3, `skeleton ${sk} px on screen against the list's ${real} px`);
+    await settled(list);
+    await shot(p, '390-skeleton-patungan-loaded');
+  });
+
+  await step('skeleton: a cached reload of Patungan never shows the skeleton', async () => {
+    const { ctx, page: p } = phones.skel;
+    await ctx.unrouteAll({ behavior: 'ignoreErrors' });
+    await p.reload();
+    await p.getByRole('region', { name: 'Pengeluaran' }).locator('.expense-rows').waitFor();
+    await sleep(300);
+    const seen = await p.evaluate(() => window.__skel);
+    const shown = seen.filter((r) => r.samples.some(([, o]) => o > 0));
+    assert.deepEqual(shown, [], `a skeleton became visible on a cached reload: ${JSON.stringify(shown.map((r) => ({ section: r.section, samples: r.samples.slice(0, 20) })))}`);
+    console.log(`  ${seen.length} skeleton regions mounted, none visible (longest ${Math.round(Math.max(0, ...seen.map((r) => r.gone ?? 0)))} ms)`);
+    await ctx.close();
+    delete phones.skel;
+  });
+
+  await step('reduced motion: a slow Patungan skeleton still waits 200 ms, then shows static blocks with nothing running', async () => {
+    phones.skelStill = await newPhone({ reducedMotion: 'reduce' });
+    const { ctx, page: p } = phones.skelStill;
+    await ctx.addInitScript(skeletonWatch);
+    await login(p, 'raka@contoh.test');
+    await p.goto(bangkok);
+    await p.locator('.status-line').waitFor();
+    await slowFirestore(ctx, 1500);
+    await nav(p, 'Patungan').click();
+    const section = p.getByRole('region', { name: 'Pengeluaran' });
+    await section.locator('.skeleton').first().waitFor();
+    await p.waitForFunction(() => window.__skel.some((r) => r.section === 'Pengeluaran' && r.shown));
+    const skel = section.locator('.skel');
+    assert.equal(await runningAnimations(skel), 0, 'an animation runs on the skeleton under reduced motion');
+    const shimmer = await section.locator('.skeleton').first().evaluate((el) => {
+      const cs = getComputedStyle(el, '::after');
+      return { name: cs.animationName, display: cs.display };
+    });
+    assert.deepEqual(shimmer, { name: 'none', display: 'none' }, `shimmer under reduced motion: ${JSON.stringify(shimmer)}`);
+    const rec = (await p.evaluate(() => window.__skel)).find((r) => r.section === 'Pengeluaran');
+    assert.ok(rec.samples.filter(([t]) => t < 200).every(([, o]) => o === 0), `shown before 200 ms: ${JSON.stringify(rec.samples.slice(0, 12))}`);
+    // Then at once: the first frame that is not transparent is already fully shown.
+    const first = rec.samples.find(([, o]) => o > 0);
+    assert.equal(first[1], 1, `the blocks faded in under reduced motion: ${JSON.stringify(rec.samples.slice(0, 20))}`);
+    await section.locator('.expense-rows').waitFor({ timeout: 20000 });
+    await ctx.close();
+    delete phones.skelStill;
     reseed();
   });
 } catch (e) {

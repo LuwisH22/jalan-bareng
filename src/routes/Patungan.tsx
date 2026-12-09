@@ -11,6 +11,7 @@ import { Icon } from '../ui/Icon';
 import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
 import { SHEET_CLOSE_FALLBACK_MS } from '../ui/Sheet';
+import { Skeleton } from '../ui/Skeleton';
 import { AccountReveal, ExpenseDetail } from './ExpenseDetail';
 import { ExpenseShareSheet } from './ExpenseShare';
 import { ExpenseSheet } from './ExpenseSheet';
@@ -126,7 +127,8 @@ function SettlementRow({ t, currency, merged, expenses }: { t: Transfer; currenc
   );
 }
 
-function Settlements({ expenses }: { expenses: WithId<Expense>[] }) {
+/** `loading`: the expenses are still on their way, so the balances are not known yet either. */
+function Settlements({ expenses, loading }: { expenses: WithId<Expense>[]; loading: boolean }) {
   const { tripId, trip, me, nameOf } = useTripCtx();
   const settlements = useSettlements(tripId);
   const [inIdr, setInIdr] = useState(false);
@@ -153,7 +155,7 @@ function Settlements({ expenses }: { expenses: WithId<Expense>[] }) {
   return (
     <section className="section settle" aria-labelledby="settle-h">
       <h2 id="settle-h" className="visually-hidden">Siapa transfer ke siapa</h2>
-      <StateBlock status={settlements.status} empty={false} emptyText="">
+      <StateBlock status={loading ? 'loading' : settlements.status} empty={false} emptyText="" skeleton={<Skeleton variant="card" rows={1} />}>
         {!any ? (
           expenses.length > 0 && <p className="muted">Semua sudah impas.</p>
         ) : (
@@ -333,7 +335,7 @@ export function Patungan() {
         </div>
       )}
       <ShareHero expenses={list} loading={expenses.status === 'loading'} />
-      <Settlements expenses={list} />
+      <Settlements expenses={list} loading={expenses.status === 'loading'} />
 
       <div className="section">
         <Segmented
@@ -347,7 +349,13 @@ export function Patungan() {
       <div key={panel.key} className={panel.className} data-panel>
         {tab === 'list' ? (
           <section className="section-tight" aria-label="Pengeluaran">
-            <StateBlock status={expenses.status} empty={list.length === 0} emptyText="Belum ada pengeluaran." illustration="receipt">
+            <StateBlock
+              status={expenses.status}
+              empty={list.length === 0}
+              emptyText="Belum ada pengeluaran."
+              illustration="receipt"
+              skeleton={<Skeleton variant="list" rows={6} />}
+            >
               <ul className="rows expense-rows">
                 {list.map((e) => (
                   <li key={e.id}>

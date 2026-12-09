@@ -10,6 +10,7 @@ import { Icon } from '../ui/Icon';
 import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
+import { Skeleton } from '../ui/Skeleton';
 import { useTripCtx } from './TripShell';
 
 export const BOOKING_TYPE: Record<BookingT['type'], string> = {
@@ -144,7 +145,8 @@ export function Booking() {
       <div className="page-head">
         <h1>Booking</h1>
       </div>
-      {!noneAtAll && (
+      {/* Shown while loading too, so the list below does not jump when the bookings arrive. */}
+      {(!noneAtAll || bookings.status === 'loading') && (
         <div style={{ marginBottom: 'var(--s4)' }}>
           <Segmented
             label="Tampilkan"
@@ -163,6 +165,7 @@ export function Booking() {
           empty={list.length === 0}
           emptyText={noneAtAll ? 'Belum ada booking.' : 'Belum ada booking untukmu.'}
           illustration="ticket"
+          skeleton={<Skeleton variant="card" rows={4} />}
           emptyAction={noneAtAll && isManager ? <Link className="btn" to={`/t/${tripId}/persiapan`}>Kelola di Persiapan</Link> : undefined}
         >
           <ul className="booking-list">

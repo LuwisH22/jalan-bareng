@@ -1219,6 +1219,58 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
   padding: var(--s5) 0;
 }
 
+/* Skeletons -------------------------------------------------------------------
+   Blocks shaped like the rows or cards on their way: the sunk cream on paper. Each block stays
+   transparent for 200 ms and then fades in, so a quick or cached load never flashes them. The
+   shimmer is a light band sliding across (transform only), one pass every 1.4 s. */
+.skel-blocks { display: grid; }
+.skel.is-list .skel-blocks { border-top: 1px solid var(--rule); }
+.skel.is-card .skel-blocks { gap: var(--s3); }
+.skel-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 68px;
+  border-bottom: 1px solid var(--rule);
+}
+.skel-lines { display: grid; flex: 1; gap: var(--s2); min-width: 0; }
+
+.skeleton {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--paper-sunk);
+  animation: skel-in var(--dur) var(--ease-out) 200ms both;
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--paper-raised) 70%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: skel-shimmer 1.4s linear infinite;
+}
+.skel-lead { flex: none; width: 24px; height: 24px; }
+.skel-line { height: 16px; width: 70%; }
+.skel-line.is-short { height: 12px; width: 40%; }
+.skel-end { flex: none; width: 72px; height: 16px; }
+/* A booking ticket by default; a transfer row in Siapa transfer ke siapa. */
+.skel-card { height: 106px; border-radius: var(--r-card); }
+.settle .skel { margin-bottom: var(--s2); }
+.settle .skel-card { height: 58px; }
+/* Home: the cover (its photo adds about 220 px), then the meetup and status cards. */
+.home-skel { margin-top: var(--s2); }
+.home-skel .skel-card { height: 112px; }
+.home-skel .skel-card:first-child { height: 160px; }
+.home-skel.has-photo .skel-card:first-child { height: 380px; }
+@keyframes skel-in {
+  from { opacity: 0; }
+}
+@keyframes skel-shimmer {
+  to { transform: translateX(100%); }
+}
+
 /* Travel loader --------------------------------------------------------------
    The group sits a third of the way down the free space, centred. It keeps its
    place while hidden (the first 400 ms), so nothing jumps when it appears. */
@@ -1533,6 +1585,13 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
      as a still colour for 560 ms and then a plain fade over the last 140 ms (--dur-fast); nothing moves. */
   .reveal,
   .phase-in { animation: none !important; }
+  /* Skeletons: no shimmer, a still tint. The blocks still wait 200 ms (so a quick load shows nothing), then
+     appear at once: the blanket reset shortens the fade, never the delay, and the keyframes only hold the
+     start, so the blocks end at their own opacity 1. */
+  .skeleton::after {
+    animation: none !important;
+    display: none;
+  }
   .status-line.just-saved { animation: just-saved-still 700ms linear !important; }
 }
 @keyframes just-saved-still {

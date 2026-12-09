@@ -7,6 +7,7 @@ import type { Trip, UserProfile, WithId } from '../data/types';
 import { formatDateShort } from '../lib/time';
 import { Avatar } from '../ui/Avatar';
 import { StateBlock, useAction, useToast } from '../ui/feedback';
+import { Skeleton } from '../ui/Skeleton';
 import { DeleteTripSheet } from './DeleteTrip';
 import { AccountMenu } from './TripShell';
 
@@ -134,7 +135,7 @@ function AdminPage({ user }: { user: User }) {
         <section className="section" aria-labelledby="adm-acc-h">
           <h2 id="adm-acc-h">Akun</h2>
           <p className="hint prep-admin-hint">Admin bisa membuat trip. Member hanya ikut trip yang mengundangnya.</p>
-          <StateBlock status={accountsStatus} empty={accounts.length === 0} emptyText="Belum ada akun.">
+          <StateBlock status={accountsStatus} empty={accounts.length === 0} emptyText="Belum ada akun." skeleton={<Skeleton variant="list" rows={4} />}>
             <ul className="rows">
               {accounts.map((a) => <AccountRow key={a.uid} a={a} me={user.uid} />)}
             </ul>
@@ -143,7 +144,7 @@ function AdminPage({ user }: { user: User }) {
 
         <section className="section" aria-labelledby="adm-trip-h">
           <h2 id="adm-trip-h">Trip</h2>
-          <StateBlock status={trips.status} empty={tripList.length === 0} emptyText="Belum ada trip.">
+          <StateBlock status={trips.status} empty={tripList.length === 0} emptyText="Belum ada trip." skeleton={<Skeleton variant="list" rows={3} />}>
             <ul className="rows">
               {tripList.map((t) => <TripRow key={t.id} t={t} onDelete={() => setDeleting(t)} />)}
             </ul>

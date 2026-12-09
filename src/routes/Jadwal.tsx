@@ -11,6 +11,7 @@ import { Icon } from '../ui/Icon';
 import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
+import { Skeleton } from '../ui/Skeleton';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
 import { useNow } from '../ui/useNow';
 import { useTripCtx } from './TripShell';
@@ -335,6 +336,7 @@ export function Jadwal() {
           empty={list.length === 0}
           emptyText="Belum ada kegiatan di hari ini."
           illustration="route"
+          skeleton={<Skeleton variant="list" rows={4} />}
         >
           <ol className="timeline">
             {list.map((i, idx) => {

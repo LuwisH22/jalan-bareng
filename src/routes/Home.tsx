@@ -26,6 +26,7 @@ import { Icon } from '../ui/Icon';
 import { useFirstAppearance, usePanelSwap } from '../ui/motion';
 import { Progress } from '../ui/Progress';
 import { Segmented } from '../ui/Segmented';
+import { Skeleton } from '../ui/Skeleton';
 import { useNow } from '../ui/useNow';
 import { useOnline } from '../ui/useOnline';
 import { ExtraCountdownList, shortRemaining } from './ExtraCountdowns';
@@ -361,9 +362,13 @@ export function Home() {
   const prep = prepStatus(trip, bookings.data, members.map((m) => m.uid));
   const gate = gateAction(prep, bookings.status, online, { phase, serverWaitOver });
   if (gate === 'loading') {
+    // The cover (taller with its photo) and the two cards under it, as Home will lay them out.
+    const photo = Boolean(trip.coverPhoto || safeHttpUrl(trip.cover?.url));
     return (
-      <main className="app-main">
-        <p className="loading-line">Memuat…</p>
+      <main className="app-main" style={{ paddingTop: 0 }}>
+        <div className={photo ? 'home-skel has-photo' : 'home-skel'}>
+          <Skeleton variant="card" rows={3} />
+        </div>
       </main>
     );
   }
