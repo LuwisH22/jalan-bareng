@@ -30,6 +30,7 @@ import {
 import type { PushSupport } from '../push/support';
 import { useAction, useToast } from '../ui/feedback';
 import { CheckDraw } from '../ui/art';
+import { Icon } from '../ui/Icon';
 import { useFirstAppearance } from '../ui/motion';
 import { Progress } from '../ui/Progress';
 import { TravelLoader } from '../ui/TravelLoader';
@@ -244,15 +245,33 @@ function InstallGuide({ platform, onCopyLink }: { platform: InstallPlatform; onC
     );
   }
   if (platform === 'ios') {
+    // Each step shows the Safari control to look for, drawn as Safari draws it, so the tile matches the screen.
     return (
-      <>
-        <ol className="onb-list">
-          <li>Di Safari, ketuk Bagikan.</li>
-          <li>Pilih Tambah ke Layar Utama, lalu Tambah.</li>
-          <li>{OPEN_FROM_ICON}</li>
-        </ol>
-        <p className="small muted">Di aplikasinya, mungkin kamu perlu masuk lagi.</p>
-      </>
+      <ol className="ios-steps">
+        <li>
+          <span className="ios-control" aria-hidden="true"><Icon name="share" size={22} /></span>
+          <span className="ios-step-text">
+            <strong>Ketuk Bagikan</strong>
+            <span className="small muted">
+              Di bilah Safari. Tidak terlihat? Ketuk <span className="ios-dots" aria-hidden="true">•••</span><span className="visually-hidden">tombol tiga titik</span> dulu.
+            </span>
+          </span>
+        </li>
+        <li>
+          <span className="ios-control" aria-hidden="true"><Icon name="addSquare" size={22} /></span>
+          <span className="ios-step-text">
+            <strong>Tambah ke Layar Utama</strong>
+            <span className="small muted">Kalau ada Buka sebagai App Web, biarkan aktif. Lalu ketuk Tambah.</span>
+          </span>
+        </li>
+        <li>
+          <img className="ios-app-icon" src="/icon-192.png" alt="" width={44} height={44} />
+          <span className="ios-step-text">
+            <strong>Buka dari ikon Jalan Bareng</strong>
+            <span className="small muted">Di aplikasinya, mungkin kamu perlu masuk lagi.</span>
+          </span>
+        </li>
+      </ol>
     );
   }
   if (canPrompt) {

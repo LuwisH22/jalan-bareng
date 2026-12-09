@@ -1781,6 +1781,21 @@ select { max-width: 100%; }
 .onb-step[data-done] .onb-state { color: var(--green); }
 .onb-step[data-done] .onb-num { background: var(--green); color: var(--on-green); }
 .onb-list { display: grid; gap: var(--s2); margin: 0; padding-left: 22px; }
+
+/* iPhone install: one row per step, led by the Safari control to tap (lime, like a highlighted button). */
+.ios-steps { display: grid; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.ios-steps > li { display: grid; grid-template-columns: 44px 1fr; gap: var(--s3); align-items: center; }
+.ios-control {
+  display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: var(--r-md); background: var(--lime); color: var(--green);
+  box-shadow: 0 0 0 2px var(--paper-raised), 0 0 0 4px var(--green);
+}
+.ios-app-icon { width: 44px; height: 44px; border-radius: 10px; display: block; }
+.ios-step-text { display: grid; gap: 2px; min-width: 0; }
+.ios-dots {
+  display: inline-block; padding: 0 6px; border-radius: var(--r-pill);
+  background: var(--paper-sunk); color: var(--ink); font-weight: 700; letter-spacing: 1px;
+}
 .onb-ready { font-size: 18px; }
 
 /* A step enters from the right; the one it replaces is simply gone (no exit). */

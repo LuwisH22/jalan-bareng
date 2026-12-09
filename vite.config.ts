@@ -31,6 +31,7 @@ export default defineConfig({
           '**/*latin-ext*',
           '**/apple-touch-icon.png',
           '**/icon-512.png',
+          '**/icon-maskable-512.png',
           'ocr/**',
           'assets/ocr-*',
         ],

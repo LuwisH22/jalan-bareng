@@ -35,6 +35,9 @@ const PATHS = {
   shield: 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z',
   archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
   photo: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 9.5h.01',
+  // Safari's own glyphs, so the install steps match the controls on screen.
+  share: 'M8.5 9.5H7a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-9.5a1 1 0 0 0-1-1h-1.5M12 3v11M8.5 6.5L12 3l3.5 3.5',
+  addSquare: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 8v8M8 12h8',
 } satisfies Record<string, string>;
 
 export type IconName = keyof typeof PATHS;

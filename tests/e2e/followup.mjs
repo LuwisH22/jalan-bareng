@@ -360,9 +360,20 @@ try {
     const main = p.page.locator('main.onb[data-step="install"]');
     await main.waitFor();
     assert.equal(await main.getAttribute('data-platform'), 'ios');
-    await p.page.getByText('Di Safari, ketuk Bagikan.').waitFor();
-    await p.page.getByText('Pilih Tambah ke Layar Utama, lalu Tambah.').waitFor();
-    await p.page.getByText('Buka Jalan Bareng dari ikonnya di layar utama.').waitFor();
+    const steps = main.locator('ol.ios-steps > li');
+    assert.equal(await steps.count(), 3);
+    await steps.nth(0).getByText('Ketuk Bagikan').waitFor();
+    await steps.nth(0).getByText('•••').waitFor();
+    await steps.nth(1).getByText('Tambah ke Layar Utama').waitFor();
+    await steps.nth(1).getByText(/Buka sebagai App Web/).waitFor();
+    await steps.nth(2).getByText('Buka dari ikon Jalan Bareng').waitFor();
+    // The last step shows the real app icon, loaded from the same file the manifest names.
+    const icon = steps.nth(2).locator('img.ios-app-icon');
+    assert.equal(await icon.getAttribute('src'), '/icon-192.png');
+    assert.ok(await icon.evaluate((img) => img.complete && img.naturalWidth === 192), 'app icon loads');
+    // Every row fits the 360px card: no step text is pushed past the right edge.
+    const overflow = await main.evaluate((m) => [...m.querySelectorAll('.ios-steps *')].some((e) => e.getBoundingClientRect().right > innerWidth));
+    assert.equal(overflow, false);
     await shot(p.page, '360-onboarding-tab-iphone');
     await p.ctx.close();
   });
