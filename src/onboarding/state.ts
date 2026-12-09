@@ -65,13 +65,38 @@ export function onboardingState(i: OnboardingInput): OnboardingState {
  * profile listener at once, before the server answers: a snapshot that is only local ('pending' or
  * 'cache') and has no channel says nothing about the saved channel, so it does not count yet.
  */
-export function onboardingChecking(i: {
+export function onboardingChecking(i: ReadinessInput): boolean {
+  if (onboardingFailed(i.profileStatus)) return false;
+  return profilePending(i) || i.deviceRegistered === null;
+}
+
+type ReadinessInput = {
   profileStatus: SnapStatus;
   channel: NotifyChannel | undefined;
   deviceRegistered: boolean | null;
-}): boolean {
+};
+
+function profilePending(i: ReadinessInput): boolean {
   const localOnly = (i.profileStatus === 'pending' || i.profileStatus === 'cache') && i.channel === undefined;
-  return i.profileStatus === 'loading' || localOnly || i.deviceRegistered === null;
+  return i.profileStatus === 'loading' || localOnly;
+}
+
+/**
+ * The profile read itself failed (no permission, or another error), so nothing can be decided and
+ * the page must not fall through to the channel step as if the profile were empty. A cached profile
+ * is not a failure: a set-up phone opening offline still goes straight in.
+ */
+export function onboardingFailed(profileStatus: SnapStatus): boolean {
+  return profileStatus === 'error' || profileStatus === 'denied';
+}
+
+export type ReadinessPart = 'account' | 'device' | null;
+
+/** Which part of the check is still pending, for the loader's status line. */
+export function readinessPart(i: ReadinessInput): ReadinessPart {
+  if (profilePending(i)) return 'account';
+  if (i.deviceRegistered === null) return 'device';
+  return null;
 }
 
 /**

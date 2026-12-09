@@ -207,7 +207,7 @@ async function restFromPage(page, method, path, body) {
 async function settle(page) {
   await page.waitForFunction(
     () =>
-      !/Memuat|Memeriksa|Mengecilkan|Menyiapkan foto/.test(document.body.innerText) &&
+      !/Memuat|Memeriksa|Mengecek|Membuka halaman|Mengecilkan|Menyiapkan foto/.test(document.body.innerText) &&
       [...document.images].every((i) => i.complete) &&
       !document.querySelector('.toast'),
     undefined,

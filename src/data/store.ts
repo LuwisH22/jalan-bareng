@@ -8,7 +8,7 @@ import {
 } from 'firebase/firestore';
 
 export type SnapStatus = 'loading' | 'live' | 'cache' | 'pending' | 'denied' | 'error';
-export type Snap<T> = { data: T | undefined; status: SnapStatus; error?: string };
+export type Snap<T> = { data: T | undefined; status: SnapStatus; error?: string; code?: string };
 
 type Source = Query | DocumentReference;
 type Entry = {
@@ -47,7 +47,7 @@ function start(key: string, entry: Entry, make: () => Source) {
     publish(entry, { data: read(source, s), status });
   };
   const onError = (e: { code?: string; message: string }) => {
-    publish(entry, { data: entry.snap.data, status: e.code === 'permission-denied' ? 'denied' : 'error', error: e.message });
+    publish(entry, { data: entry.snap.data, status: e.code === 'permission-denied' ? 'denied' : 'error', error: e.message, code: e.code });
     entry.unsub = null;
     if (entry.listeners.size === 0) entries.delete(key);
   };
@@ -72,6 +72,12 @@ function subscribe(key: string, make: () => Source, listener: () => void): () =>
   return () => {
     e.listeners.delete(listener);
     if (e.listeners.size > 0) return;
+    // A listener that already failed has nothing to keep alive: drop it now, so the next page to ask
+    // (after a Coba lagi on another key, say) starts a fresh read instead of inheriting the old denial.
+    if (!e.unsub) {
+      if (entries.get(key) === e) entries.delete(key);
+      return;
+    }
     e.stopTimer = setTimeout(() => {
       if (e.listeners.size > 0) return;
       e.unsub?.();

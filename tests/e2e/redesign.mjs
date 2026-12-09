@@ -218,7 +218,7 @@ async function noControls(scope, what) {
 async function settle(page) {
   await page.waitForFunction(
     () =>
-      !/Memuat|Memeriksa|Mengecilkan/.test(document.body.innerText) &&
+      !/Memuat|Memeriksa|Mengecek|Membuka halaman|Mengecilkan/.test(document.body.innerText) &&
       [...document.images].every((i) => i.complete) &&
       !document.querySelector('.toast'),
     undefined,

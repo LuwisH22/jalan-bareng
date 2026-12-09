@@ -1,11 +1,13 @@
 // Motion walkthrough against the local emulators, driving the installed Microsoft Edge with phone contexts
 // (Android or iPhone user agents, installed-app emulation as in followup.mjs). Checks what the motion pass
 // promises: drawings that play once and then rest, and still drawings under prefers-reduced-motion.
+// The travel loader steps slow, hold or block the Firestore emulator per phone (context.route), and the
+// failed-check step briefly loads emulator rules that deny reading the profile, restoring firestore.rules after.
 // Prints one PASS/FAIL line per step. Screenshots are saved only when MOTION_SHOTS names a folder.
 // Prereq: emulators running (npm run emulators). Run: npm run test:motion
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { useEmulatorEnv } from './emulator-env.mjs';
@@ -22,6 +24,8 @@ const UA = {
 };
 const results = [];
 const phones = {};
+const FIRESTORE = 'http://127.0.0.1:8080';
+const RULES = readFileSync('firestore.rules', 'utf8');
 
 useEmulatorEnv();
 execFileSync(process.execPath, ['scripts/seed.mjs'], { stdio: 'inherit' });
@@ -36,6 +40,8 @@ function report(line) {
 }
 
 async function step(name, fn) {
+  // MOTION_ONLY=<regex> runs just the matching steps (each must then stand on its own).
+  if (process.env.MOTION_ONLY && !new RegExp(process.env.MOTION_ONLY).test(name)) return;
   const t = Date.now();
   try {
     await fn();
@@ -83,6 +89,36 @@ function phoneInit({ standalone }) {
       }
     }
   }).observe(document, { childList: true, subtree: true });
+
+  // The travel loader: each one that became visible (computed visibility and opacity), how long after it
+  // entered the page and with what text; and every data-step /mulai showed, in order, with the time.
+  window.__loader = { seen: [], steps: [] };
+  let polling = false;
+  const check = () => {
+    for (const el of document.querySelectorAll('.travel-loader')) {
+      el.__in ??= performance.now();
+      const cs = getComputedStyle(el);
+      if (!el.__seen && cs.visibility === 'visible' && Number(cs.opacity) > 0) {
+        el.__seen = true;
+        window.__loader.seen.push({ after: performance.now() - el.__in, text: el.textContent });
+      }
+    }
+    const step = document.querySelector('main.onb')?.dataset.step;
+    if (step && window.__loader.steps.at(-1)?.step !== step) window.__loader.steps.push({ step, at: Date.now() });
+  };
+  // Opacity eases in after the phase flips, so keep looking each frame while a loader is mounted.
+  const poll = () => {
+    check();
+    if (document.querySelector('.travel-loader')) requestAnimationFrame(poll);
+    else polling = false;
+  };
+  new MutationObserver(() => {
+    check();
+    if (!polling && document.querySelector('.travel-loader')) {
+      polling = true;
+      requestAnimationFrame(poll);
+    }
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-phase', 'data-step'] });
 }
 
 /**
@@ -108,11 +144,16 @@ async function newPhone({ ua = UA.android, standalone = true, width = 390, reduc
   return { ctx, page };
 }
 
-async function login(page, email) {
+/** Signs in and stops there; the app then takes the phone to /mulai on its own. */
+async function signIn(page, email) {
   await page.goto(`${BASE}/masuk`);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Kata sandi').fill(PASSWORD);
   await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+}
+
+async function login(page, email) {
+  await signIn(page, email);
   await onboard(page);
   await page.getByRole('heading', { name: 'Trip kamu' }).or(page.locator('#trip-title')).first().waitFor();
 }
@@ -126,6 +167,20 @@ async function runningAnimations(locator) {
 async function appeared(page, cls) {
   return page.evaluate((c) => window.__art.filter((a) => a.cls.split(' ').includes(c)), cls);
 }
+
+/** Replaces the emulator's rules (the file on disk is never touched). */
+async function loadRules(content) {
+  const res = await fetch(`${FIRESTORE}/emulator/v1/projects/demo-jalan-bareng:securityRules`, {
+    method: 'PUT',
+    body: JSON.stringify({ rules: { files: [{ content }] } }),
+  });
+  if (!res.ok) throw new Error(`loading rules: ${res.status} ${await res.text()}`);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const loaderSeen = (page) => page.evaluate(() => window.__loader.seen);
+const stepsShown = (page) => page.evaluate(() => window.__loader.steps);
+const onbStep = (page) => page.locator('main.onb[data-step]');
 
 const nav = (page, name) => page.locator('.bottom-nav').getByRole('link', { name, exact: true });
 
@@ -186,23 +241,205 @@ try {
     assert.deepEqual([...new Set(offsets)], ['0px'], `stroke-dashoffset values: ${offsets.join(', ')}`);
     await shot(p, '390-jadwal-empty-reduced');
   });
-  await step('reduced motion: a flying plane stays parked mid-route', async () => {
-    // No screen flies the plane yet, so this places the loader's markup (classes from PlaneRoute) on a page.
-    const place = (page) =>
-      page.evaluate(() => {
-        document.querySelector('#fly-probe')?.remove();
-        document.body.insertAdjacentHTML(
-          'beforeend',
-          '<svg id="fly-probe" class="art art-plane is-flying" width="128" height="96" viewBox="0 0 128 96"><g class="a-plane"><path d="M53 36H75"/></g></svg>',
-        );
-      });
-    const plane = (page) => page.locator('#fly-probe .a-plane');
-    await place(phones.raka.page);
-    assert.ok((await runningAnimations(plane(phones.raka.page))) > 0, 'the plane does not fly with motion allowed');
-    await place(phones.still.page);
-    const still = plane(phones.still.page);
-    assert.equal(await still.evaluate((el) => el.getAnimations().length), 0, 'the plane animates under reduced motion');
-    assert.deepEqual(await still.evaluate((el) => [getComputedStyle(el).transform, getComputedStyle(el).opacity]), ['none', '1']);
+  await step('loader: a quick check never shows the loader in its first 400 ms', async () => {
+    phones.quick = await newPhone();
+    const p = phones.quick.page;
+    await signIn(p, 'dewi@contoh.test');
+    const clicked = Date.now();
+    await onbStep(p).waitFor();
+    const took = (await stepsShown(p))[0].at - clicked;
+    const seen = await loaderSeen(p);
+    for (const s of seen) assert.ok(s.after >= 380, `a loader showed ${Math.round(s.after)} ms after it mounted: ${s.text}`);
+    if (took < 400) assert.equal(seen.length, 0, `the step came in ${took} ms but a loader flashed: ${seen.map((s) => s.text)}`);
+    console.log(`  quick: the first step showed ${took} ms after Masuk; loaders seen: ${seen.length}`);
+    await phones.quick.ctx.close();
+    delete phones.quick;
+  });
+
+  await step('loader: a slow check flies the plane with the real status, and the step follows the data at once', async () => {
+    phones.slow = await newPhone({ width: 360 });
+    const { ctx, page: p } = phones.slow;
+    await signIn(p, 'dewi@contoh.test');
+    await onbStep(p).waitFor();
+    // When bytes from the emulator reach the browser, from its own network events (the SDK streams over fetch).
+    const cdp = await ctx.newCDPSession(p);
+    await cdp.send('Network.enable');
+    const fsRequests = new Set();
+    const arrivals = [];
+    cdp.on('Network.requestWillBeSent', (e) => e.request.url.startsWith(FIRESTORE) && fsRequests.add(e.requestId));
+    cdp.on('Network.dataReceived', (e) => fsRequests.has(e.requestId) && arrivals.push(Date.now()));
+    const released = [];
+    await ctx.route(`${FIRESTORE}/**`, async (route) => {
+      await sleep(3000);
+      released.push(Date.now());
+      await route.continue().catch(() => undefined);
+    });
+    const reloaded = Date.now();
+    await p.reload();
+    const loader = p.locator('main.onb .travel-loader[data-phase="shown"]');
+    await loader.waitFor({ timeout: 10000 });
+    assert.match(await loader.locator('.travel-loader-line').textContent(), /^Mengecek (akun|perangkat)…$/);
+    assert.ok((await runningAnimations(loader.locator('.a-plane'))) > 0, 'the plane does not fly');
+    assert.equal(await p.getByRole('heading', { name: 'Siapkan HP ini' }).count(), 1);
+    assert.equal(await p.getByRole('button', { name: 'Coba lagi' }).count(), 0, 'Coba lagi before the 12 s stall');
+    await shot(p, '360-loader');
+    await onbStep(p).waitFor({ timeout: 30000 });
+    const stepAt = (await stepsShown(p))[0].at;
+    assert.ok(released.some((t) => t <= stepAt) && stepAt - reloaded >= 3000, 'the step came before any delayed response');
+    // The step follows the response that answered the check, not the plane's loop.
+    const arrived = arrivals.filter((t) => t <= stepAt);
+    assert.ok(arrived.length > 0, 'no Firestore response reached the page before the step');
+    const lag = stepAt - arrived.at(-1);
+    assert.ok(lag < 500, `the step came ${lag} ms after the last delayed response reached the page`);
+    assert.equal(await p.locator('.travel-loader').count(), 0, 'the loader stays after the step');
+    console.log(`  slow: step ${stepAt - reloaded} ms after reload, ${lag} ms after the last delayed response reached the page`);
+    await ctx.close();
+    delete phones.slow;
+  });
+
+  await step('loader: a stalled check says the connection is slow and offers Coba lagi; the step follows once it answers', async () => {
+    phones.stall = await newPhone();
+    const { ctx, page: p } = phones.stall;
+    await signIn(p, 'dewi@contoh.test');
+    await onbStep(p).waitFor();
+    let open;
+    const gate = new Promise((r) => (open = r));
+    await ctx.route(`${FIRESTORE}/**`, async (route) => {
+      await gate;
+      await route.continue().catch(() => undefined);
+    });
+    const reloaded = Date.now();
+    await p.reload();
+    const loader = p.locator('main.onb .travel-loader');
+    await loader.getByText('Koneksi lambat. Masih mengecek…', { exact: true }).waitFor({ timeout: 20000 });
+    const slowAfter = Date.now() - reloaded;
+    assert.ok(slowAfter >= 12000, `the slow line came after ${slowAfter} ms`);
+    await loader.getByRole('button', { name: 'Coba lagi' }).waitFor();
+    assert.equal(await loader.getAttribute('data-phase'), 'slow');
+    assert.ok((await runningAnimations(loader.locator('.a-plane'))) > 0, 'the plane stopped while still checking');
+    await sleep(Math.max(0, 13000 - (Date.now() - reloaded)));
+    open();
+    await onbStep(p).waitFor({ timeout: 30000 });
+    assert.equal(await p.locator('.travel-loader').count(), 0);
+    await ctx.close();
+    delete phones.stall;
+  });
+
+  await step('readiness: a failed profile read shows the reason and Coba lagi, never the channel step', async () => {
+    const denyProfile = RULES.replace('allow read, delete: if signedIn() && me() == userId;', 'allow delete: if signedIn() && me() == userId;');
+    assert.notEqual(denyProfile, RULES, 'the profile read rule moved; update this step');
+    phones.failed = await newPhone();
+    const p = phones.failed.page;
+    const failedLoader = p.locator('.travel-loader[data-phase="failed"]');
+    const retry = p.getByRole('button', { name: 'Coba lagi' });
+    try {
+      // The guard on the home page, straight after signing in. Bima chose Keduanya, so the channel step must never show.
+      await loadRules(denyProfile);
+      await signIn(p, 'keduanya@contoh.test');
+      await failedLoader.waitFor();
+      assert.equal(await failedLoader.locator('.travel-loader-line').textContent(), 'Kamu tidak punya izin untuk perubahan ini.');
+      await retry.waitFor();
+      assert.equal(await runningAnimations(failedLoader.locator('.a-plane')), 0, 'the plane flies on a failed check');
+      await shot(p, '390-loader-failed');
+      await sleep(1000);
+      assert.equal(await onbStep(p).count(), 0, 'a step showed after the failed check');
+      await loadRules(RULES);
+      await retry.click();
+      await p.locator('main.onb[data-step="push"]').waitFor();
+      assert.deepEqual((await stepsShown(p)).map((s) => s.step), ['push']);
+
+      // /mulai itself, on a reload.
+      await loadRules(denyProfile);
+      await p.reload();
+      await p.locator('main.onb .travel-loader[data-phase="failed"]').waitFor();
+      assert.equal(await p.getByRole('heading', { name: 'Siapkan HP ini' }).count(), 1);
+      await sleep(1000);
+      assert.equal(await onbStep(p).count(), 0, 'a step showed after the failed check on /mulai');
+      await loadRules(RULES);
+      await retry.click();
+      await p.locator('main.onb[data-step="push"]').waitFor();
+      assert.deepEqual((await stepsShown(p)).map((s) => s.step), ['push']);
+    } finally {
+      await loadRules(RULES);
+    }
+    await phones.failed.ctx.close();
+    delete phones.failed;
+  });
+
+  await step('readiness order: a phone tab stays on install; the installed app goes push, then offline, each on its tap', async () => {
+    phones.tab = await newPhone({ standalone: false });
+    await signIn(phones.tab.page, 'keduanya@contoh.test');
+    await phones.tab.page.locator('main.onb[data-step="install"]').waitFor();
+    await phones.tab.ctx.close();
+    delete phones.tab;
+
+    phones.order = await newPhone();
+    const p = phones.order.page;
+    await signIn(p, 'keduanya@contoh.test');
+    await p.locator('main.onb[data-step="push"]').waitFor();
+    await sleep(800);
+    assert.equal(await p.locator('main.onb').getAttribute('data-step'), 'push', 'push moved on without a tap');
+    await p.getByRole('button', { name: 'Aktifkan di perangkat ini' }).click();
+    await p.locator('main.onb[data-step="offline"]').waitFor();
+    await sleep(800);
+    assert.equal(await p.locator('main.onb').getAttribute('data-step'), 'offline', 'offline moved on without a tap');
+    await Promise.all([p.waitForEvent('load'), p.getByRole('button', { name: 'Simpan data trip di perangkat' }).click()]);
+    await p.locator('main.onb[data-step="done"]').waitFor();
+    await phones.order.ctx.close();
+    delete phones.order;
+  });
+
+  await step('Review Focus 5: a set-up phone opens offline straight into the app', async () => {
+    phones.offline = await newPhone();
+    const { ctx, page: p } = phones.offline;
+    await login(p, 'dewi@contoh.test');
+    await p.goto(`${BASE}/t/demo-bangkok`);
+    await p.locator('#trip-title').waitFor();
+    // ?pilih=1 keeps the list instead of jumping back into the last trip.
+    await p.goto(`${BASE}/?pilih=1`);
+    await p.getByRole('heading', { name: 'Trip kamu' }).waitFor();
+
+    // A cold open with the data network blocked (Vite still serves the page; there is no service worker in dev).
+    await ctx.route(`${FIRESTORE}/**`, (route) => route.abort('internetdisconnected'));
+    await ctx.route('http://127.0.0.1:9099/**', (route) => route.abort('internetdisconnected'));
+    await p.reload();
+    await p.getByRole('heading', { name: 'Trip kamu' }).waitFor();
+
+    // Then the whole phone offline after that load: opening a trip runs the check again, from the cache.
+    await ctx.setOffline(true);
+    await p.evaluate(() => {
+      history.pushState({}, '', '/t/demo-bangkok');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await p.locator('#trip-title').waitFor();
+    const seen = await loaderSeen(p);
+    assert.ok(!seen.some((s) => /Koneksi lambat|izin|Gagal|Coba lagi/.test(s.text)), `loader text: ${seen.map((s) => s.text)}`);
+    assert.equal(await p.locator('.travel-loader').count(), 0);
+    await ctx.close();
+    delete phones.offline;
+  });
+
+  await step('reduced motion: the loader keeps the plane parked mid-route with the same status line', async () => {
+    phones.stillLoader = await newPhone({ reducedMotion: 'reduce' });
+    const { ctx, page: p } = phones.stillLoader;
+    await signIn(p, 'dewi@contoh.test');
+    await onbStep(p).waitFor();
+    await ctx.route(`${FIRESTORE}/**`, async (route) => {
+      await sleep(3000);
+      await route.continue().catch(() => undefined);
+    });
+    await p.reload();
+    const loader = p.locator('main.onb .travel-loader[data-phase="shown"]');
+    await loader.waitFor({ timeout: 10000 });
+    assert.match(await loader.locator('.travel-loader-line').textContent(), /^Mengecek (akun|perangkat)…$/);
+    const plane = loader.locator('.a-plane');
+    assert.equal(await plane.count(), 1);
+    assert.equal(await runningAnimations(loader), 0, 'something in the loader animates under reduced motion');
+    assert.equal(await plane.evaluate((el) => el.getAnimations().length), 0, 'the plane animates under reduced motion');
+    assert.deepEqual(await plane.evaluate((el) => [getComputedStyle(el).transform, getComputedStyle(el).opacity]), ['none', '1']);
+    await onbStep(p).waitFor({ timeout: 30000 });
+    await ctx.close();
+    delete phones.stillLoader;
   });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);

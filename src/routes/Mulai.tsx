@@ -19,14 +19,18 @@ import {
   channelToWrite,
   isOfflineFailure,
   onboardingChecking,
+  onboardingFailed,
   onboardingState,
+  readinessPart,
   safeNext,
   type OnboardingState,
   type OnboardingStep,
+  type ReadinessPart,
 } from '../onboarding/state';
 import type { PushSupport } from '../push/support';
-import { useAction, useToast } from '../ui/feedback';
+import { explainError, useAction, useToast } from '../ui/feedback';
 import { Progress } from '../ui/Progress';
+import { TravelLoader } from '../ui/TravelLoader';
 import { useStandalone } from '../ui/useStandalone';
 import { AccountMenu } from './TripShell';
 
@@ -46,7 +50,18 @@ export type Onboarding = {
   checking: boolean;
   /** Re-reads permission, storage and the device document. Pass true right after a successful registration. */
   refresh: (registeredNow?: boolean) => void;
+  /** Why the check could not finish (the profile read errored or was denied), or null. Blocks every step. */
+  failed: string | null;
+  /** Which part of the check is still pending, for the loader's status line. */
+  part: ReadinessPart;
+  /** Coba lagi: re-subscribes the profile and re-reads the rest. */
+  retry: () => void;
 };
+
+/** The loader's line for the pending part of the onboarding check. */
+export function readinessStatus(part: ReadinessPart): string {
+  return part === 'device' ? 'Mengecek perangkat…' : 'Mengecek akun…';
+}
 
 /**
  * What is set up for this account on this browser, derived from the profile, localStorage,
@@ -55,7 +70,8 @@ export type Onboarding = {
 export function useOnboarding(user: User, opts: { withSupport?: boolean } = {}): Onboarding {
   const withSupport = opts.withSupport ?? false;
   const uid = user.uid;
-  const profile = useProfile(uid);
+  const [attempt, setAttempt] = useState(0);
+  const profile = useProfile(uid, attempt);
   const [support, setSupport] = useState<PushSupport | null>(null);
   const [tick, setTick] = useState(0);
   const [read, setRead] = useState<boolean | null>(null);
@@ -128,6 +144,11 @@ export function useOnboarding(user: User, opts: { withSupport?: boolean } = {}):
     setTick((t) => t + 1);
   }, []);
 
+  const retry = useCallback(() => {
+    setAttempt((a) => a + 1);
+    refresh();
+  }, [refresh]);
+
   const deviceRegistered = needsRead ? read : false;
   const state = onboardingState({
     uid,
@@ -141,8 +162,12 @@ export function useOnboarding(user: User, opts: { withSupport?: boolean } = {}):
     platform,
     standalone,
   });
-  const checking = onboardingChecking({ profileStatus: profile.status, channel: profile.data?.notifyChannel, deviceRegistered });
-  return { state, support, platform, standalone, checking, refresh };
+  const readiness = { profileStatus: profile.status, channel: profile.data?.notifyChannel, deviceRegistered };
+  const checking = onboardingChecking(readiness);
+  const failed = onboardingFailed(profile.status)
+    ? explainError({ code: profile.code ?? (profile.status === 'denied' ? 'permission-denied' : '') })
+    : null;
+  return { state, support, platform, standalone, checking, refresh, failed, part: readinessPart(readiness), retry };
 }
 
 type StepProps = {
@@ -331,7 +356,9 @@ export function Mulai({ user }: { user: User }) {
   const lanjut = () => navigate(safeNext(params.get('lanjut')), { replace: true });
 
   // A phone shows one step at a time, starting with the install; it waits for the profile so no step flashes by.
-  const current = phone && state.install && ob.checking ? null : state.step;
+  // A failed check shows no step at all: an unread profile must not look like one without a channel.
+  const waiting = ob.checking || ob.failed !== null;
+  const current = phone && state.install && waiting ? null : state.step;
   // Steps run in order, so the phone counts the ones before the open step (a tab on Pasang reads 0/4).
   const phoneDone = current === null ? 0 : PHONE_ORDER.indexOf(current);
   const deskDone = [state.channel, state.push, state.offline].filter(Boolean).length;
@@ -356,7 +383,7 @@ export function Mulai({ user }: { user: User }) {
         className="app-main onb"
         data-platform={ob.platform}
         data-standalone={ob.standalone}
-        data-step={ob.checking ? undefined : state.step}
+        data-step={waiting ? undefined : state.step}
       >
         <div className="page-head">
           <h1>Siapkan HP ini</h1>
@@ -364,11 +391,11 @@ export function Mulai({ user }: { user: User }) {
         {phone ? (
           current !== null && <Progress value={phoneDone} max={4} label="Langkah selesai" />
         ) : (
-          <Progress value={deskDone} max={3} label="Langkah selesai" />
+          !ob.failed && <Progress value={deskDone} max={3} label="Langkah selesai" />
         )}
         {phone ? (
           <>
-            {current === null && <p className="loading-line">Memuat…</p>}
+            {current === null && <TravelLoader status={readinessStatus(ob.part)} active={ob.checking} failed={ob.failed} onRetry={ob.retry} />}
             {current !== null && current !== 'done' && (
               <ol className="onb-steps">
                 {current === 'install' && (
@@ -404,6 +431,8 @@ export function Mulai({ user }: { user: User }) {
               </>
             )}
           </>
+        ) : ob.failed ? (
+          <TravelLoader status={readinessStatus(ob.part)} active={false} failed={ob.failed} onRetry={ob.retry} />
         ) : (
           <>
             <ol className="onb-steps">

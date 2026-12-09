@@ -9,7 +9,7 @@ requested), coloured with the palette tokens in `src/styles/app.css`.
 | Ticket (no trips, no bookings) | `TicketArt` | `src/ui/art.tsx` | Drawn for Jalan Bareng in this repository | Covered by the repository's own terms |
 | Route to a map pin (empty Jadwal day) | `RouteArt` | `src/ui/art.tsx` | Drawn for Jalan Bareng in this repository | Covered by the repository's own terms |
 | Receipt (no expenses) | `ReceiptArt` | `src/ui/art.tsx` | Drawn for Jalan Bareng in this repository | Covered by the repository's own terms |
-| Cloud with a slash (offline, load error, no access) | `CloudOffArt` | `src/ui/art.tsx` | Drawn for Jalan Bareng in this repository | Covered by the repository's own terms |
+| Cloud with a slash (offline, load error, and the denied state of a section) | `CloudOffArt` | `src/ui/art.tsx` | Drawn for Jalan Bareng in this repository | Covered by the repository's own terms |
 | Checkmark that draws once (saves, ready) | `CheckDraw` | `src/ui/art.tsx` | Drawn for Jalan Bareng in this repository | Covered by the repository's own terms |
 
 No third-party illustration or animation files are used, and there is no Lottie or dotLottie player. The

@@ -4,7 +4,9 @@ import {
   channelToWrite,
   isOfflineFailure,
   onboardingChecking,
+  onboardingFailed,
   onboardingState,
+  readinessPart,
   safeNext,
   type OnboardingInput,
 } from '../../src/onboarding/state';
@@ -182,6 +184,50 @@ describe('onboardingChecking', () => {
     expect(onboardingChecking({ profileStatus: 'pending', channel: 'push', deviceRegistered: false })).toBe(false);
     expect(onboardingChecking({ profileStatus: 'cache', channel: 'both', deviceRegistered: true })).toBe(false);
     expect(onboardingChecking({ profileStatus: 'denied', channel: undefined, deviceRegistered: false })).toBe(false);
+  });
+});
+
+describe('onboardingFailed', () => {
+  it('a profile read that errored or was denied is a failed check', () => {
+    expect(onboardingFailed('error')).toBe(true);
+    expect(onboardingFailed('denied')).toBe(true);
+  });
+
+  it('a cached, pending, loading or live profile is not a failure', () => {
+    expect(onboardingFailed('cache')).toBe(false);
+    expect(onboardingFailed('pending')).toBe(false);
+    expect(onboardingFailed('loading')).toBe(false);
+    expect(onboardingFailed('live')).toBe(false);
+  });
+
+  it('a failed check is no longer "checking", even while the device read is still pending', () => {
+    expect(onboardingChecking({ profileStatus: 'error', channel: undefined, deviceRegistered: false })).toBe(false);
+    expect(onboardingChecking({ profileStatus: 'error', channel: undefined, deviceRegistered: null })).toBe(false);
+    expect(onboardingChecking({ profileStatus: 'denied', channel: undefined, deviceRegistered: null })).toBe(false);
+  });
+
+  it('Review Focus 5: a set-up phone offline with a cached profile that has a channel goes straight in', () => {
+    expect(onboardingChecking({ profileStatus: 'cache', channel: 'both', deviceRegistered: true })).toBe(false);
+    expect(onboardingFailed('cache')).toBe(false);
+    expect(onboardingState({ ...ready, channel: 'both', platform: 'android', standalone: true }).done).toBe(true);
+  });
+});
+
+describe('readinessPart', () => {
+  it('names the account while the profile is not yet trustworthy', () => {
+    expect(readinessPart({ profileStatus: 'loading', channel: undefined, deviceRegistered: null })).toBe('account');
+    expect(readinessPart({ profileStatus: 'pending', channel: undefined, deviceRegistered: false })).toBe('account');
+    expect(readinessPart({ profileStatus: 'cache', channel: undefined, deviceRegistered: true })).toBe('account');
+  });
+
+  it('names the device once the profile is settled and the device read is pending', () => {
+    expect(readinessPart({ profileStatus: 'live', channel: 'push', deviceRegistered: null })).toBe('device');
+    expect(readinessPart({ profileStatus: 'cache', channel: 'both', deviceRegistered: null })).toBe('device');
+  });
+
+  it('is null when nothing is pending', () => {
+    expect(readinessPart({ profileStatus: 'live', channel: 'push', deviceRegistered: true })).toBeNull();
+    expect(readinessPart({ profileStatus: 'live', channel: undefined, deviceRegistered: false })).toBeNull();
   });
 });
 

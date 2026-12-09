@@ -234,8 +234,10 @@ export function useAllTrips(enabled: boolean) {
   return useSnap<WithId<Trip>[]>(enabled ? 'admin:trips' : null, () => query(collection(getDb(), 'trips'), limit(300)));
 }
 
-export function useProfile(uid: string | undefined) {
-  return useSnap<WithId<UserProfile> | null>(uid ? `profile:${uid}` : null, () => doc(getDb(), 'users', uid!));
+/** `attempt` above 0 opens a fresh listener under its own key, so Coba lagi re-subscribes after a failed read. */
+export function useProfile(uid: string | undefined, attempt = 0) {
+  const key = uid ? `profile:${uid}${attempt ? `:${attempt}` : ''}` : null;
+  return useSnap<WithId<UserProfile> | null>(key, () => doc(getDb(), 'users', uid!));
 }
 
 export type Device = { token: string; label: string; createdAt: import('firebase/firestore').Timestamp; updatedAt: import('firebase/firestore').Timestamp };

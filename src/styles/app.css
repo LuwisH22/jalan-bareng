@@ -1113,6 +1113,37 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
   padding: var(--s5) 0;
 }
 
+/* Travel loader --------------------------------------------------------------
+   The group sits a third of the way down the free space, centred. It keeps its
+   place while hidden (the first 400 ms), so nothing jumps when it appears. */
+.splash {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--safe-top) + var(--s6)) calc(var(--safe-right) + var(--s4)) calc(var(--safe-bottom) + var(--s6)) calc(var(--safe-left) + var(--s4));
+}
+.loader-area { flex: 1; display: flex; flex-direction: column; }
+.onb .loader-area { min-height: 55dvh; }
+.loader-room {
+  flex: 1;
+  display: grid;
+  grid-template-rows: 1fr auto 2fr;
+  justify-items: center;
+}
+.travel-loader {
+  grid-row: 2;
+  display: grid;
+  justify-items: center;
+  gap: var(--s3);
+  max-width: 32ch;
+  text-align: center;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.travel-loader[data-phase='hidden'] { visibility: hidden; opacity: 0; }
+.travel-loader-status { display: grid; justify-items: center; gap: var(--s3); }
+.travel-loader-line { margin: 0; color: var(--ink-soft); }
+.travel-loader[data-phase='failed'] .travel-loader-line { color: var(--ink); }
+
 .toast {
   position: fixed;
   left: 50%;

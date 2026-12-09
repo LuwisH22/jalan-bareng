@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import type { User } from 'firebase/auth';
 import { useAuthUser } from './firebase/session';
 import { ToastProvider } from './ui/feedback';
+import { TravelLoader } from './ui/TravelLoader';
 import { UpdatePrompt } from './ui/UpdatePrompt';
 import { Daftar, LupaSandi, Masuk, Verifikasi } from './routes/Auth';
 import { TripList } from './routes/TripList';
@@ -12,7 +13,7 @@ import { Jadwal } from './routes/Jadwal';
 import { Orang } from './routes/Orang';
 import { Undangan } from './routes/Undangan';
 import { TripNew, TripSettings } from './routes/TripForm';
-import { Mulai, useOnboarding } from './routes/Mulai';
+import { Mulai, readinessStatus, useOnboarding } from './routes/Mulai';
 
 const Booking = lazy(() => import('./routes/Booking').then((m) => ({ default: m.Booking })));
 const Patungan = lazy(() => import('./routes/Patungan').then((m) => ({ default: m.Patungan })));
@@ -22,10 +23,11 @@ const Persiapan = lazy(() => import('./routes/Persiapan').then((m) => ({ default
 const Pengaturan = lazy(() => import('./routes/Pengaturan').then((m) => ({ default: m.Pengaturan })));
 const AdminApp = lazy(() => import('./routes/AdminApp').then((m) => ({ default: m.AdminApp })));
 
-function Splash() {
+/** A full-page wait. Only the onboarding check passes onRetry, which brings the slow line and Coba lagi. */
+function Splash({ status, failed, onRetry, title }: { status: string; failed?: string | null; onRetry?: () => void; title?: string }) {
   return (
-    <main className="auth-page">
-      <p className="loading-line">Memuat…</p>
+    <main className="splash">
+      <TravelLoader status={status} active={!failed} failed={failed} onRetry={onRetry} title={title} />
     </main>
   );
 }
@@ -34,7 +36,8 @@ function Splash() {
 function Onboarded({ user, children }: { user: User; children: ReactNode }) {
   const location = useLocation();
   const ob = useOnboarding(user);
-  if (ob.checking) return <Splash />;
+  // One Splash for both, so a failed check and its retry keep the same loader on screen.
+  if (ob.checking || ob.failed) return <Splash status={readinessStatus(ob.part)} failed={ob.failed} onRetry={ob.retry} />;
   if (!ob.state.done) {
     // Keyed by the location so a late navigate elsewhere (the verify screen) cannot leave this redirect spent.
     return <Navigate key={location.key} to={`/mulai?lanjut=${encodeURIComponent(location.pathname + location.search)}`} replace />;
@@ -47,7 +50,7 @@ function Private({ children, onboarding = true }: { children: (user: User) => Re
   const { user, loading } = useAuthUser();
   const location = useLocation();
   const back = encodeURIComponent(location.pathname + location.search);
-  if (loading) return <Splash />;
+  if (loading) return <Splash status="Mengecek akun…" />;
   if (!user) return <Navigate to={`/masuk?lanjut=${back}`} replace />;
   if (!user.emailVerified) return <Navigate to={`/verifikasi?lanjut=${back}`} replace />;
   if (!onboarding) return <>{children(user)}</>;
@@ -59,7 +62,7 @@ export function App() {
     <BrowserRouter>
       <ToastProvider>
         <UpdatePrompt />
-        <Suspense fallback={<Splash />}>
+        <Suspense fallback={<Splash status="Membuka halaman…" />}>
           <Routes>
             <Route path="/masuk" element={<Masuk />} />
             <Route path="/daftar" element={<Daftar />} />
