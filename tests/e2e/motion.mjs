@@ -19,6 +19,7 @@ const PASSWORD = 'jalan-bareng-123';
 const SHOTS = process.env.MOTION_SHOTS;
 const UA = {
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  desktop: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   iphone:
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
 };
@@ -625,6 +626,31 @@ try {
     assert.deepEqual([...new Set(offsets)], ['0px'], `stroke-dashoffset values: ${offsets.join(', ')}`);
     await phones.onbStill.ctx.close();
     delete phones.onbStill;
+  });
+
+  await step('onboarding on a computer: a late profile does not make the arrival count draw its check', async () => {
+    reseed();
+    phones.desk = await newPhone({ ua: UA.desktop, standalone: false, width: 900 });
+    const { ctx, page: p } = phones.desk;
+    // Bima already chose Keduanya, so the list opens with one step done (1/3).
+    await signIn(p, 'keduanya@contoh.test');
+    await p.locator('main.onb[data-step]').waitFor();
+    assert.equal(await p.locator('main.onb').getAttribute('data-platform'), 'desktop');
+    await ctx.route(`${FIRESTORE}/**`, async (route) => {
+      await sleep(1500);
+      await route.continue().catch(() => undefined);
+    });
+    await p.reload();
+    const check = p.locator('main.onb svg.art-check[width="16"]');
+    await check.waitFor({ timeout: 20000 });
+    assert.equal(await p.locator('main.onb .meter .nums').textContent(), '1/3');
+    const checks = (await appeared(p, 'art-check')).filter((a) => a.w === '16');
+    assert.ok(checks.length >= 1 && checks.every((c) => c.running === 0 && !c.cls.split(' ').includes('draw')), `desktop count checks: ${JSON.stringify(checks)}`);
+    assert.equal(await runningAnimations(p.locator('main.onb .meter')), 0);
+    const offsets = await check.evaluate((el) => [...el.querySelectorAll('path')].map((x) => getComputedStyle(x).strokeDashoffset));
+    assert.deepEqual([...new Set(offsets)], ['0px']);
+    await ctx.close();
+    delete phones.desk;
   });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);

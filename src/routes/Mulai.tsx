@@ -201,9 +201,12 @@ function Step({ n, title, done, line, showState = true, headingRef, children }: 
  * rises during this visit (a step done here) the new check draws once. Keyed by N, so re-renders and snapshots
  * never replay it; the key also keeps a later remount from drawing a count that was already seen.
  */
-function CountMark({ uid, n }: { uid: string; n: number }) {
-  const [arrival] = useState(n);
-  return n > 0 ? <CountCheck key={n} uid={uid} n={n} rose={n > arrival} /> : null;
+function CountMark({ uid, n, ready }: { uid: string; n: number; ready: boolean }) {
+  // The arrival count is the first reading once the check is done, never the 0 shown while the profile is still loading.
+  const [arrival, setArrival] = useState<number | null>(null);
+  if (ready && arrival === null) setArrival(n);
+  if (arrival === null || n === 0) return null;
+  return <CountCheck key={n} uid={uid} n={n} rose={n > arrival} />;
 }
 
 function CountCheck({ uid, n, rose }: { uid: string; n: number; rose: boolean }) {
@@ -414,7 +417,7 @@ export function Mulai({ user }: { user: User }) {
             value={phoneDone}
             max={4}
             label="Langkah selesai"
-            mark={<CountMark uid={uid} n={phoneDone} />}
+            mark={<CountMark uid={uid} n={phoneDone} ready={!waiting} />}
           />
         ) : (
           !ob.failed && (
@@ -422,7 +425,7 @@ export function Mulai({ user }: { user: User }) {
               value={deskDone}
               max={3}
               label="Langkah selesai"
-              mark={<CountMark uid={uid} n={deskDone} />}
+              mark={<CountMark uid={uid} n={deskDone} ready={!ob.checking} />}
             />
           )
         )}
