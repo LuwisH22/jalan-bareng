@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   collection,
   collectionGroup,
@@ -11,6 +11,7 @@ import {
   type QueryConstraint,
 } from 'firebase/firestore';
 import { getDb } from '../firebase/app';
+import type { AccountInfo } from '../lib/payGroups';
 import { useSnap } from './store';
 import type {
   Activity,
@@ -108,6 +109,41 @@ export function usePayDetail(tripId: string, bookingId: string | null, enabled: 
     enabled && tripId && bookingId ? ['trips', tripId, 'bookings', bookingId, 'private', 'pay'] : null,
     (d) => Boolean(d.account || d.note),
   );
+}
+
+/**
+ * The pay docs of several bookings, for grouping transfers by account. Each is read once, again only
+ * when its booking changes (updatedAt), and the last answer stays while a new read is on its way.
+ * Pass only bookings the viewer may read (payer, a share, or a manager): the rest stay unknown.
+ */
+export function usePayAccounts(tripId: string, bookings: WithId<Booking>[]): Map<string, AccountInfo> {
+  const [got, setGot] = useState<Map<string, AccountInfo & { rev: string }>>(() => new Map());
+  const asked = useRef(new Map<string, string>());
+  const want = bookings.map((b) => [b.id, String(b.updatedAt?.toMillis?.() ?? 0)] as const);
+  const sig = want.map(([id, rev]) => `${id}@${rev}`).join('|');
+  useEffect(() => {
+    if (!tripId) return;
+    for (const [id, rev] of want) {
+      if (asked.current.get(id) === rev) continue;
+      asked.current.set(id, rev);
+      // An answer for a revision that was asked again later is dropped; the later read decides.
+      const put = (a: AccountInfo) => asked.current.get(id) === rev && setGot((m) => new Map(m).set(id, { ...a, rev }));
+      getDoc(doc(getDb(), 'trips', tripId, 'bookings', id, 'private', 'pay')).then(
+        (s) => {
+          const d = s.data() as PayDetail | undefined;
+          put({ status: d && (d.account || d.note) ? 'ok' : 'missing', account: d?.account ?? '', note: d?.note ?? '' });
+        },
+        () => {
+          put({ status: 'unknown', account: '', note: '' });
+          // Asked again on the next change, so an offline miss is not final.
+          if (asked.current.get(id) === rev) asked.current.delete(id);
+        },
+      );
+    }
+    // `sig` captures `want`: the ids and their revisions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripId, sig]);
+  return got;
 }
 
 export type ExpensePayState = { status: PayDetailState['status']; account: string | null; bank: string | null; pending: boolean };

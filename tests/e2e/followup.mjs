@@ -610,6 +610,107 @@ try {
     await share.getByRole('button', { name: 'Tutup' }).click();
   });
 
+  await step('Booking payments: Dewi pays Raka once for both bookings, shares the recap, and Raka marks both Lunas in one go', async () => {
+    const r = raka.page;
+    const d = dewi.page;
+    // Villa open again: Dewi now owes Raka for two bookings, both to the same account.
+    await r.goto(`${lombok}/persiapan`);
+    r.once('dialog', (dlg) => void dlg.accept());
+    await r.getByRole('button', { name: 'Batalkan lunas: Dewi, Villa Senggigi' }).click();
+    await r.getByRole('button', { name: 'Tandai lunas: Dewi, Villa Senggigi' }).waitFor();
+
+    await d.goto(lombok);
+    const dues = d.locator('section', { has: d.getByRole('heading', { name: 'Yang harus kamu bayar' }) });
+    const row = dues.locator('li.dues-group');
+    await row.getByRole('button', { name: /^Bayar ke Raka · Rp\s?1\.600\.000$/ }).waitFor({ timeout: 10000 });
+    assert.equal(await row.count(), 1, 'one transfer to Raka');
+    await row.getByText('Rincian 2 booking').click();
+    assert.deepEqual(await row.locator('.pay-items .grow').allTextContents(), ['Tiket kapal Gili', 'Villa Senggigi']);
+    await dues.scrollIntoViewIfNeeded();
+    await shot(d, '390-dues-grouped');
+    await row.getByRole('button', { name: /^Bayar ke Raka/ }).click();
+    const pay = d.getByRole('dialog', { name: 'Bayar ke Raka' });
+    await pay.locator('.pay-account').getByText('0081234567').waitFor();
+    assert.equal(await pay.locator('.pay-account').count(), 1);
+    assert.match(await pay.textContent(), /Transfer Rp\s?1\.600\.000 ke Raka untuk 2 booking/);
+    await pay.getByRole('button', { name: 'Tutup' }).click();
+    await pay.waitFor({ state: 'hidden' });
+
+    await resetWa(d);
+    await dues.getByRole('button', { name: 'Bagikan ke WhatsApp' }).click();
+    const share = d.getByRole('dialog', { name: 'Rekap booking' });
+    const text = await share.locator('.wa-preview').textContent();
+    assert.deepEqual(text.split('\n'), [
+      '*REKAP BOOKING*',
+      'Lombok bareng',
+      '',
+      '*Dewi → Raka*',
+      '- Tiket kapal Gili — Rp350.000',
+      '- Villa Senggigi — Rp1.250.000',
+      '',
+      '*Total transfer: Rp1.600.000*',
+    ]);
+    await share.getByRole('button', { name: 'Bagikan ke WhatsApp' }).click();
+    assert.deepEqual((await wa(d)).shared, [text]);
+    await shot(d, '390-booking-recap-share');
+    await share.getByRole('button', { name: 'Tutup' }).click();
+
+    // Raka on Home: Per orang, Dewi's transfer, confirm with the bookings and the total listed.
+    await r.goto(lombok);
+    const pays = r.locator('section', { has: r.getByRole('heading', { name: 'Pembayaran booking' }) });
+    const recap = await (async () => {
+      await resetWa(r);
+      await pays.getByRole('button', { name: 'Bagikan ke WhatsApp' }).click();
+      const sh = r.getByRole('dialog', { name: 'Rekap booking' });
+      const t = await sh.locator('.wa-preview').textContent();
+      await sh.getByRole('button', { name: 'Tutup' }).click();
+      return t;
+    })();
+    assert.ok(recap.includes(['*Dewi → Raka*', '- Tiket kapal Gili — Rp350.000', '- Villa Senggigi — Rp1.250.000', '', '*Total transfer: Rp1.600.000*'].join('\n')));
+    assert.ok(recap.includes(['*Sari → Raka*', '- Tiket kapal Gili — Rp350.000', '', '*Total transfer: Rp350.000*'].join('\n')));
+    assert.ok(!recap.includes('0081234567'), 'recap carries the account number');
+
+    await pays.getByRole('button', { name: 'Tandai semua lunas: Dewi ke Raka' }).click();
+    const confirm = r.getByRole('dialog', { name: 'Tandai lunas sekaligus' });
+    assert.deepEqual(await confirm.locator('.pay-items .grow').allTextContents(), ['Tiket kapal Gili', 'Villa Senggigi']);
+    assert.match(await confirm.locator('.pay-items-total').textContent(), /Total\s*Rp\s?1\.600\.000/);
+    await shot(r, '390-bulk-paid-confirm');
+    await confirm.getByRole('button', { name: 'Tandai 2 booking lunas' }).click();
+    await confirm.waitFor({ state: 'hidden' });
+    await dues.locator('.dues-total').getByText('Semua sudah lunas').waitFor({ timeout: 10000 });
+    assert.equal(await dues.getByRole('button', { name: /^Bayar ke/ }).count(), 0);
+    // Sari's share of Gili was not part of Dewi's transfer.
+    await pays.getByRole('button', { name: 'Tandai semua lunas: Sari ke Raka' }).waitFor();
+
+    // A partial payment: one share back to Belum, and Dewi's total follows live.
+    const dewiT = pays.locator('section[aria-label="Dewi"] .pay-transfer');
+    await dewiT.getByText('Rincian 2 booking').click();
+    r.once('dialog', (dlg) => void dlg.accept());
+    await dewiT.getByRole('button', { name: 'Batalkan lunas: Dewi, Tiket kapal Gili' }).click();
+    await row.getByRole('button', { name: /^Bayar ke Raka · Rp\s?350\.000$/ }).waitFor({ timeout: 10000 });
+    await row.getByText(/sisa Rp\s?350\.000/).waitFor();
+    await dewiT.getByText(/Sisa Rp\s?350\.000/).waitFor();
+    await dewiT.scrollIntoViewIfNeeded();
+    await shot(r, '390-transfer-partial');
+
+    // A saved booking's details go to WhatsApp from the Booking tab, one fact per line, no links.
+    await d.goto(`${lombok}/booking`);
+    await d.locator('.booking-main', { hasText: 'Villa Senggigi' }).click();
+    await d.getByRole('dialog', { name: 'Villa Senggigi' }).getByRole('button', { name: 'Bagikan ke WhatsApp' }).click();
+    const detail = d.getByRole('dialog', { name: 'Bagikan ke WhatsApp' });
+    const lines = (await detail.locator('.wa-preview').textContent()).split('\n');
+    assert.deepEqual(lines.slice(0, 6), ['*DETAIL BOOKING*', 'Lombok bareng', '', '*Villa Senggigi*', 'Penginapan', 'Kode booking: SGG-2412']);
+    assert.ok(lines.some((l) => /^Check-in: \S/.test(l)), 'check-in line');
+    assert.ok(lines.includes('Alamat: Senggigi, Lombok Barat'));
+    assert.deepEqual(block(lines, '*Pembagian · dibayar Raka*'), [
+      '*Pembagian · dibayar Raka*',
+      '- Dewi — Rp1.250.000 (lunas)',
+      '- Raka — Rp1.250.000 (yang bayar)',
+    ]);
+    assert.equal(lines.at(-1), '*Total: Rp2.500.000*');
+    await detail.getByRole('button', { name: 'Tutup' }).click();
+  });
+
   /** Isi manual in Patungan: title, amount, who is out, and optional custom shares, bank and account. */
   async function addManual(p, { title, amount, without = [], custom = null, bank = '', account = '' }) {
     await p.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();

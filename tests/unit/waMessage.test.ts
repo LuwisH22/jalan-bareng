@@ -4,6 +4,8 @@ import type { Booking, Expense, ExpenseItemsDoc, WithId } from '../../src/data/t
 import { copyText, shareText } from '../../src/lib/share';
 import {
   accountPayload,
+  bookingDetailText,
+  bookingRecapText,
   bookingUpdateBookings,
   bookingUpdateText,
   expenseMessages,
@@ -497,5 +499,81 @@ describe('expenseMessages', () => {
     expect(m.summary).not.toContain('Transfer');
     expect(m.summary).not.toContain('BCA');
     expect(m.account).toBeNull();
+  });
+});
+
+describe('bookingRecapText', () => {
+  it('writes the recap in the agreed WhatsApp layout', () => {
+    const text = bookingRecapText('Karimun Jawa 2027', [
+      { from: 'Luwis', to: 'Dinda', currency: 'IDR', items: [{ title: 'Bensin motor', amountMinor: 25_000 }, { title: 'Kapal PP', amountMinor: 450_000 }] },
+    ]);
+    expect(text).toBe(
+      ['*REKAP BOOKING*', 'Karimun Jawa 2027', '', '*Luwis → Dinda*', '- Bensin motor — Rp25.000', '- Kapal PP — Rp450.000', '', '*Total transfer: Rp475.000*'].join('\n'),
+    );
+  });
+
+  it('gives every member and payer a block with its own total, and strips formatting from names', () => {
+    const text = bookingRecapText('*Trip*', [
+      { from: 'Luwis', to: 'Dinda', currency: 'IDR', items: [{ title: 'Kapal', amountMinor: 450_000 }] },
+      { from: '_Sari_', to: 'Raka', currency: 'THB', items: [{ title: 'Hotel', amountMinor: 120_050 }] },
+    ]);
+    expect(text.split('\n')).toEqual([
+      '*REKAP BOOKING*',
+      'Trip',
+      '',
+      '*Luwis → Dinda*',
+      '- Kapal — Rp450.000',
+      '',
+      '*Total transfer: Rp450.000*',
+      '',
+      '*Sari → Raka*',
+      `- Hotel — ${waAmount(120_050, 'THB')}`,
+      '',
+      `*Total transfer: ${waAmount(120_050, 'THB')}*`,
+    ]);
+  });
+});
+
+describe('bookingDetailText', () => {
+  it('lists the facts and the split one per line, with the payer’s share and paid shares marked', () => {
+    const text = bookingDetailText({
+      tripName: 'Karimun Jawa 2027',
+      title: 'Kapal PP',
+      typeLabel: 'Kapal',
+      facts: [
+        { label: 'Kode booking', value: 'KJ123' },
+        { label: 'Catatan', value: 'Bawa KTP\nDatang 30 menit sebelumnya' },
+      ],
+      pay: {
+        payerName: 'Dinda',
+        currency: 'IDR',
+        rows: [
+          { name: 'Dinda', amountMinor: 450_000, payer: true },
+          { name: 'Luwis', amountMinor: 450_000, paid: true },
+          { name: 'Sari', amountMinor: 450_000 },
+        ],
+      },
+    });
+    expect(text.split('\n')).toEqual([
+      '*DETAIL BOOKING*',
+      'Karimun Jawa 2027',
+      '',
+      '*Kapal PP*',
+      'Kapal',
+      'Kode booking: KJ123',
+      'Catatan: Bawa KTP Datang 30 menit sebelumnya',
+      '',
+      '*Pembagian · dibayar Dinda*',
+      '- Dinda — Rp450.000 (yang bayar)',
+      '- Luwis — Rp450.000 (lunas)',
+      '- Sari — Rp450.000',
+      '',
+      '*Total: Rp1.350.000*',
+    ]);
+  });
+
+  it('leaves the split out for a booking nobody has to pay', () => {
+    const text = bookingDetailText({ tripName: 'Trip', title: 'Villa', typeLabel: 'Penginapan', facts: [], pay: null });
+    expect(text).toBe(['*DETAIL BOOKING*', 'Trip', '', '*Villa*', 'Penginapan'].join('\n'));
   });
 });

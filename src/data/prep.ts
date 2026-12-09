@@ -49,3 +49,18 @@ export function setPaid(tripId: string, bookingId: string, uid: string, paid: bo
     updatedAt: serverTimestamp(),
   });
 }
+
+/**
+ * Marks several shares of one member Lunas in one batch: one field path per booking, so a share
+ * someone else marked or unmarked meanwhile is never overwritten.
+ */
+export function setPaidMany(tripId: string, shares: { bookingId: string; uid: string }[], actor: Actor) {
+  const batch = writeBatch(getDb());
+  for (const s of shares) {
+    batch.update(bookingRef(tripId, s.bookingId), {
+      [`paid.${s.uid}`]: { at: serverTimestamp(), by: actor.uid },
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return batch.commit();
+}

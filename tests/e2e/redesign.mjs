@@ -433,10 +433,13 @@ try {
     await sheet.waitFor({ state: 'hidden' });
 
     const dues = mem.page.locator('section', { has: mem.page.getByRole('heading', { name: 'Yang harus kamu bayar' }) });
-    const row = dues.locator('li', { hasText: BOOKING });
+    // One transfer row per payer: the total, one Bayar button, the bookings under Rincian.
+    const row = dues.locator('li.dues-group', { hasText: 'Ke Raka' });
     await row.waitFor({ timeout: 10000 });
-    assert.match(await row.textContent(), /750\.000 ke Raka/);
-    await row.locator('.prep-state', { hasText: 'Belum' }).waitFor();
+    assert.match(await row.locator('.row-main').textContent(), /Ke Raka.*750\.000 · 1 booking/s);
+    await row.locator('.row-main .prep-state', { hasText: 'Belum' }).waitFor();
+    await row.getByText('Rincian 1 booking').click();
+    await row.locator('.pay-items li', { hasText: BOOKING }).waitFor();
     await dues.locator('.dues-total', { hasText: '750.000' }).getByText('Belum ada yang lunas').waitFor();
     // Everyone's payments sit on Home too, with no Tandai lunas for a member.
     const all = mem.page.locator('section', { has: mem.page.getByRole('heading', { name: 'Pembayaran booking' }) });
@@ -524,17 +527,27 @@ try {
     await mem.page.goto(lombok);
     await mem.page.locator('#trip-title', { hasText: 'Lombok bareng' }).waitFor();
     assert.match(mem.page.url(), /\/t\/demo-lombok$/);
-    const row = mem.page.locator('section', { has: mem.page.getByRole('heading', { name: 'Yang harus kamu bayar' }) }).locator('li', { hasText: 'Villa Senggigi' });
-    await row.locator('.prep-state', { hasText: 'Belum' }).waitFor();
-    await row.getByText(/1\.250\.000 ke Raka/).waitFor();
+    const row = mem.page.locator('section', { has: mem.page.getByRole('heading', { name: 'Yang harus kamu bayar' }) }).locator('li.dues-group', { hasText: 'Ke Raka' });
+    await row.locator('.row-main .prep-state', { hasText: 'Belum' }).waitFor();
+    await row.getByText(/1\.250\.000 · 1 booking/).waitFor();
 
+    // Per orang is Home's view: the admin marks Dewi's transfer to Raka after seeing what it holds.
     await sari.page.goto(lombok);
     const pays = sari.page.locator('section', { has: sari.page.getByRole('heading', { name: 'Pembayaran booking' }) });
-    await pays.getByRole('button', { name: 'Tandai lunas: Dewi, Villa Senggigi' }).click();
+    await pays.getByRole('button', { name: 'Tandai semua lunas: Dewi ke Raka' }).click();
+    const confirm = sari.page.getByRole('dialog', { name: 'Tandai lunas sekaligus' });
+    await confirm.locator('.pay-items li', { hasText: 'Villa Senggigi' }).waitFor();
+    assert.match(await confirm.locator('.pay-items-total').textContent(), /Total.*1\.250\.000/);
+    await confirm.getByRole('button', { name: 'Tandai 1 booking lunas' }).click();
+    await confirm.waitFor({ state: 'hidden' });
+    const transfer = pays.locator('.pay-transfer', { hasText: 'Ke Raka' });
+    await transfer.locator('.ticket-stub').first().waitFor();
+    await transfer.getByText('Rincian 1 booking').click();
     await pays.getByRole('button', { name: 'Batalkan lunas: Dewi, Villa Senggigi' }).waitFor();
+    assert.equal(await pays.getByRole('button', { name: /^Tandai semua lunas/ }).count(), 0);
     await shot(sari.page, '390-home-admin-pay');
 
-    await row.locator('.prep-state', { hasText: 'Lunas' }).waitFor({ timeout: 10000 });
+    await row.locator('.row-main .prep-state', { hasText: 'Lunas' }).waitFor({ timeout: 10000 });
     assert.equal(await row.getByRole('button', { name: /^Bayar ke/ }).count(), 0);
     await mem.page.locator('section', { has: mem.page.getByRole('heading', { name: 'Pembayaran booking' }) }).getByText('1/1').waitFor();
   });

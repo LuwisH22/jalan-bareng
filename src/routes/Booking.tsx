@@ -6,13 +6,15 @@ import { isMine, ownPayState } from '../lib/bookingView';
 import { formatAmount } from '../lib/money';
 import { isDriveUrl, mapsHref, safeHttpUrl } from '../lib/links';
 import { formatStub } from '../lib/time';
+import { bookingDetailText } from '../lib/waMessage';
 import { StateBlock } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
+import { ShareSheet } from '../ui/ShareSheet';
 import { Sheet } from '../ui/Sheet';
 import { Skeleton } from '../ui/Skeleton';
-import { MyDues } from './Payments';
+import { MyDues, useMemberUids } from './Payments';
 import { useTripCtx } from './TripShell';
 
 export const BOOKING_TYPE: Record<BookingT['type'], string> = {
@@ -88,7 +90,47 @@ function Line({ label, value }: { label: string; value: string }) {
   );
 }
 
-function BookingDetail({ b, onClose }: { b: WithId<BookingT> | null; onClose: () => void }) {
+/** The facts the detail sheet shows, in its order, as label and text: the WhatsApp message lists the same. */
+function bookingFacts(b: WithId<BookingT>, forLabel: string): { label: string; value: string }[] {
+  const at = (t: NonNullable<BookingT['startAt']>) => formatStub(t.toDate(), b.tz);
+  const out: { label: string; value: string }[] = [];
+  if (b.ref) out.push({ label: 'Kode booking', value: b.ref });
+  if (b.startAt) out.push({ label: START_LABEL[b.type], value: at(b.startAt) });
+  if (b.checkInAt) out.push({ label: 'Check-in/boarding', value: at(b.checkInAt) });
+  if (b.endAt) out.push({ label: b.type === 'hotel' ? 'Check-out' : 'Selesai', value: at(b.endAt) });
+  if (b.address) out.push({ label: 'Alamat', value: b.address });
+  out.push({ label: 'Untuk', value: forLabel });
+  if (b.notes) out.push({ label: 'Catatan', value: b.notes });
+  return out;
+}
+
+/** The saved booking as a WhatsApp message: facts, then each current member's share (payer first marked). */
+function useDetailText(b: WithId<BookingT> | null): string {
+  const { trip, members, nameOf } = useTripCtx();
+  const uids = useMemberUids();
+  if (!b) return '';
+  const everyone = b.forUids.length >= members.length;
+  const shares = b.shares ?? {};
+  const pay =
+    b.required === true && b.payerUid
+      ? {
+          payerName: nameOf(b.payerUid),
+          currency: b.currency ?? 'IDR',
+          rows: uids
+            .filter((uid) => shares[uid] > 0)
+            .map((uid) => ({ name: nameOf(uid), amountMinor: shares[uid], payer: uid === b.payerUid, paid: Boolean(b.paid?.[uid]) })),
+        }
+      : null;
+  return bookingDetailText({
+    tripName: trip.name,
+    title: b.title,
+    typeLabel: BOOKING_TYPE[b.type],
+    facts: bookingFacts(b, everyone ? 'Semua' : b.forUids.map(nameOf).join(', ')),
+    pay,
+  });
+}
+
+function BookingDetail({ b, onClose, onShare }: { b: WithId<BookingT> | null; onClose: () => void; onShare: (id: string) => void }) {
   const { trip, members, nameOf, me } = useTripCtx();
   const drive = b ? safeHttpUrl(b.driveUrl) : null;
   const maps = b ? mapsHref(b.address, b.mapsUrl, trip.destination) : null;
@@ -131,6 +173,9 @@ function BookingDetail({ b, onClose }: { b: WithId<BookingT> | null; onClose: ()
           {drive && isDriveUrl(drive) && (
             <p className="small muted">Tiket ada di Google Drive. Kalau diminta izin, minta akses ke pengunggah.</p>
           )}
+          <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} aria-haspopup="dialog" onClick={() => onShare(b.id)}>
+            <Icon name="share" size={18} /> Bagikan ke WhatsApp
+          </button>
         </div>
       )}
     </Sheet>
@@ -138,14 +183,17 @@ function BookingDetail({ b, onClose }: { b: WithId<BookingT> | null; onClose: ()
 }
 
 export function Booking() {
-  const { tripId, isManager, me } = useTripCtx();
+  const { trip, tripId, isManager, me } = useTripCtx();
   const bookings = useBookings(tripId);
   const [filter, setFilter] = useState<Filter>('semua');
   const panel = usePanelSwap(filter);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [shareId, setShareId] = useState<string | null>(null);
   const all = [...(bookings.data ?? [])].sort((a, b) => (a.startAt?.toMillis() ?? Infinity) - (b.startAt?.toMillis() ?? Infinity));
   // Looked up in the live list, so the sheet follows edits and paid marks and closes if the booking is deleted.
   const open = openId ? all.find((b) => b.id === openId) ?? null : null;
+  const sharing = shareId ? all.find((b) => b.id === shareId) ?? null : null;
+  const shareText = useDetailText(sharing);
   const mine = filter === 'punyaku';
   const list = mine ? all.filter((b) => isMine(b, me.uid)) : all;
   const noneAtAll = all.length === 0;
@@ -186,7 +234,24 @@ export function Booking() {
           </ul>
         </StateBlock>
       </div>
-      <BookingDetail b={open} onClose={() => setOpenId(null)} />
+      <BookingDetail
+        b={open}
+        onClose={() => setOpenId(null)}
+        onShare={(id) => {
+          // The detail closes first, so only one sheet is open at a time.
+          setOpenId(null);
+          setShareId(id);
+        }}
+      />
+      <ShareSheet
+        open={sharing !== null}
+        onClose={() => setShareId(null)}
+        title="Bagikan ke WhatsApp"
+        text={shareText}
+        previewLabel="Pesan untuk grup"
+        shareLabel="Bagikan ke WhatsApp"
+        groupUrl={trip.whatsappUrl}
+      />
     </main>
   );
 }

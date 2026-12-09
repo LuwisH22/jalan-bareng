@@ -1874,11 +1874,32 @@ select { max-width: 100%; }
 
 .pay-account { font: 800 24px/1.2 var(--font-display); letter-spacing: 0.04em; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 
-/* What I owe: the total first, then one row per booking with its own Bayar ke … button. */
+/* What I owe: the total first, then one row per transfer (payer, currency, account) with one Bayar ke …
+   button and its bookings folded under Rincian. */
 .dues { margin-bottom: var(--s4); }
 .dues-total { display: grid; gap: 2px; margin: var(--s2) 0 0; }
 .dues-total > .nums { font: 800 26px/1.2 var(--font-display); }
 .dues .dues-pay { flex: 1 1 100%; justify-content: center; white-space: normal; text-align: center; }
+.dues-more > summary, .pay-more > summary { min-height: 44px; font-size: 15px; color: var(--ink-soft); }
+.dues-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+
+/* The bookings of one transfer, one per line: title, amount, and (where it matters) its state. */
+.pay-items { display: grid; gap: var(--s2); list-style: none; margin: 0; padding: 0; }
+.pay-items > li { display: flex; align-items: baseline; gap: var(--s3); }
+.pay-items > li > .grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.pay-items-total { display: flex; align-items: baseline; gap: var(--s3); margin: 0; padding-top: var(--s2); border-top: 1px solid var(--rule); }
+.pay-account-block { display: grid; gap: var(--s2); }
+
+/* Pembayaran booking: Per orang / Per booking beside Bagikan ke WhatsApp; a transfer's shares open
+   full width under it. */
+.pay-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s3) 0 var(--s4); }
+.pay-toolbar > .segmented { flex: 0 1 auto; }
+.pay-toolbar .segmented button { white-space: nowrap; }
+.pay-transfer .pay-more { flex: 1 1 100%; margin-top: 0; }
+.pay-lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.pay-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--rule); }
+.pay-line:last-child { border-bottom: 0; padding-bottom: 0; }
+.pay-line > .grow { flex: 1 1 12ch; min-width: 0; }
 
 /* Booking viewer: ticket rows with a separate row button and Buka tiket link. */
 .booking-list { display: grid; gap: var(--s3); padding: 0; margin: 0; list-style: none; }

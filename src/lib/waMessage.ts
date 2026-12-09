@@ -160,3 +160,47 @@ export function expenseMessages(i: {
   });
   return { summary, account: pay ? accountPayload(pay.account) : null };
 }
+
+/** One member's combined transfer to one payer, unpaid shares only. */
+export type RecapGroup = { from: string; to: string; currency: string; items: { title: string; amountMinor: number }[] };
+
+/**
+ * The combined booking recap: per member and payer, each booking on its own line and the total to
+ * transfer. Names and amounts only, never an account number.
+ */
+export function bookingRecapText(tripName: string, groups: RecapGroup[]): string {
+  const lines = ['*REKAP BOOKING*', sanitizeWa(tripName)];
+  for (const g of groups) {
+    lines.push('', `*${sanitizeWa(g.from)} → ${sanitizeWa(g.to)}*`);
+    for (const it of g.items) lines.push(`- ${sanitizeWa(it.title)} — ${waAmount(it.amountMinor, g.currency)}`);
+    const total = g.items.reduce((n, it) => n + it.amountMinor, 0);
+    lines.push('', `*Total transfer: ${waAmount(total, g.currency)}*`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * One saved booking: its facts one per line, then who pays what. The payer's own share is listed as
+ * theirs, a share marked Lunas says so. No ticket, Drive or map link and no account number.
+ */
+export function bookingDetailText(i: {
+  tripName: string;
+  title: string;
+  typeLabel: string;
+  facts: { label: string; value: string }[];
+  pay: { payerName: string; currency: string; rows: (WaRow & { payer?: boolean })[] } | null;
+}): string {
+  const lines = ['*DETAIL BOOKING*', sanitizeWa(i.tripName), '', `*${sanitizeWa(i.title)}*`, sanitizeWa(i.typeLabel)];
+  for (const f of i.facts) lines.push(`${f.label}: ${sanitizeWa(f.value)}`);
+  if (i.pay) {
+    const { currency } = i.pay;
+    lines.push('', `*Pembagian · dibayar ${sanitizeWa(i.pay.payerName)}*`);
+    for (const r of i.pay.rows) {
+      const tag = r.payer ? ' (yang bayar)' : r.paid ? ' (lunas)' : '';
+      lines.push(`- ${sanitizeWa(r.name)} — ${waAmount(r.amountMinor, currency)}${tag}`);
+    }
+    const total = i.pay.rows.reduce((n, r) => n + r.amountMinor, 0);
+    lines.push('', `*Total: ${waAmount(total, currency)}*`);
+  }
+  return lines.join('\n');
+}

@@ -269,7 +269,7 @@ export function Persiapan() {
 
       <MyDues bookings={all} />
 
-      <BookingPayments bookings={bookings.data} status={bookings.status} onEdit={setEditingId} />
+      <BookingPayments bookings={bookings.data} status={bookings.status} onEdit={setEditingId} defaultView="booking" />
 
       {isManager && others.length > 0 && <OtherBookings list={others} onOpen={setEditingId} />}
 
