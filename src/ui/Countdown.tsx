@@ -22,9 +22,9 @@ export function Countdown({ targetMs, nowMs }: { targetMs: number; nowMs: number
     [p.days, 'hari', 1],
     [p.hours, 'jam', 2],
     [p.minutes, 'menit', 2],
+    [p.seconds, 'detik', 2],
   ];
-  // Seconds only matter when the meetup is close; otherwise they are noise.
-  if (p.days === 0) units.push([p.seconds, 'detik', 2]);
+  // Read out to the minute: a label that changed every second would be noise for a screen reader.
   const spoken = `${p.days} hari ${p.hours} jam ${p.minutes} menit lagi`;
   return (
     <div className="countdown" role="timer" aria-label={spoken}>
