@@ -230,9 +230,18 @@ async function touchProfile(email) {
   if (!w.ok) throw new Error(`profile write: ${w.status} ${await w.text()}`);
 }
 const reseed = () => execFileSync(process.execPath, ['scripts/seed.mjs'], { stdio: 'ignore' });
-const bottomReach = async (page, name) => {
-  const box = await page.getByRole('button', { name, exact: true }).boundingBox();
-  assert.ok(box.y + box.height >= 844 * 0.55 && box.y + box.height <= 844, `"${name}" bottom edge at ${Math.round(box.y + box.height)} of 844`);
+/**
+ * The primary button must not be moved by the entrance (vertical position and size read right after the step mounts
+ * and once it has settled agree within 1 px; the slide itself is horizontal) and must be fully on screen unscrolled.
+ */
+const stable = async (page, name) => {
+  const button = page.getByRole('button', { name, exact: true });
+  const first = await button.boundingBox();
+  await page.waitForFunction(() => window.__onb.at(-1)?.settled !== null);
+  const last = await button.boundingBox();
+  for (const k of ['y', 'width', 'height']) assert.ok(Math.abs(first[k] - last[k]) <= 1, `"${name}" ${k} moved from ${first[k]} to ${last[k]}`);
+  const vh = page.viewportSize().height;
+  assert.ok(last.y >= 0 && last.y + last.height <= vh, `"${name}" spans ${Math.round(last.y)}-${Math.round(last.y + last.height)} of ${vh}`);
 };
 
 const nav = (page, name) => page.locator('.bottom-nav').getByRole('link', { name, exact: true });
@@ -535,13 +544,13 @@ try {
     const p = phones.onb.page;
     await signIn(p, 'dewi@contoh.test');
     await p.locator('main.onb[data-step="channel"]').waitFor();
-    await bottomReach(p, 'Push');
+    await stable(p, 'Push');
     await p.getByRole('button', { name: 'Push', exact: true }).click();
     await p.locator('main.onb[data-step="push"]').waitFor();
-    await bottomReach(p, 'Aktifkan di perangkat ini');
+    await stable(p, 'Aktifkan di perangkat ini');
     await p.getByRole('button', { name: 'Aktifkan di perangkat ini' }).click();
     await p.locator('main.onb[data-step="offline"]').waitFor();
-    await bottomReach(p, 'Simpan data trip di perangkat');
+    await stable(p, 'Simpan data trip di perangkat');
     const offline = (await stages(p)).find((s) => s.step === 'offline');
     assert.ok(offline, 'the offline step container never entered');
     assert.ok(offline.running > 0, `the offline step entered with ${offline.running} animations running`);
@@ -564,7 +573,7 @@ try {
     assert.equal(await p.locator('main.onb').getAttribute('data-step'), 'offline');
   });
 
-  await step('onboarding: the ready screen draws a larger check once, and Lanjut stays in reach', async () => {
+  await step('onboarding: the ready screen draws a larger check once, and Lanjut stays on screen', async () => {
     const p = phones.onb.page;
     await Promise.all([p.waitForEvent('load'), p.getByRole('button', { name: 'Simpan data trip di perangkat' }).click()]);
     await p.locator('main.onb[data-step="done"]').waitFor();
@@ -574,7 +583,7 @@ try {
     assert.ok(big[0].running > 0, 'the ready check did not draw');
     assert.equal(big[0].cls.split(' ').includes('draw'), true);
     await shot(p, '390-onboarding-ready');
-    await bottomReach(p, 'Lanjut');
+    await stable(p, 'Lanjut');
     await p.waitForTimeout(800);
     assert.equal(await runningAnimations(p.locator('main.onb')), 0, 'the ready screen still animates');
     await touchProfile('dewi@contoh.test');
@@ -587,14 +596,18 @@ try {
 
   await step('reduced motion: the onboarding step changes with no animation and the check shows finished', async () => {
     reseed();
-    phones.onbStill = await newPhone({ reducedMotion: 'reduce' });
+    phones.onbStill = await newPhone({ reducedMotion: 'reduce', width: 360 });
     const p = phones.onbStill.page;
+    await p.setViewportSize({ width: 360, height: 640 });
     await signIn(p, 'dewi@contoh.test');
     await p.locator('main.onb[data-step="channel"]').waitFor();
+    await stable(p, 'Push');
     await p.getByRole('button', { name: 'Push', exact: true }).click();
     await p.locator('main.onb[data-step="push"]').waitFor();
+    await stable(p, 'Aktifkan di perangkat ini');
     await p.getByRole('button', { name: 'Aktifkan di perangkat ini' }).click();
     await p.locator('main.onb[data-step="offline"]').waitFor();
+    await stable(p, 'Simpan data trip di perangkat');
     const stage = p.locator('.onb-stage');
     assert.equal((await stages(p)).find((s) => s.step === 'offline').running, 0, 'the step entered animating under reduced motion');
     assert.equal(await runningAnimations(stage), 0);
