@@ -4,10 +4,14 @@
 // The travel loader steps slow, hold or block the Firestore emulator per phone (context.route), and the
 // failed-check step briefly loads emulator rules that deny reading the profile, restoring firestore.rules after.
 // Prints one PASS/FAIL line per step. Screenshots are saved only when MOTION_SHOTS names a folder.
+// With --record it also writes the evidence in docs/screenshots/motion/: three 390x844 clips (webm) and
+// 360 and 430 px screenshots of the loader, its failed state, a skeleton, the scan line and an empty state.
 // Prereq: emulators running (npm run emulators). Run: npm run test:motion
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { useEmulatorEnv } from './emulator-env.mjs';
@@ -17,6 +21,8 @@ const PORT = 5178;
 const BASE = `http://localhost:${PORT}`;
 const PASSWORD = 'jalan-bareng-123';
 const SHOTS = process.env.MOTION_SHOTS;
+const RECORD = process.argv.includes('--record');
+const OUT = 'docs/screenshots/motion';
 const UA = {
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
   desktop: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -33,6 +39,7 @@ useEmulatorEnv();
 execFileSync(process.execPath, ['scripts/copy-ocr-assets.mjs'], { stdio: 'inherit' });
 execFileSync(process.execPath, ['scripts/seed.mjs'], { stdio: 'inherit' });
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+if (RECORD) mkdirSync(OUT, { recursive: true });
 const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL ?? 'msedge', headless: process.env.HEADED !== '1' });
@@ -173,7 +180,7 @@ function phoneInit({ standalone }) {
  * A phone context: Android by default, running as the installed app unless `standalone` is false.
  * `reducedMotion: 'reduce'` makes prefers-reduced-motion match.
  */
-async function newPhone({ ua = UA.android, standalone = true, width = 390, reducedMotion = 'no-preference' } = {}) {
+async function newPhone({ ua = UA.android, standalone = true, width = 390, reducedMotion = 'no-preference', recordDir = '' } = {}) {
   const ctx = await browser.newContext({
     viewport: { width, height: 844 },
     deviceScaleFactor: 2,
@@ -184,6 +191,7 @@ async function newPhone({ ua = UA.android, standalone = true, width = 390, reduc
     permissions: ['notifications'],
     userAgent: ua,
     reducedMotion,
+    ...(recordDir ? { recordVideo: { dir: recordDir, size: { width: 390, height: 844 } } } : {}),
   });
   await ctx.addInitScript(phoneInit, { standalone });
   const page = await ctx.newPage();
@@ -1908,6 +1916,199 @@ try {
     await ctx.close();
     delete phones.scanStill;
   });
+  if (RECORD) {
+    /**
+     * One clip: `setup` signs in on a first page (not recorded in the clip); `play` then runs on a second page of the
+     * same phone (the sign-in carries over), whose video is saved as OUT/file. 390x844, the context's own size.
+     */
+    const clip = async (file, setup, play) => {
+      const dir = mkdtempSync(join(tmpdir(), 'motion-rec-'));
+      const phone = await newPhone({ recordDir: dir });
+      phones.clip = phone;
+      await setup(phone.page, phone.ctx);
+      const p = await phone.ctx.newPage();
+      p.setDefaultTimeout(15000);
+      p.on('pageerror', (e) => report(`PAGE ERROR ${e.message}`));
+      await phone.page.close();
+      phone.page = p;
+      await play(p, phone.ctx);
+      await sleep(600);
+      await phone.ctx.close();
+      await p.video().saveAs(`${OUT}/${file}`);
+      rmSync(dir, { recursive: true, force: true });
+      delete phones.clip;
+    };
+
+    await step('record: onboarding-loader.webm (slow start, loader, step slides in)', async () => {
+      reseed();
+      await clip(
+        'onboarding-loader.webm',
+        async (p) => {
+          await signIn(p, 'dewi@contoh.test');
+          await onbStep(p).waitFor();
+        },
+        async (p, ctx) => {
+          await slowFirestore(ctx, 3000);
+          await p.goto(`${BASE}/mulai`);
+          await p.locator('main.onb .travel-loader[data-phase="shown"]').waitFor({ timeout: 10000 });
+          await sleep(1200);
+          await onbStep(p).waitFor({ timeout: 30000 });
+          await sleep(900);
+          await p.getByRole('button', { name: 'Push', exact: true }).click();
+          await p.locator('main.onb[data-step="push"]').waitFor();
+          await sleep(900);
+        },
+      );
+    });
+
+    await step('record: tabs-and-sheet.webm (segmented pill, sheet open and close)', async () => {
+      reseed();
+      await clip(
+        'tabs-and-sheet.webm',
+        (p) => login(p, 'raka@contoh.test'),
+        async (p) => {
+          await p.goto(`${bangkok}/jadwal`);
+          await p.getByRole('button', { name: 'Kegiatan', exact: true }).waitFor();
+          await sleep(700);
+          await p.getByRole('button', { name: 'Kegiatan', exact: true }).click();
+          const sheet = p.getByRole('dialog', { name: 'Kegiatan baru' });
+          await sheet.waitFor();
+          await settled(sheet);
+          const group = sheet.getByRole('radiogroup', { name: 'Status' });
+          await group.scrollIntoViewIfNeeded();
+          await sleep(600);
+          for (const name of ['Fix', 'Batal', 'Wacana']) {
+            await group.getByRole('radio', { name }).click();
+            await sleep(700);
+          }
+          await sheet.getByRole('button', { name: 'Batal' }).click();
+          await sheet.waitFor({ state: 'hidden' });
+          await sleep(500);
+          await nav(p, 'Patungan').click();
+          await sleep(700);
+        },
+      );
+    });
+
+    await step('record: save-check.webm (expense saved, toast with a drawn check)', async () => {
+      reseed();
+      await clip(
+        'save-check.webm',
+        (p) => login(p, 'raka@contoh.test'),
+        async (p) => {
+          await p.goto(`${lombok}/patungan`);
+          const form = await openExpenseForm(p);
+          await fillExpense(form, 'Sewa kano');
+          await sleep(500);
+          await form.getByRole('button', { name: 'Simpan', exact: true }).click();
+          const toast = p.locator('.toast', { hasText: 'Pengeluaran tersimpan' });
+          await toast.waitFor();
+          await sleep(1800);
+        },
+      );
+    });
+
+    // Screenshots at 360 and 430 px, each from a phone of its own.
+    for (const width of [360, 430]) {
+      await step(`record: ${width} px loader, failed state, skeleton, scan line and empty state`, async () => {
+        reseed();
+        const png = (p, name) => p.screenshot({ path: `${OUT}/${width}-${name}.png` });
+
+        // The loader on a slow check.
+        phones.r1 = await newPhone({ width });
+        {
+          const { ctx, page: p } = phones.r1;
+          await signIn(p, 'dewi@contoh.test');
+          await onbStep(p).waitFor();
+          await slowFirestore(ctx, 3000);
+          await p.reload();
+          await p.locator('main.onb .travel-loader[data-phase="shown"]').waitFor({ timeout: 10000 });
+          await sleep(500);
+          await png(p, 'loader');
+          await ctx.close();
+          delete phones.r1;
+        }
+
+        // The failed check, with Coba lagi.
+        phones.r2 = await newPhone({ width });
+        try {
+          const p = phones.r2.page;
+          await loadRules(DENY_PROFILE);
+          await signIn(p, 'keduanya@contoh.test');
+          await p.locator('.travel-loader[data-phase="failed"]').waitFor();
+          await p.getByRole('button', { name: 'Coba lagi' }).waitFor();
+          await sleep(400);
+          await png(p, 'loader-failed');
+        } finally {
+          await loadRules(RULES);
+        }
+        await phones.r2.ctx.close();
+        delete phones.r2;
+
+        // A skeleton while Patungan waits for the server.
+        await addExpenses(12);
+        phones.r3 = await newPhone({ width });
+        {
+          const { ctx, page: p } = phones.r3;
+          await ctx.addInitScript(skeletonWatch);
+          await login(p, 'raka@contoh.test');
+          await p.goto(bangkok);
+          await p.locator('.status-line').waitFor();
+          await slowFirestore(ctx, 3000);
+          await nav(p, 'Patungan').click();
+          await p.getByRole('region', { name: 'Pengeluaran' }).locator('.skeleton').first().waitFor();
+          await p.waitForFunction(() => window.__skel.some((r) => r.section === 'Pengeluaran' && r.shown));
+          await png(p, 'skeleton');
+          await ctx.close();
+          delete phones.r3;
+        }
+
+        // The scan line, caught mid-sweep (it starts each cycle at opacity 0, so a frame halfway through the sweep) and held still for the picture.
+        phones.r4 = await newPhone({ width });
+        {
+          const { ctx, page: p } = phones.r4;
+          await login(p, 'raka@contoh.test');
+          const release = await holdOcr(ctx);
+          const flow = await startScan(p);
+          await flow.locator('.sheet-foot').getByRole('button', { name: 'Lanjut' }).click();
+          await flow.getByText('Langkah 3 dari 5').waitFor();
+          const line = flow.locator('.scan-line');
+          await line.waitFor();
+          await line.evaluate(
+            (el) =>
+              new Promise((r) => {
+                const look = () => {
+                  const progress = el.getAnimations()[0]?.effect.getComputedTiming().progress ?? 0;
+                  if (progress >= 0.5 && progress <= 0.6 && Number(getComputedStyle(el).opacity) >= 0.9) {
+                    for (const a of el.getAnimations()) a.pause();
+                    r();
+                  } else requestAnimationFrame(look);
+                };
+                look();
+              }),
+          );
+          await png(p, 'scan-line');
+          release();
+          await ctx.close();
+          delete phones.r4;
+        }
+
+        // An empty state with its drawing finished.
+        phones.r5 = await newPhone({ width });
+        {
+          const { ctx, page: p } = phones.r5;
+          await login(p, 'raka@contoh.test');
+          await p.goto(emptyJadwal);
+          await p.locator('.empty .art-route').waitFor();
+          await p.getByText('Belum ada kegiatan di hari ini.').waitFor();
+          await sleep(1500);
+          await png(p, 'empty');
+          await ctx.close();
+          delete phones.r5;
+        }
+      });
+    }
+  }
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);
 } finally {

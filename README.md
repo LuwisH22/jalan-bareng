@@ -60,6 +60,7 @@ In emulator mode, email verification links appear in the emulator UI at http://l
 | `npm run test:e2e` | Two signed-in browsers (owner and member) checking live sync end to end |
 | `npm run test:redesign` | Raka, Dewi and Sari on three phone-sized browsers: onboarding states, Persiapan gating and paying, trip admins, photos, receipts and bank accounts. Prints one PASS/FAIL line per step and saves screenshots to `docs/screenshots/redesign/` |
 | `npm run test:followup` | The follow-up pass on phone-sized browsers with Android and iPhone user agents: install-first onboarding, the Jadwal status selector, the WhatsApp group link and messages, app admin roles and trip deletion, and Foto struk with on-device OCR. Prints one PASS/FAIL line per step and saves screenshots to `docs/screenshots/followup/`. Runs against emulators that are already running (`npm run emulators`) |
+| `npm run test:motion` | The motion pass on phone-sized browsers (Android and iPhone user agents, installed-app emulation): loader timing and states, onboarding steps, sheet and segmented slides, save and copy feedback, skeletons, the receipt scan line, and the same screens under reduced motion. Needs `npm run emulators` running and reseeds them. Add `--record` to write the clips and 360 and 430 px screenshots to `docs/screenshots/motion/` (needs ffmpeg for Playwright) |
 | `npm run test:offline` | Builds its own production copy (into `dist-offline-test/`, so `dist/` is untouched) and checks the service worker: offline reading on a trusted device, and the not-saved screen on an untrusted one |
 | `npm run icons` | Re-renders the PNG icons from `scripts/icon.html` |
 
@@ -186,6 +187,17 @@ Screenshots from the redesign run: [Home](docs/screenshots/redesign/390-home.png
 
 Screenshots from the follow-up run: [Pasang on Android](docs/screenshots/followup/360-onboarding-tab-android.png), [Pasang on iPhone](docs/screenshots/followup/360-onboarding-tab-iphone.png), [status selector](docs/screenshots/followup/360-status-selector.png), [Grup WhatsApp](docs/screenshots/followup/390-group-link-manager.png), [Bagikan update trip](docs/screenshots/followup/390-booking-update-share.png), [Bagikan ke WhatsApp](docs/screenshots/followup/390-expense-share.png), [Admin aplikasi](docs/screenshots/followup/390-admin-app.png), [Hapus trip](docs/screenshots/followup/390-delete-trip.png), [Bagi menu](docs/screenshots/followup/390-receipt-split-unassigned.png), [receipt recap](docs/screenshots/followup/390-receipt-share.png).
 
+## Motion
+
+Motion is small and always tied to a real state: it shows that something is happening, or confirms that it happened. Nothing loops on its own except a loader or a scan that is actually waiting.
+
+- Tokens live in `:root` in `src/styles/app.css`: `--dur-fast` (140 ms), `--dur` (220 ms), `--dur-draw` (520 ms), `--ease-out` and `--ease-in`. New motion uses these instead of its own numbers.
+- The travel loader waits 400 ms before it shows, so a quick check never flashes it. After 12 s it says the connection is slow and offers Coba lagi; a failed check says why and offers Coba lagi too.
+- Drawings (empty states, the check on saves and finished steps) play once when they appear and then rest. Realtime updates never replay an entrance.
+- Reduced motion: under `prefers-reduced-motion: reduce` there is no slide, no spinner turn, no scan line and no loop. Statuses read the same, drawings show finished, and the loader plane stays parked.
+- `npm run test:motion` checks all of this against the emulators; `node tests/e2e/motion.mjs --record` also saves the evidence in `docs/screenshots/motion/`.
+- Every illustration is drawn for this project; see [docs/ASSETS.md](docs/ASSETS.md).
+
 ## What was done here and what needs your accounts
 
 Done and checked in this repo, against the emulators:
@@ -217,6 +229,9 @@ These need real accounts and devices, so nobody has checked them yet:
 - The camera in Foto struk, and how fast and how well the OCR reads on a mid-range phone. The tests used a clean receipt drawn on a canvas on a computer.
 - Thai receipts from real photos. Only text fixtures and a drawn receipt were read.
 - A first receipt scan served from the deployed Hosting: the content type and compression of the OCR files under `/ocr/` (with `X-Content-Type-Options: nosniff`), and that the worker keeps them. Locally they come from the Vite server.
+- The motion pass on a real iPhone Home Screen app and a real installed Android app: how smooth the plane loop and the scan line run, `offset-path` on iOS Safari if the plane uses it, and sheets with the on-screen keyboard open. The tests run in desktop Edge with phone emulation.
+- VoiceOver and TalkBack reading the loader, the slow-connection line, and the saving, saved and queued states aloud. The tests check the text of the status lines, not what a screen reader says.
+- A low-end Android phone: whether the loops, the sheet slide and the skeleton shimmer hold their frame rate.
 - A receipt save with many guests on the live project. The Rules test saves one with 20 guests in one batch on the emulator, but the expression limit there may not match production exactly.
 - Screen readers (TalkBack, VoiceOver) on the new chips, the person picker in Bagi menu and the new dialogs.
 - The reminder worker was not touched in this redesign. Its H-1 push text, "Cek jadwal dan barang bawaan." (`apps-script/Core.js`), still mentions packing, which the UI no longer has. Changing it needs a `clasp push` by the owner.
