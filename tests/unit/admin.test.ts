@@ -163,6 +163,58 @@ describe('collectTripDocPaths', () => {
   });
 });
 
+/**
+ * A lister whose answers arrive in rounds, like server round trips: every call made before a round
+ * is answered together. Lists done one after another need one round each; lists sent together share one.
+ */
+function roundLister(data: Record<string, string[]>) {
+  let pending: (() => void)[] = [];
+  const list = (path: string) => new Promise<string[]>((resolve) => pending.push(() => resolve(data[path] ?? [])));
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  async function rounds<T>(work: Promise<T>): Promise<{ result: T; rounds: number }> {
+    let result: T | undefined;
+    let done = false;
+    void work.then((r) => { result = r; done = true; });
+    let n = 0;
+    while (!done) {
+      await tick();
+      if (pending.length === 0) continue;
+      const now = pending;
+      pending = [];
+      now.forEach((answer) => answer());
+      n++;
+    }
+    return { result: result as T, rounds: n };
+  }
+  return { list, rounds };
+}
+
+describe('collectTripDocPaths speed', () => {
+  // A trip with 20 jadwal items that all have comments and 3 polls that all have votes.
+  const data: Record<string, string[]> = { 'trips/t/members': ['owner', 'u1'], 'trips/t/polls': ['p1', 'p2', 'p3'] };
+  data['trips/t/items'] = Array.from({ length: 20 }, (_, i) => `i${i}`);
+  for (const id of data['trips/t/items']) data[`trips/t/items/${id}/comments`] = ['c1'];
+  for (const id of data['trips/t/polls']) data[`trips/t/polls/${id}/votes`] = ['u1'];
+
+  it('lists the whole trip in as many round trips as the tree is deep, not one per collection', async () => {
+    const { list, rounds } = roundLister(data);
+    const { result: paths, rounds: n } = await rounds(collectTripDocPaths('t', list));
+    // Top-level collections together, then every item's comments and every poll's votes together.
+    expect(n).toBeLessThanOrEqual(2);
+    expect(paths).toContain('trips/t/items/i19/comments/c1');
+    expect(paths).toContain('trips/t/polls/p3/votes/u1');
+  });
+
+  it('keeps the order: children before parents, members last', async () => {
+    const { list, rounds } = roundLister(data);
+    const { result: paths } = await rounds(collectTripDocPaths('t', list));
+    const at = (p: string) => paths.indexOf(p);
+    for (const id of data['trips/t/items']) expect(at(`trips/t/items/${id}/comments/c1`)).toBeLessThan(at(`trips/t/items/${id}`));
+    expect(paths.slice(-2)).toEqual(['trips/t/members/owner', 'trips/t/members/u1']);
+    expect(at('trips/t/items/i0')).toBeLessThan(at('trips/t/items/i1'));
+  });
+});
+
 describe('planDeletionBatches', () => {
   const many = Array.from({ length: 1000 }, (_, i) => `trips/t/items/i${i}`);
 

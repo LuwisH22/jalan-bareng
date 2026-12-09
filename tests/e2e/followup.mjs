@@ -1228,6 +1228,57 @@ try {
     const outside = requests.filter((u, i) => !isLocal(u) && !receiptWindows.some(([a, b]) => i >= a && i < b));
     report(`  hosts outside the receipt flow (page loads): ${[...new Set(outside.map((u) => new URL(u).host))].join(', ') || 'none'}`);
   });
+
+  await step('invite: Persiapan offers a link or an email; a one-use link admits one person, a group link several (360px)', async () => {
+    const owner = await newPhone({ width: 360 });
+    await login(owner.page, 'raka@contoh.test');
+    await owner.page.goto(`${BASE}/t/demo-lombok/persiapan`);
+    const section = owner.page.locator('section[aria-labelledby="invite-h"]');
+    await section.waitFor();
+    assert.equal(await section.getByRole('radio', { name: 'Tautan undangan' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await section.getByLabel('Email teman').count(), 0, 'the link option asks for no address');
+
+    const makeLink = async (uses) => {
+      await section.getByRole('radio', { name: uses }).click();
+      await section.getByRole('button', { name: 'Buat tautan' }).click();
+      const link = section.locator('.invite-link');
+      await link.waitFor();
+      return (await link.textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);
+    };
+    const once = await makeLink('Sekali pakai');
+    assert.match(once, /\/undangan\/demo-lombok\//);
+    await section.getByRole('button', { name: 'Bagikan' }).waitFor();
+    await shot(owner.page, '360-invite-link');
+
+    const luar = await newPhone({ width: 360 });
+    await login(luar.page, 'luar@contoh.test');
+    await luar.page.goto(once);
+    await luar.page.getByRole('button', { name: 'Terima undangan' }).click();
+    await luar.page.waitForURL(/\/t\/demo-lombok\//);
+
+    const bima = await newPhone({ width: 360 });
+    await login(bima.page, 'keduanya@contoh.test');
+    await bima.page.goto(once);
+    await bima.page.getByRole('heading', { name: 'Undangan sudah dipakai' }).waitFor();
+    await bima.page.getByText('sudah dipakai orang lain').waitFor();
+
+    const group = await makeLink('Untuk grup');
+    assert.notEqual(group, once);
+    await bima.page.goto(group);
+    await bima.page.getByRole('button', { name: 'Terima undangan' }).click();
+    await bima.page.waitForURL(/\/t\/demo-lombok\//);
+    // The group link stays open after someone joins; the owner sees how many came in through it.
+    await owner.page.goto(`${BASE}/t/demo-lombok/orang`);
+    await owner.page.locator('.invite-row', { hasText: 'Tautan grup' }).getByText('1 orang sudah bergabung').waitFor();
+
+    await owner.page.goto(`${BASE}/t/demo-lombok/persiapan`);
+    await section.getByRole('radio', { name: 'Email' }).click();
+    await section.getByLabel('Email teman').waitFor();
+    await section.getByRole('button', { name: 'Kirim undangan' }).waitFor();
+    assert.equal(await section.getByRole('button', { name: 'Buat tautan' }).count(), 0);
+    await shot(owner.page, '360-invite-email');
+    await Promise.all([owner.ctx.close(), luar.ctx.close(), bima.ctx.close()]);
+  });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);
 } finally {

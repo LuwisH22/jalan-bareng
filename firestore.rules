@@ -147,18 +147,22 @@ service cloud.firestore {
           && d.role == 'owner'
           && d.email == myEmail();
       }
+      // Email invites and one-use links are used up in the same batch; a group link stays open,
+      // so joining through it writes the membership only and must leave the invite untouched.
       function acceptsInvite(d) {
         let inv = get(invitePath(tripId, d.inviteId)).data;
         let after = getAfter(invitePath(tripId, d.inviteId)).data;
+        let kind = inv.get('kind', 'email');
         return verified()
           && inv.status == 'pending'
           && inv.expiresAt > request.time
-          && inv.emailLower == myEmail()
           && d.role == inv.role
           && d.email == myEmail()
-          && after.status == 'accepted'
-          && after.acceptedBy == me();
+          && ((kind == 'email' && inv.emailLower == myEmail() && usedUp(after))
+            || (kind == 'link' && inv.uses == 'once' && usedUp(after))
+            || (kind == 'link' && inv.uses == 'many' && after == inv));
       }
+      function usedUp(after) { return after.status == 'accepted' && after.acceptedBy == me(); }
       function validCheckin(d) {
         return d.rsvp in ['ikut', 'tentatif', 'tidak']
           && (d.checkin == null || d.checkin in ['siap', 'otw', 'sampai'])
@@ -185,25 +189,36 @@ service cloud.firestore {
         allow list: if canDeleteTrip(tripId);
       }
 
+      // Two kinds. An email invite (no `kind`, as before) is readable and usable only by that address.
+      // A link invite has no address: its unguessable id is the secret, so any verified account that
+      // has it may read it and join, the first one only (`uses: once`) or anyone until it ends (`many`).
       match /invites/{inviteId} {
+        function linkKind(d) { return d.get('kind', 'email') == 'link'; }
         allow get: if isOwner(tripId)
-          || (verified() && existing().emailLower == myEmail());
+          || (verified() && !linkKind(existing()) && existing().emailLower == myEmail())
+          || (verified() && linkKind(existing()));
         allow list: if isOwner(tripId) || canDeleteTrip(tripId);
         allow delete: if canDeleteTrip(tripId);
         allow create: if isOwner(tripId)
           && willBeMine('createdBy')
           && incoming().status == 'pending'
           && incoming().role in ['editor', 'member']
-          && plainEmail(incoming().emailLower)
-          && incoming().expiresAt > request.time;
+          && incoming().expiresAt > request.time
+          && ((!linkKind(incoming()) && plainEmail(incoming().emailLower))
+            || (linkKind(incoming())
+              && incoming().uses in ['once', 'many']
+              && incoming().emailRequested == false
+              && incoming().keys().hasOnly(['kind', 'uses', 'role', 'tripName', 'createdBy', 'createdAt', 'expiresAt', 'status', 'acceptedBy', 'acceptedAt', 'emailRequested'])));
         allow update: if (isOwner(tripId)
             && existing().status == 'pending'
             && onlyChanged(['status', 'emailRequested', 'expiresAt'])
-            && incoming().status in ['pending', 'revoked'])
+            && incoming().status in ['pending', 'revoked']
+            && (!linkKind(existing()) || incoming().emailRequested == false))
           || (verified()
-            && existing().emailLower == myEmail()
             && existing().status == 'pending'
             && existing().expiresAt > request.time
+            && ((!linkKind(existing()) && existing().emailLower == myEmail())
+              || (linkKind(existing()) && existing().uses == 'once'))
             && onlyChanged(['status', 'acceptedBy', 'acceptedAt'])
             && incoming().status == 'accepted'
             && incoming().acceptedBy == me()

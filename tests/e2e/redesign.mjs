@@ -401,8 +401,9 @@ try {
 
   await step('invite during preparation: the member accepts, sees what she owes and opens Lihat cara bayar', async () => {
     const o = org.page;
+    await o.getByRole('radio', { name: 'Email' }).click();
     await o.getByLabel('Email teman').fill('dewi@contoh.test');
-    await o.getByRole('button', { name: 'Buat undangan' }).click();
+    await o.getByRole('button', { name: 'Kirim undangan' }).click();
     const link = o.locator('.invite-link');
     await link.waitFor();
     const inviteUrl = (await link.textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);

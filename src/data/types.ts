@@ -94,8 +94,7 @@ export type Member = {
   inviteId: string | null;
 };
 
-export type Invite = {
-  emailLower: string;
+type InviteBase = {
   role: InviteRole;
   tripName: string;
   createdBy: string;
@@ -107,6 +106,16 @@ export type Invite = {
   emailRequested: boolean;
   emailSentAt?: Timestamp | null;
 };
+/** Bound to one address: only that account can open it. Older invites have no `kind`. */
+export type EmailInvite = InviteBase & { kind?: 'email'; emailLower: string };
+/** No address: whoever has the link. `once` is used up by the first account, `many` stays open until it ends. */
+export type LinkInvite = InviteBase & { kind: 'link'; uses: LinkUses };
+export type LinkUses = 'once' | 'many';
+export type Invite = EmailInvite | LinkInvite;
+
+export function isLinkInvite(i: Invite): i is LinkInvite {
+  return i.kind === 'link';
+}
 
 export type Item = {
   date: string;

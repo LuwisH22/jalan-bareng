@@ -52,6 +52,17 @@ function invite(emailLower: string, extra: Record<string, unknown> = {}) {
   return { emailLower, role: 'member', tripName: 'Bangkok', createdBy: 'owner', createdAt: Timestamp.now(), expiresAt: future, status: 'pending', acceptedBy: null, acceptedAt: null, emailRequested: false, ...extra };
 }
 
+/** A link invite: no address, for whoever opens it (once: the first account; many: anyone until it ends). */
+function linkInvite(uses: 'once' | 'many', extra: Record<string, unknown> = {}) {
+  return { kind: 'link', uses, role: 'member', tripName: 'Bangkok', createdBy: 'owner', createdAt: Timestamp.now(), expiresAt: future, status: 'pending', acceptedBy: null, acceptedAt: null, emailRequested: false, ...extra };
+}
+
+/** Joining through a many-use link writes the membership only; the invite is not touched. */
+function joinOnly(d: Firestore, who: Who, inviteId: string, role = 'member') {
+  const u = users[who];
+  return setDoc(doc(d, `trips/t1/members/${u.uid}`), { ...member(u.uid, role, u.email.toLowerCase()), inviteId, joinedAt: serverTimestamp() });
+}
+
 function acceptBatch(d: Firestore, who: Who, inviteId: string, role = 'member') {
   const u = users[who];
   const b = writeBatch(d);
@@ -84,6 +95,10 @@ beforeEach(async () => {
     await setDoc(doc(d, 'trips/t1/invites/invExpired'), invite('teman@gmail.com', { expiresAt: past }));
     await setDoc(doc(d, 'trips/t1/invites/invRevoked'), invite('teman@gmail.com', { status: 'revoked' }));
     await setDoc(doc(d, 'trips/t1/invites/invEditor'), invite('teman@gmail.com', { role: 'editor' }));
+    await setDoc(doc(d, 'trips/t1/invites/linkOnce'), linkInvite('once'));
+    await setDoc(doc(d, 'trips/t1/invites/linkMany'), linkInvite('many'));
+    await setDoc(doc(d, 'trips/t1/invites/linkManyRevoked'), linkInvite('many', { status: 'revoked' }));
+    await setDoc(doc(d, 'trips/t1/invites/linkManyExpired'), linkInvite('many', { expiresAt: past }));
     await setDoc(doc(d, 'trips/t1/packing/p1'), { ownerUid: 'mem', title: 'Paspor', done: false });
     await setDoc(doc(d, 'users/mem'), { notifyChannel: 'push' });
     await setDoc(doc(d, 'users/mem/devices/d1'), { fcmToken: 'tok' });
@@ -240,6 +255,59 @@ describe('invites', () => {
     await assertSucceeds(setDoc(doc(db('owner'), 'trips/t1/invites/x'), invite('baru@contoh.test')));
     await assertSucceeds(updateDoc(doc(db('owner'), 'trips/t1/invites/inv1'), { status: 'revoked' }));
     await assertFails(acceptBatch(db('teman'), 'teman', 'inv1'));
+  });
+});
+
+describe('link invites', () => {
+  it('any verified account with the link can read it; an unverified one cannot', async () => {
+    await assertSucceeds(getDoc(doc(db('other'), 'trips/t1/invites/linkOnce')));
+    await assertSucceeds(getDoc(doc(db('outsider'), 'trips/t1/invites/linkMany')));
+    await assertFails(getDoc(doc(db('temanUnverified'), 'trips/t1/invites/linkMany')));
+  });
+  it('a one-use link lets the first account join, and nobody after', async () => {
+    await assertSucceeds(acceptBatch(db('other'), 'other', 'linkOnce'));
+    await assertSucceeds(getDoc(doc(db('other'), 'trips/t1')));
+    await assertFails(acceptBatch(db('outsider'), 'outsider', 'linkOnce'));
+    await assertFails(joinOnly(db('outsider'), 'outsider', 'linkOnce'));
+  });
+  it('a one-use link cannot be joined without using it up', async () => {
+    await assertFails(joinOnly(db('other'), 'other', 'linkOnce'));
+  });
+  it('a group link lets several accounts join and stays open', async () => {
+    await assertSucceeds(joinOnly(db('other'), 'other', 'linkMany'));
+    await assertSucceeds(joinOnly(db('outsider'), 'outsider', 'linkMany'));
+    await assertSucceeds(getDoc(doc(db('outsider'), 'trips/t1')));
+  });
+  it('nobody but the owner changes a group link', async () => {
+    await assertFails(acceptBatch(db('other'), 'other', 'linkMany'));
+    await assertFails(updateDoc(doc(db('other'), 'trips/t1/invites/linkMany'), { status: 'revoked' }));
+  });
+  it('a cancelled or expired group link lets nobody in', async () => {
+    await assertFails(joinOnly(db('other'), 'other', 'linkManyRevoked'));
+    await assertFails(joinOnly(db('other'), 'other', 'linkManyExpired'));
+  });
+  it('an unverified account cannot join through a link', async () => {
+    await assertFails(joinOnly(db('temanUnverified'), 'temanUnverified', 'linkMany'));
+    await assertFails(acceptBatch(db('temanUnverified'), 'temanUnverified', 'linkOnce'));
+  });
+  it('joining through a link cannot raise the role', async () => {
+    await assertFails(joinOnly(db('other'), 'other', 'linkMany', 'editor'));
+    await assertFails(joinOnly(db('other'), 'other', 'linkMany', 'owner'));
+    await assertFails(acceptBatch(db('other'), 'other', 'linkOnce', 'admin'));
+  });
+  it('only the owner creates link invites, of a known kind, never mailed', async () => {
+    await assertSucceeds(setDoc(doc(db('owner'), 'trips/t1/invites/l1'), linkInvite('once')));
+    await assertSucceeds(setDoc(doc(db('owner'), 'trips/t1/invites/l2'), linkInvite('many', { role: 'editor' })));
+    await assertFails(setDoc(doc(db('ed'), 'trips/t1/invites/l3'), linkInvite('many', { createdBy: 'ed' })));
+    await assertFails(setDoc(doc(db('owner'), 'trips/t1/invites/l4'), linkInvite('forever' as 'many')));
+    await assertFails(setDoc(doc(db('owner'), 'trips/t1/invites/l5'), linkInvite('many', { emailRequested: true })));
+    await assertFails(setDoc(doc(db('owner'), 'trips/t1/invites/l6'), linkInvite('many', { emailLower: 'a@contoh.test' })));
+    await assertFails(setDoc(doc(db('owner'), 'trips/t1/invites/l7'), linkInvite('many', { role: 'admin' })));
+  });
+  it('the owner can cancel or renew a link but never ask to mail it', async () => {
+    await assertSucceeds(updateDoc(doc(db('owner'), 'trips/t1/invites/linkMany'), { expiresAt: future }));
+    await assertFails(updateDoc(doc(db('owner'), 'trips/t1/invites/linkMany'), { emailRequested: true }));
+    await assertSucceeds(updateDoc(doc(db('owner'), 'trips/t1/invites/linkMany'), { status: 'revoked' }));
   });
 });
 

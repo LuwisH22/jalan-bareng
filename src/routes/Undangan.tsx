@@ -5,7 +5,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { getDb } from '../firebase/app';
 import { switchAccount } from '../firebase/session';
 import { acceptInvite } from '../data/invites';
-import type { Invite } from '../data/types';
+import { isLinkInvite, type Invite } from '../data/types';
 import { explainError } from '../ui/feedback';
 import { AuthFrame } from './Auth';
 
@@ -16,7 +16,7 @@ type View =
   | { kind: 'member' }
   | { kind: 'ready'; invite: Invite }
   | { kind: 'revoked' }
-  | { kind: 'used' }
+  | { kind: 'used'; link: boolean }
   | { kind: 'expired' };
 
 // Bookings and payments are run by the owner and trip admins; an invite only ever carries editor or member.
@@ -42,7 +42,7 @@ export function Undangan({ user }: { user: User }) {
         if (!snap.exists()) return setView({ kind: 'missing' });
         const inv = snap.data() as Invite;
         if (inv.status === 'revoked') return setView({ kind: 'revoked' });
-        if (inv.status === 'accepted') return setView({ kind: 'used' });
+        if (inv.status === 'accepted') return setView({ kind: 'used', link: isLinkInvite(inv) });
         if (inv.expiresAt.toMillis() <= Date.now()) return setView({ kind: 'expired' });
         setView({ kind: 'ready', invite: inv });
       } catch (e) {
@@ -119,7 +119,9 @@ export function Undangan({ user }: { user: User }) {
       break;
     case 'used':
       title = 'Undangan sudah dipakai';
-      body = <p>Setiap undangan hanya berlaku sekali.</p>;
+      body = view.link
+        ? <p>Tautan ini sekali pakai dan sudah dipakai orang lain. Minta tautan baru ke pemilik trip.</p>
+        : <p>Setiap undangan hanya berlaku sekali.</p>;
       break;
     case 'expired':
       title = 'Undangan sudah kedaluwarsa';

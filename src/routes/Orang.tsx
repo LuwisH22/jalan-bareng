@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInvites } from '../data/hooks';
-import { createInvite, inviteLink, newInviteId, renewInvite, requestInviteEmail, revokeInvite } from '../data/invites';
+import { createInvite, createLinkInvite, inviteLink, inviteTitle, newInviteId, renewInvite, requestInviteEmail, revokeInvite } from '../data/invites';
 import { removeMember, setMemberName, setRole } from '../data/trips';
-import type { Invite, InviteRole, Member, Role, WithId } from '../data/types';
+import { isLinkInvite, type Invite, type InviteRole, type LinkUses, type Member, type Role, type WithId } from '../data/types';
 import { isPlausibleEmail, normalizeEmail } from '../lib/email';
+import { shareText } from '../lib/share';
 import { Avatar } from '../ui/Avatar';
 import { StateBlock, useAction, useToast } from '../ui/feedback';
 import { Segmented } from '../ui/Segmented';
@@ -26,10 +27,11 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-function inviteState(i: Invite): string {
+function inviteState(i: Invite, joined = 0): string {
   if (i.status === 'accepted') return 'Sudah diterima';
   if (i.status === 'revoked') return 'Dibatalkan';
   if (i.expiresAt.toMillis() <= Date.now()) return 'Kedaluwarsa';
+  if (isLinkInvite(i)) return joined > 0 ? `${joined} orang sudah bergabung` : 'Belum dipakai';
   if (i.emailSentAt) return 'Email terkirim';
   if (i.emailRequested) return 'Email dalam antrean';
   return 'Menunggu';
@@ -39,58 +41,128 @@ function memberStatus(m: Member): string {
   return m.rsvp === 'tidak' ? 'Nggak ikut' : m.checkin ? CHECKIN_LABEL[m.checkin] : RSVP_LABEL[m.rsvp];
 }
 
-/** Also used on Persiapan, where `compact` keeps its own primary action (Buka Home or + Booking) the only lime one. */
+type InviteMode = 'link' | 'email';
+const MODE_OPTIONS: { value: InviteMode; label: string }[] = [
+  { value: 'link', label: 'Tautan undangan' },
+  { value: 'email', label: 'Email' },
+];
+const USES_OPTIONS: { value: LinkUses; label: string }[] = [
+  { value: 'once', label: 'Sekali pakai' },
+  { value: 'many', label: 'Untuk grup' },
+];
+const USES_HINT: Record<LinkUses, string> = {
+  once: 'Orang pertama yang membukanya ikut trip. Berlaku 7 hari.',
+  many: 'Siapa pun yang membukanya bisa ikut sampai 7 hari, atau sampai kamu batalkan. Bagikan hanya di grup yang kamu percaya.',
+};
+
+function RoleField({ id, role, onChange }: { id: string; role: InviteRole; onChange: (r: InviteRole) => void }) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>Peran</label>
+      <select id={id} aria-describedby={`${id}-hint`} value={role} onChange={(e) => onChange(e.target.value as InviteRole)}>
+        <option value="member">Anggota</option>
+        <option value="editor">Editor</option>
+      </select>
+      <span id={`${id}-hint`} className="hint">{ROLE_HELP}</span>
+    </div>
+  );
+}
+
+/**
+ * Two ways in: a link to share by chat (one person, or a whole group), or an invite mailed to one
+ * address. Also used on Persiapan, where `compact` keeps its own primary action (Buka Home or + Booking)
+ * the only lime one.
+ */
 export function InviteForm({ compact = false }: { compact?: boolean }) {
   const { trip, tripId, user } = useTripCtx();
   const toast = useToast();
+  const [mode, setMode] = useState<InviteMode>('link');
+  const [uses, setUses] = useState<LinkUses>('once');
   const [email, setEmail] = useState('');
   const [role, setRoleValue] = useState<InviteRole>('member');
-  const [created, setCreated] = useState<{ id: string; email: string } | null>(null);
-  const create = useAction((id: string) => createInvite(tripId, id, trip.name, email, role, user.uid));
+  const [created, setCreated] = useState<{ id: string; mode: InviteMode; email?: string; uses?: LinkUses } | null>(null);
+  const makeLink = useAction((id: string) => createLinkInvite(tripId, id, trip.name, uses, role, user.uid));
+  const sendMail = useAction((id: string) => createInvite(tripId, id, trip.name, email, role, user.uid, true));
+  const action = mode === 'link' ? makeLink : sendMail;
+  const btn = compact ? 'btn' : 'btn btn-primary';
 
-  async function submit(e: FormEvent) {
+  function switchMode(next: InviteMode) {
+    setMode(next);
+    setCreated(null);
+    makeLink.setError(null);
+    sendMail.setError(null);
+  }
+
+  async function submitLink(e: FormEvent) {
     e.preventDefault();
-    if (!isPlausibleEmail(email)) return create.setError('Periksa lagi alamat emailnya.');
     const id = newInviteId(tripId);
-    if (await create.run(id)) {
-      setCreated({ id, email: normalizeEmail(email) });
+    if (await makeLink.run(id)) setCreated({ id, mode: 'link', uses });
+  }
+
+  async function submitEmail(e: FormEvent) {
+    e.preventDefault();
+    if (!isPlausibleEmail(email)) return sendMail.setError('Periksa lagi alamat emailnya.');
+    const id = newInviteId(tripId);
+    if (await sendMail.run(id)) {
+      setCreated({ id, mode: 'email', email: normalizeEmail(email) });
       setEmail('');
     }
+  }
+
+  async function copyLink(id: string) {
+    toast((await copy(inviteLink(tripId, id))) ? 'Tautan disalin' : 'Tidak bisa menyalin otomatis');
+  }
+
+  async function shareLink(id: string) {
+    const text = `Ikut trip ${trip.name} di Jalan Bareng: ${inviteLink(tripId, id)}`;
+    const result = await shareText(text);
+    if (result === 'unsupported') await copyLink(id);
   }
 
   return (
     <section className="section" aria-labelledby="invite-h">
       <h2 id="invite-h">Undang teman</h2>
-      <form className="form" style={{ marginTop: 12 }} onSubmit={submit} noValidate>
-        <div className="field">
-          <label htmlFor="inv-email">Email teman</label>
-          <input id="inv-email" type="email" autoComplete="off" aria-describedby="inv-email-hint" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <span id="inv-email-hint" className="hint">Berlaku 7 hari, hanya untuk email ini.</span>
-        </div>
-        <div className="field">
-          <label htmlFor="inv-role">Peran</label>
-          <select id="inv-role" aria-describedby="inv-role-hint" value={role} onChange={(e) => setRoleValue(e.target.value as InviteRole)}>
-            <option value="member">Anggota</option>
-            <option value="editor">Editor</option>
-          </select>
-          <span id="inv-role-hint" className="hint">{ROLE_HELP}</span>
-        </div>
-        {create.error && <p className="error-text" role="alert">{create.error}</p>}
-        <button className={compact ? 'btn' : 'btn btn-primary'} disabled={create.busy || !email}>Buat undangan</button>
-      </form>
-      {created && (
+      <div style={{ marginTop: 12 }}>
+        <Segmented label="Cara mengundang" value={mode} options={MODE_OPTIONS} onChange={switchMode} />
+      </div>
+      {mode === 'link' ? (
+        <form className="form" style={{ marginTop: 16 }} onSubmit={submitLink} noValidate>
+          <div className="field">
+            <span className="label">Untuk siapa</span>
+            <Segmented label="Untuk siapa" value={uses} options={USES_OPTIONS} onChange={(v) => { setUses(v); setCreated(null); }} />
+            <span className="hint">{USES_HINT[uses]}</span>
+          </div>
+          <RoleField id="inv-link-role" role={role} onChange={setRoleValue} />
+          {makeLink.error && <p className="error-text" role="alert">{makeLink.error}</p>}
+          <button className={btn} disabled={makeLink.busy}>Buat tautan</button>
+        </form>
+      ) : (
+        <form className="form" style={{ marginTop: 16 }} onSubmit={submitEmail} noValidate>
+          <div className="field">
+            <label htmlFor="inv-email">Email teman</label>
+            <input id="inv-email" type="email" autoComplete="off" aria-describedby="inv-email-hint" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <span id="inv-email-hint" className="hint">Kami kirim undangannya ke email ini. Berlaku 7 hari, hanya untuk email ini.</span>
+          </div>
+          <RoleField id="inv-role" role={role} onChange={setRoleValue} />
+          {sendMail.error && <p className="error-text" role="alert">{sendMail.error}</p>}
+          <button className={btn} disabled={sendMail.busy || !email}>Kirim undangan</button>
+        </form>
+      )}
+      {created && created.mode === mode && !action.busy && (
         <div className="notice" style={{ marginTop: 16 }} role="status">
-          <p>
-            Undangan untuk <strong>{created.email}</strong> siap. Kirim tautannya lewat chat:
-          </p>
+          {created.mode === 'link' ? (
+            <p>{created.uses === 'once' ? 'Tautan sekali pakai siap.' : 'Tautan grup siap.'} Kirim lewat chat:</p>
+          ) : (
+            <p>
+              Undangan untuk <strong>{created.email}</strong> masuk antrean email dan biasanya sampai dalam 10 menit. Bisa juga kirim tautannya lewat chat:
+            </p>
+          )}
           <p className="small invite-link">{inviteLink(tripId, created.id)}</p>
           <div className="chips">
-            <button className="btn btn-sm" onClick={async () => toast((await copy(inviteLink(tripId, created.id))) ? 'Tautan disalin' : 'Tidak bisa menyalin otomatis')}>
-              Salin tautan
-            </button>
-            <button className="btn btn-sm" onClick={async () => { await requestInviteEmail(tripId, created.id); toast('Email undangan masuk antrean'); }}>
-              Kirim lewat email
-            </button>
+            {created.mode === 'link' && (
+              <button className="btn btn-sm" onClick={() => void shareLink(created.id)}>Bagikan</button>
+            )}
+            <button className="btn btn-sm" onClick={() => void copyLink(created.id)}>Salin tautan</button>
           </div>
         </div>
       )}
@@ -100,7 +172,7 @@ export function InviteForm({ compact = false }: { compact?: boolean }) {
 
 function InviteSheet({ invite, onClose }: { invite: WithId<Invite> | null; onClose: () => void }) {
   return (
-    <Sheet open={invite !== null} title={invite?.emailLower ?? 'Undangan'} onClose={onClose}>
+    <Sheet open={invite !== null} title={invite ? inviteTitle(invite) : 'Undangan'} onClose={onClose}>
       {/* Keyed by invite, so an error from one invite never shows on the next one opened. */}
       {invite && <InviteBody key={invite.id} invite={invite} onClose={onClose} />}
     </Sheet>
@@ -108,7 +180,8 @@ function InviteSheet({ invite, onClose }: { invite: WithId<Invite> | null; onClo
 }
 
 function InviteBody({ invite, onClose }: { invite: WithId<Invite>; onClose: () => void }) {
-  const { tripId } = useTripCtx();
+  const { tripId, members } = useTripCtx();
+  const joined = members.filter((m) => m.inviteId === invite.id).length;
   const toast = useToast();
   const send = useAction((id: string) => requestInviteEmail(tripId, id), 'Email undangan masuk antrean');
   const renew = useAction((id: string) => renewInvite(tripId, id), 'Undangan diperpanjang 7 hari');
@@ -120,7 +193,7 @@ function InviteBody({ invite, onClose }: { invite: WithId<Invite>; onClose: () =
   return (
     <div className="form">
       <p className="small muted">
-        {ROLE_LABEL[invite.role]} · {inviteState(invite)} · berlaku sampai{' '}
+        {ROLE_LABEL[invite.role]} · {inviteState(invite, joined)} · berlaku sampai{' '}
         {invite.expiresAt.toDate().toLocaleDateString('id-ID', { day: 'numeric', month: 'long' })}
       </p>
       {!expired && (
@@ -129,7 +202,7 @@ function InviteBody({ invite, onClose }: { invite: WithId<Invite>; onClose: () =
           <button className="btn" onClick={async () => toast((await copy(inviteLink(tripId, invite.id))) ? 'Tautan disalin' : 'Tidak bisa menyalin otomatis')}>
             Salin tautan
           </button>
-          {!invite.emailRequested && (
+          {!isLinkInvite(invite) && !invite.emailRequested && (
             <button className="btn" disabled={busy} onClick={() => void send.run(invite.id)}>Kirim lewat email</button>
           )}
         </>
@@ -145,14 +218,14 @@ function InviteBody({ invite, onClose }: { invite: WithId<Invite>; onClose: () =
           if (await revoke.run(invite.id)) onClose();
         }}
       >
-        Batalkan undangan
+        {isLinkInvite(invite) ? 'Batalkan tautan' : 'Batalkan undangan'}
       </button>
     </div>
   );
 }
 
 function InviteList() {
-  const { tripId } = useTripCtx();
+  const { tripId, members } = useTripCtx();
   const invites = useInvites(tripId, true);
   const [openId, setOpenId] = useState<string | null>(null);
   // Accepted and cancelled invites stay in the database; only the ones still waiting are listed.
@@ -167,9 +240,9 @@ function InviteList() {
             <li key={i.id}>
               <button type="button" className="row-tap invite-row" onClick={() => setOpenId(i.id)}>
                 <span className="grow">
-                  <strong className="person-email">{i.emailLower}</strong>
+                  <strong className="person-email">{inviteTitle(i)}</strong>
                   <span className="small muted" style={{ display: 'block' }}>
-                    {ROLE_LABEL[i.role]} · {inviteState(i)}
+                    {ROLE_LABEL[i.role]} · {inviteState(i, members.filter((m) => m.inviteId === i.id).length)}
                   </span>
                 </span>
               </button>

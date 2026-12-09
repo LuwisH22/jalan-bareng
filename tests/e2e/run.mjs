@@ -60,9 +60,10 @@ try {
   await step('owner signs in and creates an editor invite for a specific email', async () => {
     await login(owner.page, 'raka@contoh.test');
     await owner.page.goto(`${BASE}/t/demo-bangkok/orang`);
+    await owner.page.getByRole('radio', { name: 'Email' }).click();
     await owner.page.getByLabel('Email teman').fill(temanEmail.toUpperCase());
     await owner.page.getByLabel('Peran', { exact: true }).selectOption('editor');
-    await owner.page.getByRole('button', { name: 'Buat undangan' }).click();
+    await owner.page.getByRole('button', { name: 'Kirim undangan' }).click();
     const link = owner.page.locator('.notice p.small');
     await link.waitFor();
     inviteUrl = (await link.textContent()).trim().replace(/^https?:\/\/[^/]+/, BASE);

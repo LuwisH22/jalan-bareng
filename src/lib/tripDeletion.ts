@@ -35,24 +35,32 @@ export function tripDeletionPaths(): readonly DeletionNode[] {
 /** Lists the doc ids in one collection, by its full path. */
 export type ListIds = (collectionPath: string) => Promise<string[]>;
 
-async function walk(base: string, nodes: readonly DeletionNode[], list: ListIds, out: string[]): Promise<void> {
-  for (const node of nodes) {
-    const col = `${base}/${node.name}`;
-    const ids = node.knownIds ?? (await list(col));
-    for (const id of ids) {
-      const path = `${col}/${id}`;
-      // A parent goes after its children, so a retry can still find the children through it.
-      if (node.children) await walk(path, node.children, list, out);
-      out.push(path);
-    }
-  }
+/**
+ * The doc paths under `base`, children before their parent, in tree order. Every list at one depth is
+ * sent together, so a trip costs as many round trips as the tree is deep rather than one per collection.
+ */
+async function walk(base: string, nodes: readonly DeletionNode[], list: ListIds): Promise<string[]> {
+  const perNode = await Promise.all(
+    nodes.map(async (node) => {
+      const col = `${base}/${node.name}`;
+      const ids = node.knownIds ?? (await list(col));
+      const perDoc = await Promise.all(
+        ids.map(async (id) => {
+          const path = `${col}/${id}`;
+          // A parent goes after its children, so a retry can still find the children through it.
+          const children = node.children ? await walk(path, node.children, list) : [];
+          return [...children, path];
+        }),
+      );
+      return perDoc.flat();
+    }),
+  );
+  return perNode.flat();
 }
 
 /** Every doc path under the trip, children before parents. The trip doc itself is not included. */
-export async function collectTripDocPaths(tripId: string, list: ListIds): Promise<string[]> {
-  const out: string[] = [];
-  await walk(`trips/${tripId}`, TRIP_TREE, list, out);
-  return out;
+export function collectTripDocPaths(tripId: string, list: ListIds): Promise<string[]> {
+  return walk(`trips/${tripId}`, TRIP_TREE, list);
 }
 
 export const DELETE_BATCH = 400;
