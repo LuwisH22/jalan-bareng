@@ -1,162 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useBookings, usePayDetail } from '../data/hooks';
-import { setPaid, setPrepRequired } from '../data/prep';
+import { useBookings } from '../data/hooks';
 import { setRole, setWhatsappUrl } from '../data/trips';
 import type { Booking, Member, WithId } from '../data/types';
-import { formatAmount } from '../lib/money';
-import { obligations, prepStatus, requiredBookings, type Obligation } from '../lib/prep';
+import { prepStatus, requiredBookings } from '../lib/prep';
 import { formatDateShort, formatStub } from '../lib/time';
 import { whatsappLinkError } from '../lib/tripForm';
 import { bookingUpdateBookings, bookingUpdateText, normalizeWhatsappGroupUrl } from '../lib/waMessage';
 import { Avatar } from '../ui/Avatar';
-import { StateBlock, useAction } from '../ui/feedback';
+import { useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
-import { Progress } from '../ui/Progress';
 import { ShareSheet } from '../ui/ShareSheet';
-import { ShareStatusLine, useShareCopy } from '../ui/shareStatus';
-import { Sheet } from '../ui/Sheet';
 import { BOOKING_TYPE } from './Booking';
 import { InviteForm, ROLE_LABEL } from './Orang';
+import { BookingPayments, MyDues } from './Payments';
 import { PrepBookingSheet } from './PrepBookingSheet';
 import { useTripCtx } from './TripShell';
-
-const TYPE_ICON = { flight: 'plane', hotel: 'bed', ferry: 'ticket', rental: 'ticket', ticket: 'ticket' } as const;
-
-function PaidRow({ b, o }: { b: WithId<Booking>; o: Obligation }) {
-  const { tripId, isManager, actor, nameOf } = useTripCtx();
-  const toggle = useAction((paid: boolean) => setPaid(tripId, b.id, o.uid, paid, actor));
-  const name = nameOf(o.uid);
-  return (
-    <li className={o.paid ? 'ticket is-row' : 'ticket is-row is-open'}>
-      <div className="ticket-stub" aria-hidden="true">
-        <Icon name={o.paid ? 'check' : TYPE_ICON[b.type]} size={20} />
-      </div>
-      <div className="ticket-body">
-        <div className="grow">
-          <div style={{ fontWeight: 700 }}>{name}</div>
-          <div className="small">
-            <span className="nums nowrap">{formatAmount(o.amountMinor, o.currency)}</span>
-            {' · '}
-            <span className={o.paid ? 'prep-state is-paid' : 'prep-state'}>{o.paid ? 'Lunas' : 'Belum'}</span>
-          </div>
-        </div>
-        {isManager && (
-          <button
-            className={o.paid ? 'btn btn-sm btn-quiet' : 'btn btn-sm'}
-            disabled={toggle.busy}
-            aria-label={`${o.paid ? 'Batalkan lunas' : 'Tandai lunas'}: ${name}, ${b.title}`}
-            onClick={() => {
-              if (o.paid && !confirm(`Batalkan lunas ${name} untuk ${b.title}? Statusnya kembali Belum.`)) return;
-              void toggle.run(!o.paid);
-            }}
-          >
-            {o.paid ? 'Batalkan lunas' : 'Tandai lunas'}
-          </button>
-        )}
-        {toggle.error && <p className="error-text" role="alert" style={{ flexBasis: '100%' }}>{toggle.error}</p>}
-      </div>
-    </li>
-  );
-}
-
-function BookingGroup({ b, list, onEdit }: { b: WithId<Booking>; list: Obligation[]; onEdit: (() => void) | null }) {
-  const { nameOf } = useTripCtx();
-  return (
-    <section className="prep-group" aria-label={b.title}>
-      <div className="section-head" style={{ marginBottom: 0 }}>
-        <div style={{ minWidth: 0 }}>
-          <h3 style={{ fontSize: 18 }}>{b.title}</h3>
-          <p className="small muted">Dibayar {nameOf(b.payerUid)}</p>
-        </div>
-        {onEdit && (
-          <button className="btn btn-sm btn-quiet" onClick={onEdit} aria-label={`Ubah ${b.title}`}>Ubah</button>
-        )}
-      </div>
-      {list.length === 0 ? (
-        <p className="small muted" style={{ marginTop: 8 }}>Tidak ada yang perlu transfer.</p>
-      ) : (
-        <ul className="prep-list">
-          {list.map((o) => <PaidRow key={o.uid} b={b} o={o} />)}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function PaySheet({ ob, payerUid, onClose }: { ob: Obligation | null; payerUid: string | null; onClose: () => void }) {
-  const { tripId, nameOf } = useTripCtx();
-  const pay = usePayDetail(tripId, ob?.bookingId ?? null, ob !== null);
-  const copier = useShareCopy();
-  const payer = nameOf(payerUid);
-  const close = () => {
-    copier.reset();
-    onClose();
-  };
-
-  return (
-    <Sheet open={ob !== null} title="Cara bayar" onClose={close}>
-      {ob && (
-        <div className="form">
-          <p>
-            Transfer <strong className="nums">{formatAmount(ob.amountMinor, ob.currency)}</strong> ke <strong>{payer}</strong> untuk {ob.title}.
-          </p>
-          {pay.status === 'loading' && <p className="loading-line">Memuat…</p>}
-          {pay.status === 'missing' && <p className="muted">Cara bayar belum diisi. Tanya {payer}.</p>}
-          {pay.status === 'denied' && <p className="notice is-error">Kamu tidak punya akses ke cara bayar ini.</p>}
-          {pay.status === 'error' && <p className="notice is-error">Cara bayar gagal dimuat. Coba lagi saat online.</p>}
-          {pay.status === 'ok' && pay.data && (
-            <>
-              {pay.data.account && (
-                <div className="field">
-                  <span className="label">Nomor rekening</span>
-                  <span className="pay-account nums">{pay.data.account}</span>
-                  <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={() => void copier.copy(pay.data!.account.replace(/\s/g, ''))}>
-                    <Icon name="copy" size={18} /> Salin nomor
-                  </button>
-                </div>
-              )}
-              {pay.data.note && <p style={{ whiteSpace: 'pre-wrap' }}>{pay.data.note}</p>}
-            </>
-          )}
-          <ShareStatusLine status={copier.status} noun="nomor" />
-        </div>
-      )}
-    </Sheet>
-  );
-}
-
-function MyDues({ list, bookings }: { list: Obligation[]; bookings: WithId<Booking>[] }) {
-  const { nameOf } = useTripCtx();
-  const [open, setOpen] = useState<Obligation | null>(null);
-  const payerOf = (id: string) => bookings.find((b) => b.id === id)?.payerUid ?? null;
-  return (
-    <section className="section card" aria-labelledby="dues-h">
-      <h2 id="dues-h" style={{ fontSize: 20 }}>Yang harus kamu bayar</h2>
-      <ul className="rows">
-        {list.map((o) => (
-          <li key={o.bookingId}>
-            <div className="row-main prep-due">
-              <span className="grow">
-                <strong>{o.title}</strong>
-                <span className="small muted" style={{ display: 'block' }}>
-                  <span className="nums nowrap">{formatAmount(o.amountMinor, o.currency)}</span> ke {nameOf(payerOf(o.bookingId))}
-                </span>
-              </span>
-              <span className={o.paid ? 'prep-state is-paid' : 'prep-state'}>{o.paid ? 'Lunas' : 'Belum'}</span>
-              {!o.paid && (
-                <button className="btn btn-sm" onClick={() => setOpen(o)} aria-label={`Lihat cara bayar ${o.title}`}>
-                  Lihat cara bayar
-                </button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <PaySheet ob={open} payerUid={open ? payerOf(open.bookingId) : null} onClose={() => setOpen(null)} />
-    </section>
-  );
-}
 
 /** Bookings outside the paid checklist (older ones and Perlu dibayar off), for managers to edit or delete. */
 function OtherBookings({ list, onOpen }: { list: WithId<Booking>[]; onOpen: (id: string) => void }) {
@@ -357,22 +216,19 @@ function People() {
 }
 
 export function Persiapan() {
-  const { trip, tripId, members, me, isManager, isOwner, nameOf } = useTripCtx();
+  const { trip, tripId, members, isManager, isOwner, nameOf } = useTripCtx();
   const bookings = useBookings(tripId);
   const [editingId, setEditingId] = useState<string | 'new' | null>(null);
   // After a booking save: offer the group update, built from the saved bookings when opened.
   const [offerShare, setOfferShare] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const flow = useAction((on: boolean) => setPrepRequired(tripId, on));
 
   const uids = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id')).map((m) => m.uid);
   const all = bookings.data ?? [];
   const status = prepStatus(trip, bookings.data, uids);
   const required = requiredBookings(all);
   const others = all.filter((b) => b.required !== true).sort((a, b) => a.title.localeCompare(b.title, 'id'));
-  const obs = obligations(all, uids);
-  const mine = obs.filter((o) => o.uid === me.uid);
   const editing = editingId === 'new' ? null : all.find((b) => b.id === editingId) ?? null;
   // A revoked admin, or a booking deleted by someone else, closes the editor instead of breaking it.
   const editorOpen = isManager && (editingId === 'new' || editing !== null);
@@ -398,8 +254,6 @@ export function Persiapan() {
           </button>
         )}
       </div>
-      {required.length > 0 && !status.loading && <Progress value={status.paid} max={status.total} suffix="lunas" />}
-
       {isManager && offerShare && required.length > 0 && (
         <div className="card share-offer">
           <span className="grow">Kabari grup soal update booking?</span>
@@ -413,24 +267,9 @@ export function Persiapan() {
         </div>
       )}
 
-      {mine.length > 0 && <MyDues list={mine} bookings={required} />}
+      <MyDues bookings={all} />
 
-      <section className="section" aria-label="Booking">
-        <StateBlock
-          status={bookings.status}
-          empty={required.length === 0}
-          emptyText="Belum ada booking yang perlu dibayar."
-        >
-          {required.map((b) => (
-            <BookingGroup
-              key={b.id}
-              b={b}
-              list={obs.filter((o) => o.bookingId === b.id)}
-              onEdit={isManager ? () => setEditingId(b.id) : null}
-            />
-          ))}
-        </StateBlock>
-      </section>
+      <BookingPayments bookings={bookings.data} status={bookings.status} onEdit={setEditingId} />
 
       {isManager && others.length > 0 && <OtherBookings list={others} onOpen={setEditingId} />}
 
@@ -438,43 +277,6 @@ export function Persiapan() {
 
       <People />
       {isOwner && <InviteForm compact />}
-
-      {isOwner && !status.applies && (
-        <section className="section field">
-          <button
-            className="btn"
-            style={{ justifySelf: 'start' }}
-            aria-describedby="prep-flow-hint"
-            disabled={flow.busy}
-            onClick={() => {
-              if (confirm('Pakai alur persiapan? Sebelum berangkat, Home tertutup untuk semua orang sampai semua booking di sini lunas.')) void flow.run(true);
-            }}
-          >
-            Pakai alur persiapan
-          </button>
-          <span id="prep-flow-hint" className="hint">Sebelum berangkat, Home baru terbuka setelah semua booking di sini lunas.</span>
-        </section>
-      )}
-      {isOwner && status.applies && (
-        <section className="section">
-          <button
-            className="btn btn-quiet btn-sm"
-            disabled={flow.busy}
-            onClick={() => {
-              if (confirm('Matikan alur persiapan? Home langsung terbuka untuk semua orang.')) void flow.run(false);
-            }}
-          >
-            Matikan alur persiapan
-          </button>
-        </section>
-      )}
-      {flow.error && <p className="error-text" role="alert">{flow.error}</p>}
-
-      {ready && (
-        <div className="fab-bar">
-          <Link className="btn btn-primary" to={`/t/${tripId}`}>Buka Home</Link>
-        </div>
-      )}
 
       <PrepBookingSheet open={editorOpen} booking={editing} onClose={() => setEditingId(null)} onSaved={(required) => required && setOfferShare(true)} />
       <ShareSheet

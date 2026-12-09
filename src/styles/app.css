@@ -88,10 +88,30 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Like a native app: a long press on a link, button or image opens no Safari preview or
+     Open / Copy Link menu, and a tap leaves no grey flash. Text in fields stays selectable. */
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Controls never start a text selection on a long press; text, fields and account numbers still can. */
+button,
+a,
+label,
+summary,
+img,
+svg,
+[role='tab'],
+[role='radio'],
+[role='menuitem'] {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 body {
   margin: 0;
+  /* Nothing may widen the page: on iPhone a wider page zooms out and slides sideways. */
+  overflow-x: clip;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-ui);
@@ -352,6 +372,18 @@ input[type='time']:focus-within {
 /* Date and time inputs have a wide intrinsic size; let them shrink with their column. */
 .field input:not([type='checkbox'], [type='radio']),
 .field select { min-width: 0; width: 100%; }
+/* iOS Safari keeps its native date and time control as wide as its content whatever min-width says,
+   so a Mulai/Selesai pair overflowed the sheet and the page zoomed out. Without the native appearance
+   it obeys the column; the value is left-aligned like every other field (iOS centres it). */
+input[type='date'],
+input[type='time'] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  max-width: 100%;
+}
+input[type='date']::-webkit-date-and-time-value,
+input[type='time']::-webkit-date-and-time-value { min-width: 0; text-align: left; }
 
 .check {
   display: flex;
@@ -1096,6 +1128,8 @@ dialog.sheet.is-closing::backdrop { animation: fade-out var(--dur-exit) var(--ea
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* Vertical only: a field that ever comes out too wide must not let the sheet slide sideways. */
+  overflow-x: hidden;
   overscroll-behavior: contain;
   padding: var(--s4) var(--s4) calc(var(--s5) + var(--safe-bottom));
 }
@@ -1835,7 +1869,13 @@ select { max-width: 100%; }
 .prep-person .seg button { white-space: nowrap; padding: 0 var(--s3); }
 .nowrap { white-space: nowrap; }
 
-.pay-account { font: 800 24px/1.2 var(--font-display); letter-spacing: 0.04em; overflow-wrap: anywhere; }
+.pay-account { font: 800 24px/1.2 var(--font-display); letter-spacing: 0.04em; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+
+/* What I owe: the total first, then one row per booking with its own Bayar ke … button. */
+.dues { margin-bottom: var(--s4); }
+.dues-total { display: grid; gap: 2px; margin: var(--s2) 0 0; }
+.dues-total > .nums { font: 800 26px/1.2 var(--font-display); }
+.dues .dues-pay { flex: 1 1 100%; justify-content: center; white-space: normal; text-align: center; }
 
 /* Booking viewer: ticket rows with a separate row button and Buka tiket link. */
 .booking-list { display: grid; gap: var(--s3); padding: 0; margin: 0; list-style: none; }

@@ -49,8 +49,3 @@ export function setPaid(tripId: string, bookingId: string, uid: string, paid: bo
     updatedAt: serverTimestamp(),
   });
 }
-
-/** Owner only (Rules agree): turning it on can lock Home, turning it off opens it. */
-export function setPrepRequired(tripId: string, on: boolean) {
-  return updateDoc(doc(getDb(), 'trips', tripId), { prepRequired: on });
-}

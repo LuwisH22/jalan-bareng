@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useBookings } from '../data/hooks';
 import type { Booking as BookingT, WithId } from '../data/types';
 import { isMine, ownPayState } from '../lib/bookingView';
+import { formatAmount } from '../lib/money';
 import { isDriveUrl, mapsHref, safeHttpUrl } from '../lib/links';
 import { formatStub } from '../lib/time';
 import { StateBlock } from '../ui/feedback';
@@ -11,6 +12,7 @@ import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
 import { Skeleton } from '../ui/Skeleton';
+import { MyDues } from './Payments';
 import { useTripCtx } from './TripShell';
 
 export const BOOKING_TYPE: Record<BookingT['type'], string> = {
@@ -33,8 +35,16 @@ const TYPE_ICON = { flight: 'plane', hotel: 'bed', ferry: 'ticket', rental: 'tic
 
 type Filter = 'semua' | 'punyaku';
 
-function PayChip({ state }: { state: 'Lunas' | 'Belum' }) {
-  return <span className={state === 'Lunas' ? 'booking-chip is-paid' : 'booking-chip'}>{state}</span>;
+/** My own share and whether it is paid, e.g. "Rp 450.000 · Belum". */
+function PayChip({ state, b }: { state: 'Lunas' | 'Belum'; b: WithId<BookingT> }) {
+  const { me } = useTripCtx();
+  const amount = b.shares?.[me.uid];
+  return (
+    <span className={state === 'Lunas' ? 'booking-chip is-paid' : 'booking-chip'}>
+      {amount ? <><span className="nums">{formatAmount(amount, b.currency ?? 'IDR')}</span> · </> : null}
+      {state}
+    </span>
+  );
 }
 
 function TicketLink({ href, title }: { href: string; title: string }) {
@@ -61,7 +71,7 @@ function BookingRow({ b, onOpen }: { b: WithId<BookingT>; onOpen: () => void }) 
             {BOOKING_TYPE[b.type]}
             {b.startAt && <> · <span className="nums">{formatStub(b.startAt.toDate(), b.tz)}</span></>}
           </span>
-          {pay && <PayChip state={pay} />}
+          {pay && <PayChip state={pay} b={b} />}
         </button>
         {drive && <TicketLink href={drive} title={b.title} />}
       </div>
@@ -88,7 +98,7 @@ function BookingDetail({ b, onClose }: { b: WithId<BookingT> | null; onClose: ()
     <Sheet open={b !== null} title={b?.title ?? 'Booking'} onClose={onClose}>
       {b && (
         <div className="booking-detail">
-          <p className="small muted">{BOOKING_TYPE[b.type]}{pay && <> · <PayChip state={pay} /></>}</p>
+          <p className="small muted">{BOOKING_TYPE[b.type]}{pay && <> · <PayChip state={pay} b={b} /></>}</p>
           <dl className="booking-facts">
             {b.ref && (
               <div className="booking-fact">
@@ -159,6 +169,7 @@ export function Booking() {
           />
         </div>
       )}
+      <MyDues bookings={all} />
       <div key={panel.key} className={panel.className} data-panel>
         <StateBlock
           status={bookings.status}

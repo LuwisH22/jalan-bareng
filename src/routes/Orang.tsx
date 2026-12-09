@@ -70,7 +70,7 @@ function RoleField({ id, role, onChange }: { id: string; role: InviteRole; onCha
 
 /**
  * Two ways in: a link to share by chat (one person, or a whole group), or an invite mailed to one
- * address. Also used on Persiapan, where `compact` keeps its own primary action (Buka Home or + Booking)
+ * address. Also used on Persiapan, where `compact` keeps its own primary action (+ Booking)
  * the only lime one.
  */
 export function InviteForm({ compact = false }: { compact?: boolean }) {

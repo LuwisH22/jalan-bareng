@@ -358,7 +358,7 @@ try {
     await p.ctx.close();
   });
 
-  await step('organizer creates a trip with a gallery cover, lands on Persiapan, and /t/<id> stays on Persiapan', async () => {
+  await step('organizer creates a trip with a gallery cover, lands on Persiapan, and /t/<id> opens Home', async () => {
     const p = org.page;
     await p.goto(`${BASE}/trip-baru`);
     await p.getByLabel('Nama trip').fill(TRIP_NAME);
@@ -382,10 +382,12 @@ try {
     assert.match(cover.fields.mime.stringValue, /^image\/(jpeg|webp)$/);
     assert.ok(Number(cover.fields.size.integerValue) <= 358400, 'cover is larger than 350 KiB');
 
+    // Home opens straight away, nothing paid yet.
     await p.goto(`${BASE}/t/${tripId}`);
-    await p.waitForURL(new RegExp(`/t/${tripId}/persiapan$`));
+    await p.locator('#trip-title').waitFor();
+    assert.match(p.url(), new RegExp(`/t/${tripId}$`));
+    await p.goto(`${BASE}/t/${tripId}/persiapan`);
     await p.getByRole('heading', { name: 'Persiapan', exact: true }).waitFor();
-    assert.equal(await p.locator('#trip-title').count(), 0);
   });
 
   await step('countdown: the Tokyo meetup at 13:00 is stored as target.at 04:00Z', async () => {
@@ -399,7 +401,7 @@ try {
   const mem = await newPhone({ timezoneId: 'Asia/Makassar' });
   phones.dewi = mem;
 
-  await step('invite during preparation: the member accepts, sees what she owes and opens Lihat cara bayar', async () => {
+  await step('invite during preparation: the member lands on Home, sees what she owes there and opens Bayar ke Raka', async () => {
     const o = org.page;
     await o.getByRole('radio', { name: 'Email' }).click();
     await o.getByLabel('Email teman').fill('dewi@contoh.test');
@@ -412,8 +414,10 @@ try {
     await login(mem.page, 'dewi@contoh.test');
     await mem.page.goto(inviteUrl);
     await mem.page.getByRole('button', { name: 'Terima undangan' }).click();
-    await mem.page.waitForURL(new RegExp(`/t/${tripId}/persiapan$`));
-    await mem.page.getByText('Belum ada booking yang perlu dibayar.').waitFor();
+    // Home is open with nothing paid: no detour through Persiapan.
+    await mem.page.waitForURL(new RegExp(`/t/${tripId}$`));
+    await mem.page.locator('#trip-title').waitFor();
+    assert.equal(await mem.page.getByRole('heading', { name: 'Pembayaran booking' }).count(), 0);
 
     // The organizer adds the required booking once Dewi shows up in the people list.
     await o.locator('.prep-person', { hasText: 'Dewi' }).waitFor();
@@ -433,13 +437,22 @@ try {
     await row.waitFor({ timeout: 10000 });
     assert.match(await row.textContent(), /750\.000 ke Raka/);
     await row.locator('.prep-state', { hasText: 'Belum' }).waitFor();
-    await mem.page.getByText('0/1').first().waitFor();
-    await row.getByRole('button', { name: `Lihat cara bayar ${BOOKING}` }).click();
-    const pay = mem.page.getByRole('dialog', { name: 'Cara bayar' });
+    await dues.locator('.dues-total', { hasText: '750.000' }).getByText('Belum ada yang lunas').waitFor();
+    // Everyone's payments sit on Home too, with no Tandai lunas for a member.
+    const all = mem.page.locator('section', { has: mem.page.getByRole('heading', { name: 'Pembayaran booking' }) });
+    await all.getByText('0/1').waitFor();
+    assert.equal(await all.getByRole('button', { name: /Tandai lunas/ }).count(), 0);
+    const payBtn = row.getByRole('button', { name: /^Bayar ke Raka/ });
+    assert.match(await payBtn.textContent(), /750\.000/);
+    await payBtn.click();
+    const pay = mem.page.getByRole('dialog', { name: 'Bayar ke Raka' });
     await pay.locator('.pay-account').getByText('0081234567').waitFor();
     await pay.getByText('BCA a.n. Raka (contoh)').waitFor();
+    await pay.getByRole('button', { name: 'Salin nomor' }).waitFor();
     await pay.getByRole('button', { name: 'Tutup' }).click();
     await pay.waitFor({ state: 'hidden' });
+    await mem.page.goto(`${BASE}/t/${tripId}/persiapan`);
+    await mem.page.getByRole('button', { name: /^Bayar ke Raka/ }).waitFor();
     await shot(mem.page, '390-persiapan-member');
     await o.evaluate(() => window.scrollTo(0, 0));
     await shot(o, '390-persiapan-manager');
@@ -463,7 +476,7 @@ try {
     assert.match(res.text, /PERMISSION_DENIED/);
     const after = await adminGet(`trips/${tripId}/bookings/${bookingId}`);
     assert.equal(after.fields.paid.mapValue.fields?.[dewiUid], undefined);
-    await p.getByRole('button', { name: `Lihat cara bayar ${BOOKING}` }).waitFor();
+    await p.getByRole('button', { name: /^Bayar ke Raka/ }).waitFor();
   });
 
   const sari = await newPhone({ timezoneId: 'Asia/Makassar' });
@@ -507,23 +520,23 @@ try {
     await mem.page.locator('.booking-main', { hasText: 'Villa Senggigi' }).getByText('Belum').waitFor();
   });
 
-  await step('the admin marks Dewi paid, Dewi sees Lunas live and Buka Home opens Home', async () => {
+  await step('Home opens with Dewi unpaid; the admin marks her Lunas from Home and Dewi sees it live', async () => {
     await mem.page.goto(lombok);
-    await mem.page.waitForURL(/\/t\/demo-lombok\/persiapan$/);
+    await mem.page.locator('#trip-title', { hasText: 'Lombok bareng' }).waitFor();
+    assert.match(mem.page.url(), /\/t\/demo-lombok$/);
     const row = mem.page.locator('section', { has: mem.page.getByRole('heading', { name: 'Yang harus kamu bayar' }) }).locator('li', { hasText: 'Villa Senggigi' });
     await row.locator('.prep-state', { hasText: 'Belum' }).waitFor();
     await row.getByText(/1\.250\.000 ke Raka/).waitFor();
-    assert.equal(await mem.page.getByRole('link', { name: 'Buka Home' }).count(), 0);
 
-    await sari.page.goto(`${lombok}/persiapan`);
-    await sari.page.getByRole('button', { name: 'Tandai lunas: Dewi, Villa Senggigi' }).click();
-    await sari.page.getByRole('button', { name: 'Batalkan lunas: Dewi, Villa Senggigi' }).waitFor();
+    await sari.page.goto(lombok);
+    const pays = sari.page.locator('section', { has: sari.page.getByRole('heading', { name: 'Pembayaran booking' }) });
+    await pays.getByRole('button', { name: 'Tandai lunas: Dewi, Villa Senggigi' }).click();
+    await pays.getByRole('button', { name: 'Batalkan lunas: Dewi, Villa Senggigi' }).waitFor();
+    await shot(sari.page, '390-home-admin-pay');
 
     await row.locator('.prep-state', { hasText: 'Lunas' }).waitFor({ timeout: 10000 });
-    await mem.page.getByText('1/1').first().waitFor();
-    await mem.page.getByRole('link', { name: 'Buka Home' }).click();
-    await mem.page.waitForURL(/\/t\/demo-lombok$/);
-    await mem.page.locator('#trip-title', { hasText: 'Lombok bareng' }).waitFor();
+    assert.equal(await row.getByRole('button', { name: /^Bayar ke/ }).count(), 0);
+    await mem.page.locator('section', { has: mem.page.getByRole('heading', { name: 'Pembayaran booking' }) }).getByText('1/1').waitFor();
   });
 
   await step('organizer revokes Sari and her controls disappear', async () => {
@@ -534,6 +547,7 @@ try {
     await sheet.locator('[role="radio"][aria-checked="true"]', { hasText: 'Anggota' }).waitFor();
     await sheet.getByRole('button', { name: 'Tutup' }).click();
 
+    await sari.page.goto(`${lombok}/persiapan`);
     await sari.page.getByRole('button', { name: /Batalkan lunas/ }).waitFor({ state: 'detached', timeout: 10000 });
     await sari.page.getByRole('button', { name: '+ Booking' }).waitFor({ state: 'detached' });
     await sari.page.locator('.ticket', { hasText: 'Dewi' }).getByText('Lunas').waitFor();
@@ -659,7 +673,7 @@ try {
     // The organizer settles the Tokyo booking so its Home (with the gallery cover) opens for Dewi.
     await org.page.goto(`${BASE}/t/${tripId}/persiapan`);
     await org.page.getByRole('button', { name: `Tandai lunas: Dewi, ${BOOKING}` }).click();
-    await org.page.getByRole('link', { name: 'Buka Home' }).waitFor();
+    await org.page.getByRole('button', { name: `Batalkan lunas: Dewi, ${BOOKING}` }).waitFor();
 
     await org.page.goto(`${BASE}/?pilih=1`);
     await org.page.locator('.trip-card', { hasText: TRIP_NAME }).waitFor();
@@ -675,8 +689,7 @@ try {
     await shot(mem.page, '390-booking');
 
     const m = mem.page;
-    // Straight to Home. This trusted phone's offline cache still holds the booking as unpaid (Dewi left the
-    // trip before Raka marked it), so the gate must wait for the server instead of bouncing to Persiapan.
+    // Straight to Home, never through Persiapan.
     const seen = [];
     const track = (f) => f === m.mainFrame() && seen.push(f.url());
     m.on('framenavigated', track);

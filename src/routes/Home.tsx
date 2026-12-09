@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useBookings, useItems, usePolls, useTasks } from '../data/hooks';
 import { useCoverPhoto } from '../data/media';
 import { saveStatus } from '../data/trips';
 import type { Checkin, Item, Member, Rsvp, WithId } from '../data/types';
 import { mapsHref, safeHttpUrl } from '../lib/links';
-import { gateAction, prepStatus, SERVER_WAIT_MS, type PrepStatus } from '../lib/prep';
-import { clampProgress } from '../lib/progress';
+import { requiredBookings } from '../lib/prep';
 import { nextUpcoming } from '../lib/schedule';
 import { CHECKIN_LABEL, RSVP_LABEL, checkinChoices, normalizeStatus, statusSummary } from '../lib/status';
 import { normalizeWhatsappGroupUrl } from '../lib/waMessage';
@@ -26,10 +25,9 @@ import { Icon } from '../ui/Icon';
 import { homeEntrance, useFirstAppearance, usePanelSwap } from '../ui/motion';
 import { Progress } from '../ui/Progress';
 import { Segmented } from '../ui/Segmented';
-import { HomeSkeleton } from '../ui/Skeleton';
 import { useNow } from '../ui/useNow';
-import { useOnline } from '../ui/useOnline';
 import { ExtraCountdownList, shortRemaining } from './ExtraCountdowns';
+import { BookingPayments, MyDues } from './Payments';
 import { useTripCtx } from './TripShell';
 
 /**
@@ -321,61 +319,17 @@ function Prep() {
   );
 }
 
-/** Compact way back to Persiapan for owners and trip admins once Home is open; sits under the member's own status. */
-function ManagePrep({ prep }: { prep: PrepStatus }) {
-  const { tripId } = useTripCtx();
-  const count = clampProgress(prep.paid, prep.total);
-  return (
-    <Link className="row-tap" to={`/t/${tripId}/persiapan`}>
-      <span className="grow">
-        <strong>Kelola persiapan</strong>
-        {count.total > 0 && <span className="small muted nums" style={{ display: 'block' }}>{count.shown}/{count.total} lunas</span>}
-      </span>
-    </Link>
-  );
-}
-
-/** True once SERVER_WAIT_MS have passed since Home opened this trip. */
-function useServerWaitOver(tripId: string): boolean {
-  const [overFor, setOverFor] = useState<string | null>(null);
-  useEffect(() => {
-    const t = setTimeout(() => setOverFor(tripId), SERVER_WAIT_MS);
-    return () => clearTimeout(t);
-  }, [tripId]);
-  return overFor === tripId;
-}
-
-/**
- * New trips open on Persiapan until every required booking is paid, but only before departure; the
- * direct URL follows the same live data. While bookings load nothing of Home shows, and an online phone
- * waits up to SERVER_WAIT_MS for the server before acting on an older cached "not paid" (see gateAction).
- * Legacy trips (no prepRequired) are never gated.
- */
+/** Home is open for everyone at any time; bookings still to be paid are settled right here. */
 export function Home() {
-  const { trip, tripId, members, isManager } = useTripCtx();
-  const applies = trip.prepRequired === true;
-  const bookings = useBookings(applies ? tripId : undefined);
-  const online = useOnline();
-  const nowMs = useNow();
-  const serverWaitOver = useServerWaitOver(tripId);
-  const phase = tripPhase({ targetAt: trip.target.at.toDate(), startDate: trip.startDate, endDate: trip.endDate, tz: trip.tz }, new Date(nowMs));
-  const prep = prepStatus(trip, bookings.data, members.map((m) => m.uid));
-  const gate = gateAction(prep, bookings.status, online, { phase, serverWaitOver });
-  if (gate === 'loading') {
-    return (
-      <main className="app-main" style={{ paddingTop: 0 }}>
-        <HomeSkeleton tripId={tripId} photo={Boolean(trip.coverPhoto || safeHttpUrl(trip.cover?.url))} />
-      </main>
-    );
-  }
-  if (gate === 'redirect') return <Navigate to={`/t/${tripId}/persiapan`} replace />;
-  return <HomeView prep={isManager && prep.applies ? prep : null} />;
+  return <HomeView />;
 }
 
-function HomeView({ prep }: { prep: PrepStatus | null }) {
+function HomeView() {
   const { trip, tripId } = useTripCtx();
   const nowMs = useNow();
   const items = useItems(tripId);
+  const bookings = useBookings(tripId);
+  const owing = requiredBookings(bookings.data ?? []).length > 0;
   const now = new Date(nowMs);
   const targetMs = trip.target.at.toMillis();
   const phase = tripPhase({ targetAt: trip.target.at.toDate(), startDate: trip.startDate, endDate: trip.endDate, tz: trip.tz }, now);
@@ -447,11 +401,12 @@ function HomeView({ prep }: { prep: PrepStatus | null }) {
               <TodayPlan items={allItems} today={today} nowMs={nowMs} />
             </section>
           )}
+          <MyDues bookings={bookings.data ?? []} />
+          {owing && <BookingPayments bookings={bookings.data} status={bookings.status} manageLink />}
         </div>
         <aside className="home-aside" aria-label="Status dan rombongan">
           <div className="home-stack">
             <MyStatus slot={statusSlot} />
-            {prep && <ManagePrep prep={prep} />}
             <People />
             <GroupRow />
             {phase !== 'selesai' && <Prep />}

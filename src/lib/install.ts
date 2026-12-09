@@ -80,3 +80,17 @@ export async function promptInstall(): Promise<'accepted' | 'dismissed'> {
   notify();
   return outcome;
 }
+
+/**
+ * Asks the browser to keep this app's storage (the sign-in and the offline copy) instead of clearing
+ * it when the phone runs low on space, so the installed app stays signed in. Asked once per start;
+ * browsers that decide on their own, or say no, change nothing.
+ */
+export function keepStorage(): void {
+  const storage = navigator.storage;
+  if (!storage?.persist || !storage.persisted) return;
+  void storage
+    .persisted()
+    .then((already) => (already ? true : storage.persist()))
+    .catch(() => undefined);
+}
