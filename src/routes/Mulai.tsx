@@ -29,6 +29,8 @@ import {
 } from '../onboarding/state';
 import type { PushSupport } from '../push/support';
 import { useAction, useToast } from '../ui/feedback';
+import { CheckDraw } from '../ui/art';
+import { useFirstAppearance } from '../ui/motion';
 import { Progress } from '../ui/Progress';
 import { TravelLoader } from '../ui/TravelLoader';
 import { useStandalone } from '../ui/useStandalone';
@@ -192,6 +194,18 @@ function Step({ n, title, done, line, showState = true, headingRef, children }: 
       {!done && children}
     </li>
   );
+}
+
+/** The small check beside "Langkah selesai N/4". Keyed by N where it is used, so it draws when N first reaches a value in this page load and never on a re-render. */
+function CountCheck({ uid, n }: { uid: string; n: number }) {
+  const draw = useFirstAppearance(`count:${uid}:${n}`);
+  return <CheckDraw size={16} draw={draw} className="onb-count-check" />;
+}
+
+/** The larger check on the ready screen; mounted only there, so it draws the first time that screen shows. */
+function ReadyCheck({ uid }: { uid: string }) {
+  const draw = useFirstAppearance(`ready:${uid}`);
+  return <CheckDraw size={56} draw={draw} className="onb-ready-check" />;
 }
 
 const PHONE_ORDER: OnboardingStep[] = ['install', 'channel', 'push', 'offline', 'done'];
@@ -387,15 +401,27 @@ export function Mulai({ user }: { user: User }) {
           <h1>Siapkan HP ini</h1>
         </div>
         {phone ? (
-          current !== null && <Progress value={phoneDone} max={4} label="Langkah selesai" />
+          current !== null && <Progress
+            value={phoneDone}
+            max={4}
+            label="Langkah selesai"
+            mark={phoneDone > 0 && <CountCheck key={phoneDone} uid={uid} n={phoneDone} />}
+          />
         ) : (
-          !ob.failed && <Progress value={deskDone} max={3} label="Langkah selesai" />
+          !ob.failed && (
+            <Progress
+              value={deskDone}
+              max={3}
+              label="Langkah selesai"
+              mark={deskDone > 0 && <CountCheck key={deskDone} uid={uid} n={deskDone} />}
+            />
+          )
         )}
         {phone ? (
           <>
             {current === null && <TravelLoader status={readinessStatus(ob.part)} active={ob.checking} failed={ob.failed} onRetry={ob.retry} />}
             {current !== null && current !== 'done' && (
-              <ol className="onb-steps">
+              <ol className="onb-steps onb-stage" key={current}>
                 {current === 'install' && (
                   <Step n={1} title="Pasang Jalan Bareng" done={false} showState={false} headingRef={headingRef} line="Pasang dulu, lalu lanjutkan dari aplikasinya.">
                     <InstallGuide platform={ob.platform} onCopyLink={() => void copyLink()} />
@@ -419,14 +445,15 @@ export function Mulai({ user }: { user: User }) {
               </ol>
             )}
             {current === 'done' && (
-              <>
+              <div className="onb-stage onb-done" key="done">
+                <ReadyCheck uid={uid} />
                 <h2 className="onb-ready" ref={headingRef} tabIndex={-1}>
                   HP ini sudah siap.
                 </h2>
                 <button className="btn btn-primary btn-wide" onClick={lanjut}>
                   Lanjut
                 </button>
-              </>
+              </div>
             )}
           </>
         ) : ob.failed ? (

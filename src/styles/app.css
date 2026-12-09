@@ -1408,7 +1408,8 @@ dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
   /* The blanket reset would end these on their last frame; show the still drawing instead:
      outlines finished and the plane parked mid-route. */
   .art.draw *,
-  .art-plane.is-flying .a-plane { animation: none !important; }
+  .art-plane.is-flying .a-plane,
+  .onb-stage { animation: none !important; }
 }
 
 /* Rows filtered per item render nothing when none match; this note fills the gap. */
@@ -1572,6 +1573,31 @@ select { max-width: 100%; }
 .onb-step[data-done] .onb-num { background: var(--green); color: var(--on-green); }
 .onb-list { display: grid; gap: var(--s2); margin: 0; padding-left: 22px; }
 .onb-ready { font-size: 18px; }
+
+/* A step enters from the right; the one it replaces is simply gone (no exit). */
+.onb-stage { animation: step-in var(--dur) var(--ease-out) backwards; }
+@keyframes step-in {
+  from { transform: translateX(14px); opacity: 0; }
+}
+.onb .meter-text > span { white-space: nowrap; }
+.onb .onb-count-check { display: inline-block; vertical-align: -3px; margin-left: var(--s1); }
+.onb-done { display: grid; gap: var(--s4); justify-items: start; }
+
+/* Phones: the open step fills the screen and its main button sits at the bottom, where the thumb is. */
+.onb:not([data-platform="desktop"]) {
+  min-height: calc(100dvh - 64px);
+  grid-template-rows: auto auto 1fr;
+}
+.onb:not([data-platform="desktop"]) > .onb-stage { display: grid; }
+.onb:not([data-platform="desktop"]) .onb-steps > .onb-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.onb:not([data-platform="desktop"]) .onb-step > .btn-primary,
+.onb:not([data-platform="desktop"]) .onb-done > .btn-primary { margin-top: auto; }
+.onb:not([data-platform="desktop"]) .onb-done { align-content: start; grid-template-rows: auto auto 1fr; }
+.onb:not([data-platform="desktop"]) .onb-done > .btn-primary { align-self: end; }
 
 /* Persiapan -------------------------------------------------------------- */
 

@@ -84,7 +84,33 @@ function phoneInit({ standalone }) {
         if (n.nodeType !== 1) continue;
         for (const el of [n, ...n.querySelectorAll('svg.art')].filter((x) => x.matches('svg.art'))) {
           const running = el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length;
-          window.__art.push({ cls: el.getAttribute('class'), running });
+          window.__art.push({ cls: el.getAttribute('class'), running, w: el.getAttribute('width') });
+        }
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
+
+  // Each onboarding step container (.onb-stage) that entered the page: the step it showed, how many animations
+  // ran at that moment, and when its opacity first read 1 (ms after it entered).
+  window.__onb = [];
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        for (const el of [n, ...n.querySelectorAll('.onb-stage')].filter((x) => x.matches('.onb-stage'))) {
+          const entry = {
+            step: document.querySelector('main.onb')?.dataset.step,
+            running: el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length,
+            settled: null,
+          };
+          const t0 = performance.now();
+          const look = () => {
+            if (!el.isConnected) return;
+            if (getComputedStyle(el).opacity === '1') entry.settled = performance.now() - t0;
+            else requestAnimationFrame(look);
+          };
+          look();
+          window.__onb.push(entry);
         }
       }
     }
@@ -184,6 +210,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const loaderSeen = (page) => page.evaluate(() => window.__loader.seen);
 const stepsShown = (page) => page.evaluate(() => window.__loader.steps);
 const onbStep = (page) => page.locator('main.onb[data-step]');
+
+const stages = (page) => page.evaluate(() => window.__onb);
+
+/** Signs in to the Auth emulator over REST for the account's uid, then writes an unrelated field on its profile (a realtime snapshot). */
+async function touchProfile(email) {
+  const res = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: PASSWORD, returnSecureToken: true }),
+  });
+  const { localId } = await res.json();
+  const url = `${FIRESTORE}/v1/projects/demo-jalan-bareng/databases/(default)/documents/users/${localId}?updateMask.fieldPaths=motionProbe`;
+  const w = await fetch(url, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { motionProbe: { integerValue: String(Date.now() % 100000) } } }),
+  });
+  if (!w.ok) throw new Error(`profile write: ${w.status} ${await w.text()}`);
+}
+const reseed = () => execFileSync(process.execPath, ['scripts/seed.mjs'], { stdio: 'ignore' });
+const bottomReach = async (page, name) => {
+  const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+  assert.ok(box.y + box.height >= 844 * 0.55 && box.y + box.height <= 844, `"${name}" bottom edge at ${Math.round(box.y + box.height)} of 844`);
+};
 
 const nav = (page, name) => page.locator('.bottom-nav').getByRole('link', { name, exact: true });
 
@@ -477,6 +527,85 @@ try {
     await onbStep(p).waitFor({ timeout: 30000 });
     await ctx.close();
     delete phones.stillLoader;
+  });
+
+  await step('onboarding: the next step slides in, the counter check draws once, a profile snapshot replays nothing', async () => {
+    reseed();
+    phones.onb = await newPhone();
+    const p = phones.onb.page;
+    await signIn(p, 'dewi@contoh.test');
+    await p.locator('main.onb[data-step="channel"]').waitFor();
+    await bottomReach(p, 'Push');
+    await p.getByRole('button', { name: 'Push', exact: true }).click();
+    await p.locator('main.onb[data-step="push"]').waitFor();
+    await bottomReach(p, 'Aktifkan di perangkat ini');
+    await p.getByRole('button', { name: 'Aktifkan di perangkat ini' }).click();
+    await p.locator('main.onb[data-step="offline"]').waitFor();
+    await bottomReach(p, 'Simpan data trip di perangkat');
+    const offline = (await stages(p)).find((s) => s.step === 'offline');
+    assert.ok(offline, 'the offline step container never entered');
+    assert.ok(offline.running > 0, `the offline step entered with ${offline.running} animations running`);
+    await p.waitForFunction(() => window.__onb.find((s) => s.step === 'offline')?.settled !== null);
+    const settled = (await stages(p)).find((s) => s.step === 'offline').settled;
+    assert.ok(settled <= 300, `the offline step reached opacity 1 after ${Math.round(settled)} ms`);
+    assert.equal(await p.locator('.onb-stage').evaluate((el) => getComputedStyle(el).opacity), '1');
+    await shot(p, '390-onboarding-offline');
+    // One counter check per count reached (1, 2, 3), each drawn as it first appeared.
+    const checks = (await appeared(p, 'art-check')).filter((a) => a.w === '16');
+    assert.deepEqual(checks.map((c) => c.running > 0), [true, true, true], `counter checks: ${JSON.stringify(checks)}`);
+    await p.waitForTimeout(800);
+    const before = { art: (await appeared(p, 'art-check')).length, stages: (await stages(p)).length };
+    assert.equal(await runningAnimations(p.locator('main.onb')), 0);
+    await touchProfile('dewi@contoh.test');
+    await p.waitForTimeout(500);
+    assert.equal(await runningAnimations(p.locator('main.onb')), 0, 'a profile snapshot started an animation');
+    assert.equal((await appeared(p, 'art-check')).length, before.art, 'a snapshot remounted a check');
+    assert.equal((await stages(p)).length, before.stages, 'a snapshot remounted the step');
+    assert.equal(await p.locator('main.onb').getAttribute('data-step'), 'offline');
+  });
+
+  await step('onboarding: the ready screen draws a larger check once, and Lanjut stays in reach', async () => {
+    const p = phones.onb.page;
+    await Promise.all([p.waitForEvent('load'), p.getByRole('button', { name: 'Simpan data trip di perangkat' }).click()]);
+    await p.locator('main.onb[data-step="done"]').waitFor();
+    await p.getByText('HP ini sudah siap.').waitFor();
+    const big = (await appeared(p, 'art-check')).filter((a) => a.w === '56');
+    assert.equal(big.length, 1, `larger checks: ${big.length}`);
+    assert.ok(big[0].running > 0, 'the ready check did not draw');
+    assert.equal(big[0].cls.split(' ').includes('draw'), true);
+    await shot(p, '390-onboarding-ready');
+    await bottomReach(p, 'Lanjut');
+    await p.waitForTimeout(800);
+    assert.equal(await runningAnimations(p.locator('main.onb')), 0, 'the ready screen still animates');
+    await touchProfile('dewi@contoh.test');
+    await p.waitForTimeout(500);
+    assert.equal(await runningAnimations(p.locator('main.onb')), 0, 'a profile snapshot replayed the ready check');
+    assert.equal((await appeared(p, 'art-check')).filter((a) => a.w === '56').length, 1);
+    await phones.onb.ctx.close();
+    delete phones.onb;
+  });
+
+  await step('reduced motion: the onboarding step changes with no animation and the check shows finished', async () => {
+    reseed();
+    phones.onbStill = await newPhone({ reducedMotion: 'reduce' });
+    const p = phones.onbStill.page;
+    await signIn(p, 'dewi@contoh.test');
+    await p.locator('main.onb[data-step="channel"]').waitFor();
+    await p.getByRole('button', { name: 'Push', exact: true }).click();
+    await p.locator('main.onb[data-step="push"]').waitFor();
+    await p.getByRole('button', { name: 'Aktifkan di perangkat ini' }).click();
+    await p.locator('main.onb[data-step="offline"]').waitFor();
+    const stage = p.locator('.onb-stage');
+    assert.equal((await stages(p)).find((s) => s.step === 'offline').running, 0, 'the step entered animating under reduced motion');
+    assert.equal(await runningAnimations(stage), 0);
+    assert.equal(await stage.evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
+    assert.equal(await stage.evaluate((el) => getComputedStyle(el).opacity), '1');
+    const check = p.locator('main.onb svg.art-check');
+    assert.equal(await runningAnimations(p.locator('main.onb')), 0);
+    const offsets = await check.evaluate((el) => [...el.querySelectorAll('path')].map((x) => getComputedStyle(x).strokeDashoffset));
+    assert.deepEqual([...new Set(offsets)], ['0px'], `stroke-dashoffset values: ${offsets.join(', ')}`);
+    await phones.onbStill.ctx.close();
+    delete phones.onbStill;
   });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);
