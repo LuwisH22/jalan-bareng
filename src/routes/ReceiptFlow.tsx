@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { createExpense } from '../data/contrib';
 import { compressImage, PhotoError } from '../lib/image';
 import { guessTitle } from '../lib/receiptDraft';
@@ -162,7 +162,7 @@ export default function ReceiptFlow({
       });
       const r = await queued(created.write);
       if (r === 'saved') {
-        toast('Pengeluaran disimpan');
+        toast('Pengeluaran tersimpan', { kind: 'saved' });
         onSaved(created.id);
       }
       setDone({ id: created.id, queued: r === 'queued' });
@@ -194,9 +194,18 @@ export default function ReceiptFlow({
         }
       : null;
 
-  let primary: { label: string; disabled: boolean; run: () => void } | null = null;
+  let primary: { label: ReactNode; disabled: boolean; run: () => void } | null = null;
   if (s.step === 'photo' && photo) primary = { label: accepting ? 'Menyiapkan…' : 'Pakai foto ini', disabled: accepting, run: () => void accept() };
-  else if (s.step === 'review') primary = { label: saving ? 'Menyimpan…' : storing ? 'Mengecilkan foto…' : 'Simpan', disabled: saving || storing || !gate.ok, run: () => void save() };
+  else if (s.step === 'review') {
+    // The footer's second column has a fixed share of the width, so the spinner does not resize the button.
+    const label = saving ? (
+      <>
+        <span className="btn-spin" aria-hidden="true" />
+        Menyimpan…
+      </>
+    ) : storing ? 'Mengecilkan foto…' : 'Simpan';
+    primary = { label, disabled: saving || storing || !gate.ok, run: () => void save() };
+  }
   else if (s.step !== 'photo' && (s.step !== 'check' || s.draft)) primary = { label: 'Lanjut', disabled: !gate.ok, run: () => dispatch({ type: 'go', step: STEPS[index + 1] }) };
   const reason = !gate.ok && primary && s.step !== 'photo' ? gate : null;
 

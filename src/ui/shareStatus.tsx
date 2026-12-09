@@ -16,7 +16,11 @@ export function useShareCopy() {
       setStatus(null);
       if ((await shareText(text)) === 'unsupported') setStatus('no-share');
     },
-    copy: async (text: string) => setStatus((await copyText(text)) ? 'copied' : 'copy-failed'),
+    // Cleared first, so an earlier success never stands while this copy waits for the clipboard or after it fails.
+    copy: async (text: string) => {
+      setStatus(null);
+      setStatus((await copyText(text)) ? 'copied' : 'copy-failed');
+    },
   };
 }
 

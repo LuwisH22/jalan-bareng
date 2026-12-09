@@ -223,6 +223,32 @@ textarea:disabled,
 .btn-quiet:disabled,
 .btn-quiet:disabled:hover { background: transparent; border-color: transparent; }
 
+/*
+ * Save buttons (SaveLabel): the idle label and the busy one (spinner + Menyimpan…) share one grid cell, so
+ * the button keeps its width when it turns busy; only the current one is visible.
+ */
+.save-label { display: inline-grid; align-items: center; justify-items: center; }
+.save-label > * { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--s2); }
+.save-label:not([data-busy]) > .save-busy,
+.save-label[data-busy] > .save-idle { visibility: hidden; }
+.save-label:not([data-busy]) .btn-spin { animation: none; }
+/* A status line that says a change is being saved (Admin aplikasi). */
+.busy-line { display: flex; align-items: center; gap: var(--s2); }
+
+/* 14 px ring turning while a save is on its way; hidden under reduced motion (the label stays). */
+.btn-spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin 700ms linear infinite;
+}
+@keyframes btn-spin {
+  to { transform: rotate(1turn); }
+}
+
 .icon-btn {
   display: inline-grid;
   place-items: center;
@@ -1204,6 +1230,8 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
   bottom: calc(var(--nav-h) + var(--safe-bottom) + var(--s3));
   transform: translateX(-50%);
   z-index: 50;
+  /* As wide as its text up to the screen width (left: 50% alone would cap it at half the screen). */
+  width: max-content;
   max-width: calc(100vw - 32px);
   padding: var(--s3) var(--s4);
   border-radius: var(--r-md);
@@ -1211,6 +1239,9 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
   color: var(--paper);
   font-weight: 600;
 }
+/* A save's toast: the drawn check (saved) or a small clock (queued) before the text. */
+.toast.has-icon { display: flex; align-items: center; gap: var(--s2); }
+.toast-clock { display: inline-flex; flex: none; }
 
 .update-bar {
   position: fixed;
@@ -1468,6 +1499,10 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
   .seg-pill,
   .nav-ind { transition: none !important; }
   .panel-in { animation: none !important; }
+  /* No turning ring: Menyimpan… alone says the save is on its way. The blanket transition above would
+     otherwise hold the old label visible for a moment (visibility transitions too). */
+  .btn-spin { display: none; }
+  .save-label > * { transition: none !important; }
 }
 
 /* Rows filtered per item render nothing when none match; this note fills the gap. */

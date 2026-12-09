@@ -668,7 +668,7 @@ try {
     await share.getByRole('button', { name: 'Bagikan ringkasan' }).click();
     await number.getByRole('button', { name: 'Bagikan nomor rekening' }).click();
     await number.getByRole('button', { name: 'Salin nomor rekening' }).click();
-    await number.getByText('Tersalin', { exact: false }).waitFor();
+    await number.getByText('Nomor rekening disalin', { exact: true }).waitFor();
     const calls = await wa(p);
     assert.deepEqual(calls.shared, [summary, ACCOUNT], 'two separate share calls');
     assert.deepEqual(calls.copied, [ACCOUNT]);

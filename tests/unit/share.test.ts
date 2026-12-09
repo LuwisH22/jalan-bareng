@@ -46,11 +46,11 @@ describe('copyText', () => {
 });
 
 describe('shareStatusText', () => {
-  it('uses one wording for the message and the number', () => {
+  it('names the account number when it is copied, and keeps the message wording', () => {
     expect(shareStatusText('copied', 'pesan')).toBe('Tersalin');
-    expect(shareStatusText('copied', 'nomor')).toBe('Tersalin');
+    expect(shareStatusText('copied', 'nomor')).toBe('Nomor rekening disalin');
     expect(shareStatusText('copy-failed', 'pesan')).toBe('Tidak bisa menyalin otomatis. Tekan lama pesannya untuk menyalin.');
-    expect(shareStatusText('copy-failed', 'nomor')).toBe('Tidak bisa menyalin otomatis. Tekan lama nomornya untuk menyalin.');
+    expect(shareStatusText('copy-failed', 'nomor')).toBe('Tidak bisa menyalin. Tekan lama nomornya untuk menyalin.');
     expect(shareStatusText('no-share', 'nomor')).toBe('Menu bagikan tidak terbuka. Salin nomornya, lalu tempel di grup.');
     expect(shareStatusText(null, 'pesan')).toBe('');
   });

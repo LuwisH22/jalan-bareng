@@ -2,25 +2,41 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { SnapStatus } from '../data/store';
 import { persistentCacheOn } from '../firebase/app';
 import { settleOrQueue } from '../lib/queued';
-import { CloudOffArt, ReceiptArt, RouteArt, TicketArt } from './art';
+import { CheckDraw, CloudOffArt, ReceiptArt, RouteArt, TicketArt } from './art';
+import { Icon } from './Icon';
 import { useFirstAppearance } from './motion';
 
-type ToastApi = (message: string) => void;
+/** 'saved': the server has it (a check draws once). 'queued': kept on this device for now (a clock). */
+export type ToastKind = 'saved' | 'queued';
+export type ToastApi = (message: string, opts?: { kind?: ToastKind }) => void;
 const ToastContext = createContext<ToastApi>(() => undefined);
 
+type Shown = { id: number; message: string; kind?: ToastKind };
+
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState<string | null>(null);
-  const show = useCallback((m: string) => setMessage(m), []);
+  const [shown, setShown] = useState<Shown | null>(null);
+  // Each toast gets its own id, so the same text again restarts the timer and draws its check again.
+  const show = useCallback<ToastApi>((message, opts) => setShown((prev) => ({ id: (prev?.id ?? 0) + 1, message, kind: opts?.kind })), []);
   useEffect(() => {
-    if (!message) return;
-    const t = setTimeout(() => setMessage(null), 3500);
+    if (!shown) return;
+    const t = setTimeout(() => setShown(null), 3500);
     return () => clearTimeout(t);
-  }, [message]);
+  }, [shown]);
   return (
     <ToastContext.Provider value={show}>
       {children}
       <div aria-live="polite" role="status">
-        {message && <div className="toast">{message}</div>}
+        {shown && (
+          <div key={shown.id} className={shown.kind ? 'toast has-icon' : 'toast'}>
+            {shown.kind === 'saved' && <CheckDraw size={20} draw />}
+            {shown.kind === 'queued' && (
+              <span className="toast-clock">
+                <Icon name="clock" size={18} />
+              </span>
+            )}
+            {shown.message}
+          </div>
+        )}
       </div>
     </ToastContext.Provider>
   );
@@ -59,9 +75,12 @@ export function useQueuedWrite() {
         toast(`Perubahan tadi gagal terkirim. ${explainError(e)}`);
       });
       if (r === 'queued') {
-        toast(persistentCacheOn
-          ? 'Tersimpan di perangkat ini, dikirim saat sinyal kembali'
-          : 'Disimpan sementara, dikirim saat sinyal kembali. Jangan tutup aplikasi dulu.');
+        toast(
+          persistentCacheOn
+            ? 'Tersimpan di perangkat ini, dikirim saat sinyal kembali'
+            : 'Disimpan sementara, dikirim saat sinyal kembali. Jangan tutup aplikasi dulu.',
+          { kind: 'queued' },
+        );
       }
       return r;
     },
@@ -72,16 +91,18 @@ export function useQueuedWrite() {
 /**
  * Async action with busy flag and a readable error, for buttons and forms. run() resolves true
  * once the write is saved or queued offline, so do follow-up steps (close, clear) on that result,
- * not inside fn. Pass waitForServer for actions that need a real answer (permissions, tokens).
+ * not inside fn. Pass waitForServer for actions that need a real answer (permissions, tokens), and
+ * kind: 'saved' for the saves whose toast carries the check (only once the server has the write).
  */
 export function useAction<A extends unknown[]>(
   fn: (...args: A) => Promise<unknown>,
   success?: string,
-  opts?: { waitForServer?: boolean },
+  opts?: { waitForServer?: boolean; kind?: ToastKind },
 ) {
   const toast = useToast();
   const queued = useQueuedWrite();
   const wait = opts?.waitForServer ?? false;
+  const kind = opts?.kind;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = useCallback(
@@ -91,7 +112,7 @@ export function useAction<A extends unknown[]>(
       try {
         const write = fn(...args);
         const r = wait ? await write.then(() => 'saved' as const) : await queued(write);
-        if (r === 'saved' && success) toast(success);
+        if (r === 'saved' && success) toast(success, kind ? { kind } : undefined);
         return true;
       } catch (e) {
         console.warn(e);
@@ -101,9 +122,26 @@ export function useAction<A extends unknown[]>(
         setBusy(false);
       }
     },
-    [fn, success, toast, queued, wait],
+    [fn, success, toast, queued, wait, kind],
   );
   return { run, busy, error, setError };
+}
+
+/**
+ * A save button's label: `idle`, or a spinner and `busyText` while saving. Both sit in one grid cell, so the
+ * button is as wide as the wider of the two and does not change width when it turns busy. The one not shown
+ * is hidden from screen readers too.
+ */
+export function SaveLabel({ busy, idle, busyText = 'Menyimpan…' }: { busy: boolean; idle: ReactNode; busyText?: string }) {
+  return (
+    <span className="save-label" data-busy={busy || undefined}>
+      <span className="save-idle" aria-hidden={busy || undefined}>{idle}</span>
+      <span className="save-busy" aria-hidden={!busy || undefined}>
+        <span className="btn-spin" aria-hidden="true" />
+        {busyText}
+      </span>
+    </span>
+  );
 }
 
 type StateArtKind = 'ticket' | 'route' | 'receipt' | 'off';

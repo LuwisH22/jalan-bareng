@@ -16,7 +16,7 @@ import { zonedParts } from '../lib/time';
 import { safeHttpUrl } from '../lib/links';
 import { defaultTripZone, validateTripForm, whatsappLinkError } from '../lib/tripForm';
 import { normalizeWhatsappGroupUrl } from '../lib/waMessage';
-import { explainError, useQueuedWrite, useToast } from '../ui/feedback';
+import { explainError, SaveLabel, useQueuedWrite, useToast } from '../ui/feedback';
 import { useIsAppAdmin, useOrganizer } from '../data/hooks';
 import { PhotoField, type PhotoValue } from '../ui/PhotoField';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
@@ -129,7 +129,7 @@ function FormFooter({ error, busy, idle, busyText }: { error: string | null; bus
     <div className="form-footer">
       {error && <p className="error-text" role="alert">{error}</p>}
       <button className="btn btn-primary btn-wide" disabled={busy}>
-        {busy ? busyText : idle}
+        <SaveLabel busy={busy} idle={idle} busyText={busyText} />
       </button>
     </div>
   );

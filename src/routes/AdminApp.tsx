@@ -65,7 +65,12 @@ function AccountRow({ a, me }: { a: Account; me: string }) {
         )}
       </div>
       {mine && <p className="hint">Akunmu sendiri tidak bisa diubah di sini.</p>}
-      {set.busy && <p className="small muted" role="status">Menyimpan…</p>}
+      {set.busy && (
+        <p className="small muted busy-line" role="status">
+          <span className="btn-spin" aria-hidden="true" />
+          Menyimpan…
+        </p>
+      )}
       {set.error && <p className="error-text" role="alert">{set.error}</p>}
     </li>
   );

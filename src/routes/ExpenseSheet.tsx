@@ -19,7 +19,7 @@ import { amountToInput, CURRENCIES, formatAmount } from '../lib/money';
 import type { PayLoadStatus } from '../lib/prep';
 import { safeHttpUrl } from '../lib/links';
 import { todayInTz } from '../lib/time';
-import { explainError, useQueuedWrite, useToast } from '../ui/feedback';
+import { explainError, SaveLabel, useQueuedWrite, useToast } from '../ui/feedback';
 import { usePanelSwap } from '../ui/motion';
 import { PhotoField, type PhotoValue } from '../ui/PhotoField';
 import { Segmented } from '../ui/Segmented';
@@ -97,6 +97,13 @@ function ExpenseForm({
   );
   const set = (patch: Partial<ExpenseFormState>) => setF((prev) => ({ ...prev, ...patch }));
   const [error, setError] = useState<string | null>(null);
+  const errorLine = useRef<HTMLParagraphElement>(null);
+  // The reason sits at the end of the form, right above Simpan: bring it into view when it appears.
+  useEffect(() => {
+    if (!error) return;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    errorLine.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+  }, [error]);
   const toast = useToast();
   const queued = useQueuedWrite();
 
@@ -188,7 +195,7 @@ function ExpenseForm({
         const changed = built.input.amountMinor !== expense.amountMinor || built.input.currency !== expense.currency || built.input.splitMode !== 'equal';
         const items = expense.splitMode === 'equal' && changed ? null : 'keep';
         await updateExpense(tripId, expense.id, expense.version, built.input, actor, { account, receipt: photo, items });
-        toast('Pengeluaran disimpan');
+        toast('Pengeluaran tersimpan', { kind: 'saved' });
         onSaved(expense.id, true);
       } else {
         const created = createExpense(tripId, built.input, actor, {
@@ -198,7 +205,7 @@ function ExpenseForm({
         });
         // Offer the WhatsApp messages only once the server has the expense, never for a queued one.
         if ((await queued(created.write)) === 'saved') {
-          toast('Pengeluaran disimpan');
+          toast('Pengeluaran tersimpan', { kind: 'saved' });
           onSaved(created.id, false);
         }
       }
@@ -389,7 +396,7 @@ function ExpenseForm({
         </div>
       )}
 
-      {error && <p className="error-text" role="alert">{error}</p>}
+      {error && <p ref={errorLine} className="error-text" role="alert">{error}</p>}
     </form>
   );
 }
@@ -426,7 +433,7 @@ export function ExpenseSheet({
           <button type="button" className="btn btn-primary btn-wide" onClick={close}>Lihat versi terbaru</button>
         ) : (
           <button className="btn btn-primary btn-wide" type="submit" form={FORM_ID} disabled={busy}>
-            {busy ? 'Menyimpan…' : 'Simpan'}
+            <SaveLabel busy={busy} idle="Simpan" />
           </button>
         )
       }

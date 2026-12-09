@@ -17,10 +17,15 @@ export async function shareText(text: string): Promise<'shared' | 'cancelled' | 
 
 export type ShareStatus = 'copied' | 'copy-failed' | 'no-share' | null;
 
-/** The status line under share and copy buttons; `noun` names what is shared (pesan, nomor). */
+/**
+ * The status line under share and copy buttons; `noun` names what is shared (pesan, or nomor: always an
+ * account number). 'copied' is set only once the clipboard said yes.
+ */
 export function shareStatusText(status: ShareStatus, noun: 'pesan' | 'nomor'): string {
-  if (status === 'copied') return 'Tersalin';
-  if (status === 'copy-failed') return `Tidak bisa menyalin otomatis. Tekan lama ${noun}nya untuk menyalin.`;
+  if (status === 'copied') return noun === 'nomor' ? 'Nomor rekening disalin' : 'Tersalin';
+  if (status === 'copy-failed') {
+    return noun === 'nomor' ? 'Tidak bisa menyalin. Tekan lama nomornya untuk menyalin.' : 'Tidak bisa menyalin otomatis. Tekan lama pesannya untuk menyalin.';
+  }
   if (status === 'no-share') return `Menu bagikan tidak terbuka. Salin ${noun}nya, lalu tempel di grup.`;
   return '';
 }

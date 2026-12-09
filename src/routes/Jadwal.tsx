@@ -6,7 +6,7 @@ import type { Item, ItemStatus, WithId } from '../data/types';
 import { mapsHref } from '../lib/links';
 import { orderBetween } from '../lib/order';
 import { dateRange, dayIndex, formatClock, formatDateLong, formatDayChip, MAX_TRIP_DAYS, todayInTz, tzShortLabel, zonedToInstant } from '../lib/time';
-import { StateBlock, useAction, useToast } from '../ui/feedback';
+import { SaveLabel, StateBlock, useAction, useToast } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { usePanelSwap } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
@@ -90,7 +90,9 @@ function ItemForm({
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="chips sheet-actions">
-        <button className="btn btn-primary" disabled={busy || !v.title.trim()}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
+        <button className="btn btn-primary" disabled={busy || !v.title.trim()}>
+          <SaveLabel busy={busy} idle="Simpan" />
+        </button>
         <button type="button" className="btn" onClick={onCancel}>Batal</button>
       </div>
     </form>

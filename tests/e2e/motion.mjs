@@ -304,6 +304,97 @@ const bangkok = `${BASE}/t/demo-bangkok`;
 
 // Lombok has no Jadwal items in the seed, so every day of it shows the empty state.
 const emptyJadwal = `${BASE}/t/demo-lombok/jadwal`;
+const lombok = `${BASE}/t/demo-lombok`;
+
+// firestore.rules with creating an expense turned off, for the refused-save step.
+const EXPENSE_CREATE = "allow create: if isMember(tripId)\n          && willBeMine('createdBy')\n          && incoming().version == 1\n          && incoming().amountMinor is int";
+assert.equal(RULES.split(EXPENSE_CREATE).length, 2, 'the expense create rule was not found once in firestore.rules');
+const DENY_EXPENSE = RULES.replace(EXPENSE_CREATE, EXPENSE_CREATE.replace('if isMember(tripId)', 'if false && isMember(tripId)'));
+
+/**
+ * Init script for the save steps: a clipboard whose writeText holds until window.__copy.release() (mode 'hold')
+ * or rejects (mode 'reject'), and every text any role=status element showed, in order (window.__statusSeen).
+ */
+function clipboardStub() {
+  window.__copy = { mode: 'hold', calls: [], release: null };
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: (t) => {
+        window.__copy.calls.push(t);
+        if (window.__copy.mode === 'reject') return Promise.reject(new DOMException('refused', 'NotAllowedError'));
+        return new Promise((r) => (window.__copy.release = r));
+      },
+    },
+  });
+  window.__statusSeen = [];
+  new MutationObserver(() => {
+    for (const el of document.querySelectorAll('[role="status"]')) {
+      const t = el.textContent;
+      if (window.__statusSeen.at(-1) !== t) window.__statusSeen.push(t);
+    }
+  }).observe(document, { childList: true, subtree: true, characterData: true });
+}
+
+/**
+ * From inside the page, records every state of a shown button whose rendered text reads Menyimpan… (window.__busy):
+ * its width, whether a .btn-spin is in it, whether that spinner is rendered, and how many animations run on it.
+ */
+const watchBusy = (page) =>
+  page.evaluate(() => {
+    window.__busy = [];
+    const look = () => {
+      for (const b of document.querySelectorAll('button')) {
+        // A closed sheet's button is not rendered; its innerText would fall back to both labels.
+        if (!b.checkVisibility() || !b.innerText.includes('Menyimpan…')) continue;
+        const spin = b.querySelector('.btn-spin');
+        const cs = spin && getComputedStyle(spin);
+        window.__busy.push({
+          w: b.getBoundingClientRect().width,
+          hasSpin: Boolean(spin),
+          spin: Boolean(cs && cs.display !== 'none' && cs.visibility === 'visible' && spin.getBoundingClientRect().width > 0),
+          running: spin ? spin.getAnimations().filter((a) => a.playState === 'running').length : 0,
+        });
+      }
+    };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+  });
+
+/** Waits until the element's scrollTop has held still for 150 ms. */
+const settledScroll = (locator) =>
+  locator.evaluate(
+    (el) =>
+      new Promise((r) => {
+        let last = el.scrollTop;
+        let since = performance.now();
+        const look = () => {
+          if (el.scrollTop !== last) {
+            last = el.scrollTop;
+            since = performance.now();
+          }
+          if (performance.now() - since >= 150) r();
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+
+/** Tambah pengeluaran, then Isi manual: the Catat pengeluaran sheet. */
+async function openExpenseForm(page) {
+  await page.getByRole('button', { name: 'Tambah pengeluaran', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Tambah pengeluaran' }).getByRole('button', { name: /Isi manual/ }).click();
+  const form = page.getByRole('dialog', { name: 'Catat pengeluaran' });
+  await form.waitFor();
+  await settled(form);
+  return form;
+}
+
+async function fillExpense(form, title, { bank = '', account = '' } = {}) {
+  await form.getByLabel('Nama pengeluaran').fill(title);
+  await form.getByLabel('Jumlah').fill('100.000');
+  if (bank) await form.getByLabel('Bank').fill(bank);
+  if (account) await form.getByLabel('Nomor rekening').fill(account);
+}
 
 try {
   await step('empty Jadwal: the route drawing strokes in once, then rests', async () => {
@@ -981,6 +1072,182 @@ try {
     assert.equal(await form.locator('[data-panel="split"]').evaluate((el) => el.getAnimations().length), 0, 'the split list faded under reduced motion');
     await phones.segStill.ctx.close();
     delete phones.segStill;
+  });
+
+  // Save feedback: one phone, Lombok's Patungan. A confirmed save toasts with a drawn check, a queued one with a
+  // clock, a refused one keeps the sheet open with the reason above Simpan. The clipboard is a stub (clipboardStub)
+  // whose writeText holds until released, or rejects.
+  await step('save: a confirmed expense spins the button at the same width, then toasts Pengeluaran tersimpan with a drawn check', async () => {
+    reseed();
+    phones.save = await newPhone();
+    const { ctx, page: p } = phones.save;
+    await ctx.addInitScript(clipboardStub);
+    await login(p, 'raka@contoh.test');
+    await p.goto(`${lombok}/patungan`);
+    const form = await openExpenseForm(p);
+    await fillExpense(form, 'Sewa kano', { bank: 'BCA', account: '0012345678' });
+    const save = form.getByRole('button', { name: 'Simpan', exact: true });
+    const idle = (await save.boundingBox()).width;
+    const checks = (await appeared(p, 'art-check')).length;
+    await watchBusy(p);
+    await save.click();
+    const toast = p.locator('.toast', { hasText: 'Pengeluaran tersimpan' });
+    await toast.waitFor();
+    const busy = await p.evaluate(() => window.__busy);
+    assert.ok(busy.length > 0, 'the button never showed Menyimpan…');
+    for (const b of busy) {
+      assert.ok(b.spin, `no visible .btn-spin while busy: ${JSON.stringify(b)}`);
+      assert.ok(b.running > 0, 'the spinner did not turn');
+      assert.ok(Math.abs(b.w - idle) <= 0.5, `the button was ${idle} px wide and ${b.w} px while busy`);
+    }
+    assert.equal(await toast.locator('svg.art-check').count(), 1, 'no check in the saved toast');
+    assert.equal(await toast.locator('.toast-clock').count(), 0, 'a clock in the saved toast');
+    assert.equal(await toast.textContent(), 'Pengeluaran tersimpan');
+    const drawn = (await appeared(p, 'art-check')).slice(checks);
+    assert.equal(drawn.length, 1, `checks that appeared: ${JSON.stringify(drawn)}`);
+    assert.ok(drawn[0].running > 0 && drawn[0].cls.split(' ').includes('draw'), `the toast check did not draw: ${JSON.stringify(drawn[0])}`);
+    // Evidence once the sheet has gone and the check has finished drawing (the toast stays 3.5 s).
+    await form.waitFor({ state: 'hidden' });
+    await settled(toast.locator('svg.art-check path').last());
+    await shot(p, '390-toast-saved');
+    await p.locator('.share-offer').getByRole('button', { name: 'Bagikan ke WhatsApp' }).waitFor();
+  });
+
+  await step('copy: Nomor rekening disalin shows only once writeText resolves; a refused copy never says it was copied', async () => {
+    const p = phones.save.page;
+    await p.locator('.share-offer').getByRole('button', { name: 'Bagikan ke WhatsApp' }).click();
+    const share = p.getByRole('dialog', { name: 'Bagikan ke WhatsApp' });
+    const number = share.getByRole('region', { name: 'Nomor rekening' });
+    await number.waitFor();
+    const status = number.getByRole('status');
+    await number.getByRole('button', { name: 'Salin nomor rekening' }).click();
+    await p.waitForFunction(() => window.__copy.release !== null);
+    await sleep(300);
+    assert.equal(await status.textContent(), '', 'a status showed before the clipboard answered');
+    await p.evaluate(() => window.__copy.release());
+    await status.getByText('Nomor rekening disalin', { exact: true }).waitFor();
+    assert.deepEqual(await p.evaluate(() => window.__copy.calls), ['0012345678']);
+
+    const from = await p.evaluate(() => {
+      window.__copy.mode = 'reject';
+      return window.__statusSeen.length;
+    });
+    await number.getByRole('button', { name: 'Salin nomor rekening' }).click();
+    await status.getByText('Tidak bisa menyalin. Tekan lama nomornya untuk menyalin.', { exact: true }).waitFor();
+    const seen = (await p.evaluate(() => window.__statusSeen)).slice(from);
+    assert.ok(!seen.some((t) => t.includes('disalin')), `after the refused copy the status read: ${JSON.stringify(seen)}`);
+    await share.getByRole('button', { name: 'Tutup' }).click();
+    await share.waitFor({ state: 'hidden' });
+  });
+
+  await step('save: a refused expense keeps the sheet open, Simpan back, the reason visible above it, and no check', async () => {
+    const p = phones.save.page;
+    const form = await openExpenseForm(p);
+    await fillExpense(form, 'Sewa snorkel');
+    const checks = (await appeared(p, 'art-check')).length;
+    try {
+      await loadRules(DENY_EXPENSE);
+      await form.getByRole('button', { name: 'Simpan', exact: true }).click();
+      const err = form.getByText('Kamu tidak punya izin untuk perubahan ini.', { exact: true });
+      await err.waitFor();
+    } finally {
+      await loadRules(RULES);
+    }
+    const err = form.getByText('Kamu tidak punya izin untuk perubahan ini.', { exact: true });
+    const save = form.getByRole('button', { name: 'Simpan', exact: true });
+    assert.equal(await save.isEnabled(), true, 'Simpan stayed disabled');
+    // The reason scrolls into view (smoothly): wait for that scroll to end, then it sits above Simpan.
+    await settledScroll(form.locator('.sheet-body'));
+    const e = await err.boundingBox();
+    const b = await save.boundingBox();
+    assert.ok(e.y >= 0 && e.y + e.height <= b.y, `the error spans ${e.y}-${e.y + e.height}, Simpan starts at ${b.y}`);
+    await sleep(500);
+    assert.equal(await form.isVisible(), true, 'the sheet closed');
+    assert.equal(await p.locator('.toast .art-check').count(), 0, 'a check toast after a refused save');
+    assert.equal((await appeared(p, 'art-check')).length, checks, 'a check appeared after a refused save');
+    await shot(p, '390-save-failed');
+    await form.getByRole('button', { name: 'Tutup' }).click();
+    await form.waitFor({ state: 'hidden' });
+  });
+
+  await step('save: offline, the expense is kept with the queued toast and a clock, never a check', async () => {
+    const { ctx, page: p } = phones.save;
+    await p.goto(`${lombok}/patungan`);
+    await p.locator('.expense-row', { hasText: 'Sewa kano' }).waitFor();
+    const form = await openExpenseForm(p);
+    await fillExpense(form, 'Kelapa muda');
+    const checks = (await appeared(p, 'art-check')).length;
+    await ctx.setOffline(true);
+    try {
+      await form.getByRole('button', { name: 'Simpan', exact: true }).click();
+      // The write waits for the grace period: meanwhile the button's name is the busy label alone.
+      const busy = form.getByRole('button', { name: 'Menyimpan…', exact: true });
+      await busy.waitFor();
+      assert.equal(await busy.isDisabled(), true, 'the busy button can be pressed');
+      const toast = p.locator('.toast', { hasText: /dikirim saat sinyal kembali/ });
+      await toast.waitFor({ timeout: 10000 });
+      assert.match(await toast.textContent(), /^(Tersimpan di perangkat ini, dikirim saat sinyal kembali|Disimpan sementara, dikirim saat sinyal kembali\. Jangan tutup aplikasi dulu\.)$/);
+      assert.equal(await toast.locator('.toast-clock').count(), 1, 'no clock in the queued toast');
+      assert.equal(await toast.locator('svg.art-check').count(), 0, 'a check in the queued toast');
+      assert.equal((await appeared(p, 'art-check')).length, checks, 'a check appeared for a queued save');
+      await form.waitFor({ state: 'hidden' });
+      await shot(p, '390-toast-queued');
+    } finally {
+      await ctx.setOffline(false);
+    }
+  });
+
+  await step('save: a booking spins its Simpan, then toasts Booking tersimpan with a drawn check', async () => {
+    const p = phones.save.page;
+    await p.goto(`${lombok}/persiapan`);
+    await p.getByRole('button', { name: '+ Booking' }).click();
+    const sheet = p.getByRole('dialog', { name: 'Booking baru' });
+    await sheet.getByLabel('Judul').fill('Tiket kapal cepat');
+    await sheet.getByLabel('Jumlah per orang').fill('350.000');
+    const save = sheet.getByRole('button', { name: 'Simpan', exact: true });
+    const idle = (await save.boundingBox()).width;
+    const checks = (await appeared(p, 'art-check')).length;
+    await watchBusy(p);
+    await save.click();
+    const toast = p.locator('.toast', { hasText: 'Booking tersimpan' });
+    await toast.waitFor();
+    const busy = await p.evaluate(() => window.__busy);
+    assert.ok(busy.length > 0 && busy.every((b) => b.spin && Math.abs(b.w - idle) <= 0.5), `busy: ${JSON.stringify(busy)}, idle ${idle}`);
+    assert.equal(await toast.locator('svg.art-check').count(), 1, 'no check in the booking toast');
+    const drawn = (await appeared(p, 'art-check')).slice(checks);
+    assert.ok(drawn.length === 1 && drawn[0].running > 0, `checks that appeared: ${JSON.stringify(drawn)}`);
+    await phones.save.ctx.close();
+    delete phones.save;
+  });
+
+  await step('reduced motion: while saving the spinner is hidden and Menyimpan… stays; the toast check shows finished', async () => {
+    phones.saveStill = await newPhone({ reducedMotion: 'reduce' });
+    const p = phones.saveStill.page;
+    await login(p, 'raka@contoh.test');
+    await p.goto(`${lombok}/patungan`);
+    const form = await openExpenseForm(p);
+    await fillExpense(form, 'Es campur');
+    const save = form.getByRole('button', { name: 'Simpan', exact: true });
+    const idle = (await save.boundingBox()).width;
+    await watchBusy(p);
+    await save.click();
+    const toast = p.locator('.toast', { hasText: 'Pengeluaran tersimpan' });
+    await toast.waitFor();
+    const busy = await p.evaluate(() => window.__busy);
+    assert.ok(busy.length > 0, 'the button never showed Menyimpan…');
+    for (const b of busy) {
+      assert.equal(b.spin, false, 'the spinner shows under reduced motion');
+      assert.equal(b.hasSpin, true, 'no .btn-spin in the busy button');
+      assert.ok(Math.abs(b.w - idle) <= 0.5, `the button was ${idle} px wide and ${b.w} px while busy`);
+    }
+    const check = toast.locator('svg.art-check');
+    assert.equal(await check.count(), 1);
+    assert.equal(await runningAnimations(check), 0, 'the check animates under reduced motion');
+    const offsets = await check.evaluate((el) => [...el.querySelectorAll('[pathLength]')].map((x) => getComputedStyle(x).strokeDashoffset));
+    assert.deepEqual([...new Set(offsets)], ['0px']);
+    await phones.saveStill.ctx.close();
+    delete phones.saveStill;
+    reseed();
   });
 } catch (e) {
   if (!e?.reported) report(`FAIL outside a step: ${String(e?.message).split('\n')[0]}`);

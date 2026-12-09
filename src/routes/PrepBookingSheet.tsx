@@ -7,7 +7,7 @@ import { safeHttpUrl } from '../lib/links';
 import { amountToInput, CURRENCIES, parseAmount } from '../lib/money';
 import { payEditable, payToSend, type BookingSave } from '../lib/prep';
 import { zonedParts } from '../lib/time';
-import { useAction } from '../ui/feedback';
+import { SaveLabel, useAction } from '../ui/feedback';
 import { Sheet } from '../ui/Sheet';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
 import { BOOKING_TYPE } from './Booking';
@@ -24,10 +24,13 @@ function BookingForm({
   booking,
   onDone,
   onSaved,
+  onBusy,
 }: {
   booking: WithId<Booking> | null;
   onDone: () => void;
   onSaved?: (required: boolean) => void;
+  /** Tells the sheet when a save is on its way, for the Simpan button in its footer. */
+  onBusy: (busy: boolean) => void;
 }) {
   const { tripId, trip, me, members, actor } = useTripCtx();
   const people = [...members].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
@@ -74,7 +77,8 @@ function BookingForm({
 
   const save = useAction(
     (input: BookingSave, p: PayDetail | null) => savePrepBooking(tripId, booking, input, p, actor),
-    'Booking disimpan',
+    'Booking tersimpan',
+    { kind: 'saved' },
   );
   const remove = useAction(() => deletePrepBooking(tripId, booking!.id), 'Booking dihapus');
 
@@ -127,7 +131,10 @@ function BookingForm({
     // New booking: send pay only when filled. Edit: send what was typed, even empty (that clears it),
     // and nothing at all when the stored detail could not be loaded. Booking lain has no pay detail.
     const p = needsPay ? payToSend(booking !== null, pay.status, payEdit) : null;
-    if (await save.run(input, p)) {
+    onBusy(true);
+    const ok = await save.run(input, p);
+    onBusy(false);
+    if (ok) {
       onSaved?.(needsPay);
       onDone();
     }
@@ -297,14 +304,19 @@ export function PrepBookingSheet({
   onClose: () => void;
   onSaved?: (required: boolean) => void;
 }) {
+  const [busy, setBusy] = useState(false);
   return (
     <Sheet
       open={open}
       title={booking ? 'Ubah booking' : 'Booking baru'}
       onClose={onClose}
-      footer={<button className="btn btn-primary btn-wide" type="submit" form={FORM_ID}>Simpan</button>}
+      footer={
+        <button className="btn btn-primary btn-wide" type="submit" form={FORM_ID} disabled={busy}>
+          <SaveLabel busy={busy} idle="Simpan" />
+        </button>
+      }
     >
-      {open && <BookingForm key={booking?.id ?? 'new'} booking={booking} onDone={onClose} onSaved={onSaved} />}
+      {open && <BookingForm key={booking?.id ?? 'new'} booking={booking} onDone={onClose} onSaved={onSaved} onBusy={setBusy} />}
     </Sheet>
   );
 }

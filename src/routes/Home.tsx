@@ -21,7 +21,7 @@ import {
 } from '../lib/time';
 import { Avatar } from '../ui/Avatar';
 import { Countdown } from '../ui/Countdown';
-import { useAction } from '../ui/feedback';
+import { SaveLabel, useAction } from '../ui/feedback';
 import { Icon } from '../ui/Icon';
 import { Progress } from '../ui/Progress';
 import { Segmented } from '../ui/Segmented';
@@ -212,7 +212,7 @@ function MyStatus() {
           {save.error && <p className="error-text" role="alert">{save.error}</p>}
           <div className="status-actions">
             <button type="button" className="btn btn-primary" onClick={submit} disabled={save.busy}>
-              {save.busy ? 'Menyimpan…' : 'Simpan'}
+              <SaveLabel busy={save.busy} idle="Simpan" />
             </button>
             <button type="button" className="btn btn-quiet" onClick={close} disabled={save.busy}>Batal</button>
           </div>
