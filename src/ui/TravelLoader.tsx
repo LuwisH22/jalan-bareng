@@ -11,7 +11,6 @@ type Props = {
   failed?: string | null;
   /** Without it there is no slow line and no Coba lagi (auth loading, route chunks). */
   onRetry?: () => void;
-  title?: string;
 };
 
 /**
@@ -19,7 +18,7 @@ type Props = {
  * then the flying plane with the status line, then after 12 s a slow-connection line with Coba lagi.
  * Content never waits for it: the caller unmounts it the moment the wait is over.
  */
-export function TravelLoader({ status, active, failed, onRetry, title }: Props) {
+export function TravelLoader({ status, active, failed, onRetry }: Props) {
   const [since, setSince] = useState<number | null>(() => nextActiveSince(null, active, Date.now()));
   const [wasActive, setWasActive] = useState(active);
   const [now, setNow] = useState(() => Date.now());
@@ -52,11 +51,6 @@ export function TravelLoader({ status, active, failed, onRetry, title }: Props) 
 
   return (
     <div className="loader-area">
-      {title && (
-        <div className="page-head">
-          <h1>{title}</h1>
-        </div>
-      )}
       <div className="loader-room">
         <div className="travel-loader" data-phase={shown}>
           <div className="travel-loader-status" role="status" aria-live="polite">

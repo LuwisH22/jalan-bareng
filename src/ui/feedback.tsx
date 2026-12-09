@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { SnapStatus } from '../data/store';
 import { persistentCacheOn } from '../firebase/app';
 import { settleOrQueue } from '../lib/queued';
+import { failedStateArt } from '../lib/stateArt';
 import { CheckDraw, CloudOffArt, ReceiptArt, RouteArt, TicketArt } from './art';
 import { Icon } from './Icon';
 import { useFirstAppearance } from './motion';
@@ -179,7 +180,7 @@ export function StateBlock({
   if (status === 'denied' || status === 'error') {
     return (
       <div className="empty is-failed">
-        <StateArt kind="off" appearKey={`state:${status}`} />
+        {failedStateArt(status) === 'off' && <StateArt kind="off" appearKey={`state:${status}`} />}
         {status === 'denied' ? (
           <p className="notice is-error">Kamu tidak punya akses ke bagian ini.</p>
         ) : (

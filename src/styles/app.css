@@ -56,6 +56,9 @@
   --dur-draw: 520ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* The sheet's closing slide. Keep it shorter than SHEET_CLOSE_FALLBACK_MS (260 ms, src/ui/Sheet.tsx), which
+     closes the sheet anyway if no animationend comes: a longer exit would be cut off by that fallback. */
+  --dur-exit: 180ms;
 
   --s1: 4px;
   --s2: 8px;
@@ -161,6 +164,8 @@ textarea:disabled,
 .small { font-size: 15px; }
 .tiny { font-size: 14px; }
 .error-text { color: var(--danger); font-weight: 600; }
+/* A form's error line brought into view (useRevealError) stops short of the sheet's footer. */
+.sheet-body .error-text { scroll-margin-bottom: var(--s4); }
 .nums { font-variant-numeric: tabular-nums; }
 
 /* Buttons ---------------------------------------------------------------- */
@@ -232,6 +237,11 @@ textarea:disabled,
 .save-label:not([data-busy]) > .save-busy,
 .save-label[data-busy] > .save-idle { visibility: hidden; }
 .save-label:not([data-busy]) .btn-spin { animation: none; }
+/* A sheet sliding away after a save keeps its last render (Sheet.tsx), but the save is over: it leaves with
+   its idle label, not Menyimpan… and a turning ring. Body buttons (Jadwal's) included. */
+dialog.sheet.is-closing .save-label > .save-idle { visibility: visible; }
+dialog.sheet.is-closing .save-label > .save-busy { visibility: hidden; }
+dialog.sheet.is-closing .btn-spin { animation: none; }
 /* A status line that says a change is being saved (Admin aplikasi). */
 .busy-line { display: flex; align-items: center; gap: var(--s2); }
 
@@ -467,6 +477,8 @@ input[type='time']:focus-within {
 
 .trip-switch:hover { background: var(--paper-sunk); }
 .topbar .spacer { flex: 1; }
+/* Over a full-page splash (a failed account check): fixed at the top, so the loader below keeps its place. */
+.topbar.is-over { position: fixed; inset: 0 0 auto; }
 
 /* Avatar only: no email in global navigation. */
 .account-btn {
@@ -792,10 +804,7 @@ input[type='time']:focus-within {
 
 /* The time block fades in when the trip changes state (countdown, kumpul, hari ke-N, selesai). Home.tsx keys it on
    that state, so a tick only changes digits and never replays this. */
-.phase-in { animation: phase-in var(--dur) var(--ease-out) backwards; }
-@keyframes phase-in {
-  from { opacity: 0; }
-}
+.phase-in { animation: fade-in var(--dur) var(--ease-out) backwards; }
 
 .cover-target { font-weight: 600; }
 .cover-btn { margin-top: var(--s2); color: var(--on-green); border-color: var(--on-green); }
@@ -1052,7 +1061,7 @@ dialog.sheet[open] {
    a little faster than it came in. It takes no input meanwhile. */
 dialog.sheet.is-closing {
   pointer-events: none;
-  animation: sheet-out 180ms var(--ease-in) forwards;
+  animation: sheet-out var(--dur-exit) var(--ease-in) forwards;
 }
 
 @keyframes sheet-out {
@@ -1060,10 +1069,14 @@ dialog.sheet.is-closing {
 }
 
 dialog.sheet::backdrop { background: rgb(21 35 30 / 0.45); }
-dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) forwards; }
+dialog.sheet.is-closing::backdrop { animation: fade-out var(--dur-exit) var(--ease-in) forwards; }
 
 @keyframes fade-out {
   to { opacity: 0; }
+}
+/* The one plain fade in: the countdown block, a drawing's fills, skeleton blocks, the scanned receipt lines. */
+@keyframes fade-in {
+  from { opacity: 0; }
 }
 
 .sheet-head {
@@ -1185,14 +1198,11 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
   animation: art-draw var(--dur-draw) var(--ease-out) both;
 }
 .art.draw .a-fill,
-.art.draw .a-fade { animation: art-fade var(--dur-draw) var(--ease-out) both; }
+.art.draw .a-fade { animation: fade-in var(--dur-draw) var(--ease-out) both; }
 
 @keyframes art-draw {
   from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
-}
-@keyframes art-fade {
-  from { opacity: 0; }
 }
 
 /* Parked mid-route unless flying; the plane group turns about the arc's centre (64, 92). */
@@ -1241,7 +1251,7 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
   overflow: hidden;
   border-radius: var(--r-sm);
   background: var(--paper-sunk);
-  animation: skel-in var(--dur) var(--ease-out) 200ms both;
+  animation: fade-in var(--dur) var(--ease-out) 200ms both;
 }
 .skeleton::after {
   content: '';
@@ -1264,9 +1274,8 @@ dialog.sheet.is-closing::backdrop { animation: fade-out 180ms var(--ease-in) for
 .home-skel .skel-card { height: 112px; }
 .home-skel .skel-card:first-child { height: 160px; }
 .home-skel.has-photo .skel-card:first-child { height: 380px; }
-@keyframes skel-in {
-  from { opacity: 0; }
-}
+/* Taking over from a skeleton already on screen (the trip shell's, then the page's own): shown at once. */
+.skel.is-now .skeleton { animation: none; }
 @keyframes skel-shimmer {
   to { transform: translateX(100%); }
 }
@@ -2182,10 +2191,7 @@ div.member-row::after { content: ''; flex: none; width: 21px; }
   100% { transform: translateY(0); opacity: 0; }
 }
 /* The scanned lines arrive with one fade, keyed by the scan run (CheckStep.tsx): edits never replay it. */
-.result-in { animation: result-in var(--dur) var(--ease-out) backwards; }
-@keyframes result-in {
-  from { opacity: 0; }
-}
+.result-in { animation: fade-in var(--dur) var(--ease-out) backwards; }
 .rf-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .rf-notice > span { flex: 1 1 20ch; }
 

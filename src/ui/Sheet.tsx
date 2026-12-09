@@ -1,9 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
+import { prefersReducedMotion } from './motion';
 
 const FIELD = 'input, select, textarea, [contenteditable="true"]';
 
-/** Longest the closing slide may keep a sheet on screen: the sheet closes then even if no animationend came. */
+/**
+ * Longest the closing slide may keep a sheet on screen: the sheet closes then even if no animationend came.
+ * The slide itself is --dur-exit (180 ms, app.css), which must stay shorter than this.
+ */
 export const SHEET_CLOSE_FALLBACK_MS = 260;
 
 /** Closes the dialog and puts the focus back at once (the close event comes a task later). */
@@ -11,8 +15,6 @@ function closeNow(d: HTMLDialogElement) {
   d.close();
   restoreFocus(d);
 }
-
-const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 type Shown = { title: string; children: ReactNode; footer?: ReactNode };
 
@@ -69,7 +71,7 @@ export function Sheet({
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
-    setClosing(!open && !reducedMotion());
+    setClosing(!open && !prefersReducedMotion());
   }
   // What the sheet showed while open, kept on screen during the closing slide (the parent may already
   // have cleared it: a detail sheet's item, a form that is only rendered while open).
@@ -95,7 +97,7 @@ export function Sheet({
         // Reopened mid-slide: the inert content dropped the focus; put it back in the sheet as showModal would.
         d.querySelector<HTMLElement>('[autofocus], button:not([disabled]), input:not([disabled]), select, textarea')?.focus();
       }
-    } else if (d.open && reducedMotion()) {
+    } else if (d.open && prefersReducedMotion()) {
       closeNow(d);
     }
   }, [open]);

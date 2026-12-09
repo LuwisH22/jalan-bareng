@@ -20,7 +20,7 @@ import type { PayLoadStatus } from '../lib/prep';
 import { safeHttpUrl } from '../lib/links';
 import { todayInTz } from '../lib/time';
 import { explainError, SaveLabel, useQueuedWrite, useToast } from '../ui/feedback';
-import { usePanelSwap } from '../ui/motion';
+import { usePanelSwap, useRevealError } from '../ui/motion';
 import { PhotoField, type PhotoValue } from '../ui/PhotoField';
 import { Segmented } from '../ui/Segmented';
 import { Sheet } from '../ui/Sheet';
@@ -99,11 +99,7 @@ function ExpenseForm({
   const [error, setError] = useState<string | null>(null);
   const errorLine = useRef<HTMLParagraphElement>(null);
   // The reason sits at the end of the form, right above Simpan: bring it into view when it appears.
-  useEffect(() => {
-    if (!error) return;
-    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    errorLine.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
-  }, [error]);
+  useRevealError(errorLine, error);
   const toast = useToast();
   const queued = useQueuedWrite();
 

@@ -116,10 +116,10 @@ const DESTINATION = 'M112 58A5 5 0 1 1 112 68A5 5 0 1 1 112 58Z';
  * The travel loader drawing: a dotted flight route with a small plane parked mid-route. Add the
  * class `is-flying` (via className) to fly the plane along the route in a loop. Default 128 px wide.
  */
-export function PlaneRoute({ size = 128, draw, className }: ArtProps) {
+export function PlaneRoute({ size = 128, className }: Omit<ArtProps, 'draw'>) {
   return (
     <svg
-      className={classes('art-plane', draw, className)}
+      className={classes('art-plane', false, className)}
       width={size}
       height={(size * 96) / 128}
       viewBox="0 0 128 96"

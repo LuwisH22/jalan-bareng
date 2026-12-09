@@ -7,7 +7,7 @@ import { TravelLoader } from './ui/TravelLoader';
 import { UpdatePrompt } from './ui/UpdatePrompt';
 import { Daftar, LupaSandi, Masuk, Verifikasi } from './routes/Auth';
 import { TripList } from './routes/TripList';
-import { TripShell } from './routes/TripShell';
+import { AccountMenu, TripShell } from './routes/TripShell';
 import { Home } from './routes/Home';
 import { Jadwal } from './routes/Jadwal';
 import { Orang } from './routes/Orang';
@@ -24,12 +24,23 @@ const Persiapan = lazy(() => import('./routes/Persiapan').then((m) => ({ default
 const Pengaturan = lazy(() => import('./routes/Pengaturan').then((m) => ({ default: m.Pengaturan })));
 const AdminApp = lazy(() => import('./routes/AdminApp').then((m) => ({ default: m.AdminApp })));
 
-/** A full-page wait. Only the onboarding check passes onRetry, which brings the slow line and Coba lagi. */
-function Splash({ status, failed, onRetry, title }: { status: string; failed?: string | null; onRetry?: () => void; title?: string }) {
+/**
+ * A full-page wait. Only the onboarding check passes onRetry, which brings the slow line and Coba lagi.
+ * `account`: a topbar with the account menu over it (Ganti akun, Keluar), a way out of a failed check.
+ */
+function Splash({ status, failed, onRetry, account }: { status: string; failed?: string | null; onRetry?: () => void; account?: User }) {
   return (
-    <main className="splash">
-      <TravelLoader status={status} active={!failed} failed={failed} onRetry={onRetry} title={title} />
-    </main>
+    <>
+      {account && (
+        <header className="topbar is-over">
+          <div className="spacer" />
+          <AccountMenu user={account} />
+        </header>
+      )}
+      <main className="splash">
+        <TravelLoader status={status} active={!failed} failed={failed} onRetry={onRetry} />
+      </main>
+    </>
   );
 }
 
@@ -42,8 +53,13 @@ function Onboarded({ user, children }: { user: User; children: ReactNode }) {
   const nowPassed = readinessPassed(passed, { checking: ob.checking, failed: ob.failed !== null });
   if (nowPassed !== passed) setPassed(nowPassed);
   const failed = nowPassed ? null : ob.failed;
+  // Once the check has failed here, the account menu stays over the splash, through Coba lagi too.
+  const [hadFailure, setHadFailure] = useState(false);
+  if (failed && !hadFailure) setHadFailure(true);
   // One Splash for both, so a failed check and its retry keep the same loader on screen.
-  if (ob.checking || failed) return <Splash status={readinessStatus(ob.part)} failed={failed} onRetry={ob.retry} />;
+  if (ob.checking || failed) {
+    return <Splash status={readinessStatus(ob.part)} failed={failed} onRetry={ob.retry} account={hadFailure ? user : undefined} />;
+  }
   if (!ob.state.done) {
     // Keyed by the location so a late navigate elsewhere (the verify screen) cannot leave this redirect spent.
     return <Navigate key={location.key} to={`/mulai?lanjut=${encodeURIComponent(location.pathname + location.search)}`} replace />;

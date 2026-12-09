@@ -20,6 +20,31 @@ export function useFirstAppearance(key: string): boolean {
   return first;
 }
 
+/** Counts `key` as already seen, so a later useFirstAppearance(key) opens still (a skeleton stood in for it). */
+export function markAppeared(key: string) {
+  seenThisLoad.add(key);
+}
+
+/** The key of a trip's Home entrance: its cards rise once, unless a Home-shaped skeleton showed first. */
+export const homeEntrance = (tripId: string) => `home:${tripId}`;
+
+/** True when the person asked for reduced motion. */
+export function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+/**
+ * Brings a form's error line into view when an error appears: the line may sit mid-form or right above the
+ * footer's Simpan, scrolled away. Nearest edge (its CSS scroll-margin keeps it off the footer), smoothly
+ * unless reduced motion is asked for.
+ */
+export function useRevealError(line: RefObject<HTMLElement | null>, error: string | null | undefined) {
+  useEffect(() => {
+    if (!error) return;
+    line.current?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  }, [line, error]);
+}
+
 /**
  * Keeps `mark` (an absolutely positioned, aria-hidden element inside `group`) over the group's active item,
  * the first element matching `selector`, by transform and width. It slides (its CSS transition) only when

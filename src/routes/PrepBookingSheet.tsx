@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { usePayDetail } from '../data/hooks';
 import { toTimestamp } from '../data/contrib';
 import { deletePrepBooking, savePrepBooking } from '../data/prep';
@@ -8,6 +8,7 @@ import { amountToInput, CURRENCIES, parseAmount } from '../lib/money';
 import { payEditable, payToSend, type BookingSave } from '../lib/prep';
 import { zonedParts } from '../lib/time';
 import { SaveLabel, useAction } from '../ui/feedback';
+import { useRevealError } from '../ui/motion';
 import { Sheet } from '../ui/Sheet';
 import { TimeZoneSelect } from '../ui/TimeZoneSelect';
 import { BOOKING_TYPE } from './Booking';
@@ -81,6 +82,10 @@ function BookingForm({
     { kind: 'saved' },
   );
   const remove = useAction(() => deletePrepBooking(tripId, booking!.id), 'Booking dihapus');
+  // The reason sits mid-form, under the optional fields and far from the footer's Simpan: bring it into view.
+  const failure = save.error || remove.error;
+  const errorLine = useRef<HTMLParagraphElement>(null);
+  useRevealError(errorLine, failure);
 
   function toggle(uid: string) {
     if (selected.includes(uid)) return setSelected(selected.filter((u) => u !== uid));
@@ -268,7 +273,7 @@ function BookingForm({
           </div>
         </div>
       </details>
-      {(save.error || remove.error) && <p className="error-text" role="alert">{save.error || remove.error}</p>}
+      {failure && <p ref={errorLine} className="error-text" role="alert">{failure}</p>}
       {booking && (
         <button
           type="button"

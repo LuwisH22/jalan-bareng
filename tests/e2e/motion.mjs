@@ -6,6 +6,7 @@
 // Prints one PASS/FAIL line per step. Screenshots are saved only when MOTION_SHOTS names a folder.
 // With --record it also writes the evidence in docs/screenshots/motion/: three 390x844 clips (webm) and
 // 360 and 430 px screenshots of the loader, its failed state, a skeleton, the scan line and an empty state.
+// Recording needs Playwright's ffmpeg build (see README); only --record (or MOTION_SHOTS) writes files.
 // Prereq: emulators running (npm run emulators). Run: npm run test:motion
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
@@ -361,6 +362,63 @@ const EXPENSE_CREATE = "allow create: if isMember(tripId)\n          && willBeMi
 assert.equal(RULES.split(EXPENSE_CREATE).length, 2, 'the expense create rule was not found once in firestore.rules');
 const DENY_EXPENSE = RULES.replace(EXPENSE_CREATE, EXPENSE_CREATE.replace('if isMember(tripId)', 'if false && isMember(tripId)'));
 
+// firestore.rules with writing a booking turned off, for the refused booking step.
+const BOOKING_WRITE = 'allow write: if isManager(tripId);';
+assert.equal(RULES.split(BOOKING_WRITE).length, 2, 'the booking write rule was not found once in firestore.rules');
+const DENY_BOOKING = RULES.replace(BOOKING_WRITE, 'allow write: if false;');
+
+// firestore.rules with reading albums turned off, for the denied-section step.
+const ALBUM_READ = 'match /albums/{id} {\n        allow read: if isMember(tripId);';
+assert.equal(RULES.split(ALBUM_READ).length, 2, 'the album read rule was not found once in firestore.rules');
+const DENY_ALBUMS = RULES.replace(ALBUM_READ, ALBUM_READ.replace('if isMember(tripId)', 'if false'));
+
+/**
+ * Drops this phone's Firestore cache (the account stays signed in: auth keeps its own database), so the next open
+ * of a trip has nothing on the device and waits for the server. Runs on a same-origin file, away from the app.
+ */
+async function dropFirestoreCache(page) {
+  await page.goto(`${BASE}/manifest.webmanifest`);
+  const left = await page.evaluate(async () => {
+    const names = (await indexedDB.databases()).map((d) => d.name).filter((n) => n?.startsWith('firestore/'));
+    for (const n of names) {
+      await new Promise((resolve, reject) => {
+        const q = indexedDB.deleteDatabase(n);
+        q.onsuccess = resolve;
+        q.onerror = () => reject(q.error);
+      });
+    }
+    return (await indexedDB.databases()).filter((d) => d.name?.startsWith('firestore/')).length;
+  });
+  assert.equal(left, 0, 'the Firestore cache is still on the phone');
+}
+
+/**
+ * From inside the page, while a sheet slides away (dialog.is-closing), records each frame's save buttons in it
+ * (window.__closing): the text they show, whether a .btn-spin is visible, and how many animations run on it.
+ */
+const watchClosing = (page) =>
+  page.evaluate(() => {
+    window.__closing = [];
+    window.__closingOn = true;
+    const look = () => {
+      // Still open: once closed, the button is not rendered and its innerText would fall back to both labels.
+      for (const d of document.querySelectorAll('dialog.sheet.is-closing[open]')) {
+        for (const label of d.querySelectorAll('.save-label')) {
+          const b = label.closest('button');
+          const spin = label.querySelector('.btn-spin');
+          const cs = getComputedStyle(spin);
+          window.__closing.push({
+            text: b.innerText.trim(),
+            spin: cs.display !== 'none' && cs.visibility === 'visible',
+            running: spin.getAnimations().filter((a) => a.playState === 'running').length,
+          });
+        }
+      }
+      if (window.__closingOn) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+
 /**
  * Init script for the save steps: a clipboard whose writeText holds until window.__copy.release() (mode 'hold')
  * or rejects (mode 'reject'), and every text any role=status element showed, in order (window.__statusSeen).
@@ -414,7 +472,7 @@ const watchBusy = (page) =>
  * Init script for the skeleton steps: each skeleton region (.skel) that enters the page (window.__skel), with
  * the section it sits in, whether a region above it is aria-busy, and its box on the first frame its first block
  * is fully shown. Every frame adds a sample [ms since it entered, that block's opacity, the currentTime of the
- * block's own skel-in animation]. The 200 ms delay runs on that animation's clock, whose startTime is a frame
+ * block's own fade-in animation]. The 200 ms delay runs on that animation's clock, whose startTime is a frame
  * time on document.timeline and can fall a few ms before this observer runs, so timing checks use the third
  * value; `tl0` (document.timeline.currentTime when the region entered) and `start` (the animation's startTime)
  * let a step check that clock did not start before the frame the region entered in.
@@ -429,6 +487,9 @@ function skeletonWatch() {
           const block = el.querySelector('.skeleton');
           const rec = {
             section: el.closest('section')?.getAttribute('aria-label') ?? el.closest('section')?.className ?? null,
+            // The trip shell's own skeleton (TripShell, while the trip loads), and whether it is Home-shaped.
+            shell: Boolean(el.closest('[data-trip-loading]')),
+            home: Boolean(el.closest('.home-skel')),
             busy: Boolean(el.closest('[aria-busy="true"]')),
             tl0: document.timeline.currentTime,
             start: null,
@@ -445,7 +506,7 @@ function skeletonWatch() {
               return;
             }
             const opacity = block ? Number(getComputedStyle(block).opacity) : null;
-            const fade = block?.getAnimations().find((a) => a.animationName === 'skel-in');
+            const fade = block?.getAnimations().find((a) => a.animationName === 'fade-in');
             rec.start ??= fade?.startTime ?? null;
             // currentTime is null while the animation is still pending (not started): 0 ms into it.
             rec.samples.push([Math.round(t), opacity, fade ? (fade.currentTime ?? 0) : null]);
@@ -558,8 +619,12 @@ function scanWatch() {
     if (t && window.__ocrText.at(-1) !== t) window.__ocrText.push(t);
   }).observe(document, { childList: true, subtree: true, characterData: true });
 }
-/** The animations named `name` that started so far (see scanWatch). */
-const starts = (page, name) => page.evaluate((n) => window.__anim.filter((a) => a.name === n), name);
+/**
+ * The animations that started so far (see scanWatch) named `name`, or, for a class that runs the shared fade-in
+ * keyframes (result-in), the fade-ins on elements with that class.
+ */
+const starts = (page, name) =>
+  page.evaluate((n) => window.__anim.filter((a) => a.name === n || (a.name === 'fade-in' && a.cls.split(' ').includes(n))), name);
 
 /** An invented receipt drawn on a canvas in the page, as in followup.mjs: no real shop, person or number. */
 async function receiptPng(page) {
@@ -775,6 +840,13 @@ try {
       assert.equal(await failedLoader.locator('.travel-loader-line').textContent(), 'Data akunmu tidak bisa dibaca saat ini.');
       await retry.waitFor();
       assert.equal(await runningAnimations(failedLoader.locator('.a-plane')), 0, 'the plane flies on a failed check');
+      // A way out besides Coba lagi: the account menu (Ganti akun, Keluar), in a topbar as on /mulai.
+      const account = p.locator('header.topbar').getByRole('button', { name: 'Akun dan pengaturan' });
+      assert.equal(await account.count(), 1, 'the failed splash has no account menu');
+      await account.click();
+      await p.getByRole('menu').getByRole('menuitem', { name: 'Keluar' }).waitFor();
+      await p.keyboard.press('Escape');
+      await p.getByRole('menu').waitFor({ state: 'detached' });
       await shot(p, '390-loader-failed');
       await sleep(1000);
       assert.equal(await onbStep(p).count(), 0, 'a step showed after the failed check');
@@ -1318,9 +1390,21 @@ try {
     const idle = (await save.boundingBox()).width;
     const checks = (await appeared(p, 'art-check')).length;
     await watchBusy(p);
+    await watchClosing(p);
     await save.click();
     const toast = p.locator('.toast', { hasText: 'Pengeluaran tersimpan' });
     await toast.waitFor();
+    // The save is done once the sheet slides away: it leaves with Simpan, not Menyimpan… and a turning ring.
+    await form.waitFor({ state: 'hidden' });
+    const closing = await p.evaluate(() => {
+      window.__closingOn = false;
+      return window.__closing;
+    });
+    assert.ok(closing.length > 0, 'no frame of the closing slide was seen');
+    assert.ok(
+      closing.every((c) => c.text === 'Simpan' && !c.spin && c.running === 0),
+      `the closing sheet showed: ${JSON.stringify(closing.filter((c) => c.text !== 'Simpan' || c.spin || c.running > 0).slice(0, 3))}`,
+    );
     const busy = await p.evaluate(() => window.__busy);
     assert.ok(busy.length > 0, 'the button never showed Menyimpan…');
     for (const b of busy) {
@@ -1444,6 +1528,39 @@ try {
     assert.equal(await toast.locator('svg.art-check').count(), 1, 'no check in the booking toast');
     const drawn = (await appeared(p, 'art-check')).slice(checks);
     assert.ok(drawn.length === 1 && drawn[0].running > 0, `checks that appeared: ${JSON.stringify(drawn)}`);
+  });
+
+  await step('save: a refused booking keeps the sheet open and brings the reason into view above the footer', async () => {
+    const p = phones.save.page;
+    await p.getByRole('dialog', { name: 'Booking baru' }).waitFor({ state: 'hidden' });
+    await p.getByRole('button', { name: '+ Booking' }).click();
+    const sheet = p.getByRole('dialog', { name: 'Booking baru' });
+    await sheet.getByLabel('Judul').fill('Sewa motor');
+    await sheet.getByLabel('Jumlah per orang').fill('80.000');
+    const body = sheet.locator('.sheet-body');
+    // The form starts at its top; the reason line sits at its end, under the fold, far from the footer's Simpan.
+    await body.evaluate((el) => (el.scrollTop = 0));
+    const err = sheet.getByText('Kamu tidak punya izin untuk perubahan ini.', { exact: true });
+    const checks = (await appeared(p, 'art-check')).length;
+    try {
+      await loadRules(DENY_BOOKING);
+      await sheet.getByRole('button', { name: 'Simpan', exact: true }).click();
+      await err.waitFor();
+    } finally {
+      await loadRules(RULES);
+    }
+    assert.equal(await sheet.getByRole('button', { name: 'Simpan', exact: true }).isEnabled(), true, 'Simpan stayed disabled');
+    await settledScroll(body);
+    const e = await rect(err);
+    const b = await rect(body);
+    console.log(`  reason ${Math.round(e.top)}-${Math.round(e.bottom)} px, sheet body ${Math.round(b.top)}-${Math.round(b.bottom)} px`);
+    assert.ok(e.top >= b.top && e.bottom <= b.bottom, `the reason spans ${e.top}-${e.bottom}, the sheet body shows ${b.top}-${b.bottom}`);
+    // Not flush against the footer: some room is left under it.
+    assert.ok(b.bottom - e.bottom >= 12, `only ${b.bottom - e.bottom} px between the reason and the footer`);
+    assert.equal(await sheet.isVisible(), true, 'the sheet closed');
+    assert.equal((await appeared(p, 'art-check')).length, checks, 'a check appeared after a refused booking');
+    await sheet.getByRole('button', { name: 'Tutup' }).click();
+    await sheet.waitFor({ state: 'hidden' });
     await phones.save.ctx.close();
     delete phones.save;
   });
@@ -1483,9 +1600,16 @@ try {
   await step('home: at most 3 cards rise in once; a member status write replays nothing and keeps focus', async () => {
     phones.home = await newPhone();
     const p = phones.home.page;
+    await phones.home.ctx.addInitScript(skeletonWatch);
     await login(p, 'raka@contoh.test');
+    // A first open fetches the trip from the server; when that takes over 200 ms the shell's Home skeleton shows and
+    // Home then opens still (trip open steps). The rise is for a cached open: reload once the trip is on the phone.
     await p.goto(bangkok);
     await p.locator('.status-line').waitFor();
+    await p.reload();
+    await p.locator('.status-line').waitFor();
+    const skels = (await p.evaluate(() => window.__skel)).filter((r) => r.samples.some(([, o]) => o > 0));
+    assert.deepEqual(skels.map((r) => r.samples.slice(0, 12)), [], 'a skeleton showed on a cached open');
     const rose = await p.evaluate(() => window.__enter.filter((e) => e.cls.split(' ').includes('reveal')));
     assert.ok(rose.length >= 1 && rose.length <= 3, `cards that rose: ${JSON.stringify(rose)}`);
     assert.ok(rose.every((r) => r.running > 0), `a card did not rise: ${JSON.stringify(rose)}`);
@@ -1717,7 +1841,7 @@ try {
     assert.deepEqual(
       timing.sort((a, b) => (a.name < b.name ? -1 : 1)),
       [
-        { name: 'skel-in', delay: 200, duration: 220, fill: 'both', iterations: '1' },
+        { name: 'fade-in', delay: 200, duration: 220, fill: 'both', iterations: '1' },
         { name: 'skel-shimmer', delay: 0, duration: 1400, fill: 'none', iterations: 'Infinity' },
       ],
       `skeleton block animations: ${JSON.stringify(timing)}`,
@@ -1799,6 +1923,84 @@ try {
     reseed();
   });
 
+  // Opening a trip nothing of which is on the phone: the trip shell (topbar, bottom nav) is there at once around a
+  // skeleton shaped like the page opened, instead of a bare Memuat trip… page.
+  await step('trip open: a slow trip shows the shell with a Home-shaped skeleton; Home replaces it with nothing rising', async () => {
+    phones.open = await newPhone();
+    const { ctx, page: p } = phones.open;
+    await ctx.addInitScript(skeletonWatch);
+    await login(p, 'raka@contoh.test');
+    await dropFirestoreCache(p);
+    await slowFirestore(ctx, 1500);
+    await p.goto(bangkok);
+    const shell = p.locator('.with-rail');
+    const skel = shell.locator('main[data-trip-loading] .home-skel .skel');
+    await skel.waitFor({ timeout: 20000 });
+    assert.equal(await p.getByText('Memuat trip…').count(), 0, 'the bare Memuat trip… line is still there');
+    assert.equal(await shell.locator('.bottom-nav').count(), 1, 'no bottom nav while the trip loads');
+    assert.equal(await shell.locator('header.topbar').getByRole('button', { name: 'Akun dan pengaturan' }).count(), 1, 'no account menu while the trip loads');
+    assert.equal(await skel.getAttribute('aria-busy'), 'true');
+    assert.equal(await skel.locator('.visually-hidden').textContent(), 'Memuat…');
+    assert.equal(await skel.locator('[aria-hidden="true"] .skeleton').count(), 3, 'the skeleton is not the cover and two cards');
+    await p.waitForFunction(() => window.__skel.some((r) => r.shell && r.home && r.shown));
+    await shot(p, '390-trip-open-skeleton');
+    await p.locator('.status-line').waitFor({ timeout: 20000 });
+    const rec = (await p.evaluate(() => window.__skel)).find((r) => r.shell && r.home);
+    // Still the 200 ms delayed fade, on its own clock (see skeletonWatch).
+    assert.ok(rec.start !== null && rec.start >= rec.tl0, `the fade started at ${rec.start}, before the frame the blocks entered in (${rec.tl0})`);
+    assert.ok(rec.samples.filter(([, , c]) => c !== null && c < 200).every(([, o]) => o === 0), `shown before 200 ms: ${JSON.stringify(rec.samples.slice(0, 12))}`);
+    assert.ok(rec.gone !== null, 'the shell skeleton stayed after the trip arrived');
+    // Content replaces a skeleton with no entrance: no card rises, nothing runs, nothing is busy.
+    const rose = await p.evaluate(() => window.__enter.filter((e) => e.cls.split(' ').includes('reveal')));
+    assert.deepEqual(rose, [], 'Home rose in after its skeleton had shown');
+    assert.equal(await runningAnimations(p.locator('main')), 0, 'something animates on Home after the skeleton');
+    assert.equal(await p.locator('[aria-busy="true"]').count(), 0);
+    assert.equal(await p.locator('.skeleton').count(), 0);
+  });
+
+  await step('trip open: a slow Jadwal waits in the shell with a list skeleton, and its own list skeleton follows with no gap', async () => {
+    const { ctx, page: p } = phones.open;
+    await ctx.unrouteAll({ behavior: 'ignoreErrors' });
+    await dropFirestoreCache(p);
+    await slowFirestore(ctx, 1500);
+    await p.goto(`${bangkok}/jadwal`);
+    const shell = p.locator('.with-rail');
+    const skel = shell.locator('main[data-trip-loading] .skel.is-list');
+    await skel.waitFor({ timeout: 20000 });
+    assert.equal(await skel.getAttribute('aria-busy'), 'true');
+    assert.equal(await skel.locator('.visually-hidden').textContent(), 'Memuat…');
+    assert.equal(await shell.locator('.home-skel').count(), 0, 'Jadwal waits on a Home-shaped skeleton');
+    assert.equal(await nav(p, 'Jadwal').getAttribute('aria-current'), 'page', 'the bottom nav does not mark Jadwal');
+    await p.waitForFunction(() => window.__skel.some((r) => r.shell && !r.home && r.shown));
+    await p.getByRole('heading', { name: 'Jadwal', exact: true }).waitFor({ timeout: 20000 });
+    const recs = await p.evaluate(() => window.__skel);
+    const own = recs.filter((r) => !r.shell);
+    // The page's own skeleton (its items are still on the way) takes over a shown one: on screen from its first frame.
+    if (own.length > 0) assert.equal(own[0].samples[0][1], 1, `Jadwal's skeleton blinked in after the shell's: ${JSON.stringify(own[0].samples.slice(0, 8))}`);
+    console.log(`  ${recs.length} skeleton regions: ${recs.map((r) => (r.shell ? 'shell' : (r.section ?? 'page'))).join(', ')}`);
+    await p.locator('.skeleton').first().waitFor({ state: 'detached', timeout: 20000 });
+    await ctx.close();
+    delete phones.open;
+  });
+
+  await step('denied section: Kamu tidak punya akses shows without the cloud drawing (that one means a connection problem)', async () => {
+    phones.denied = await newPhone();
+    const p = phones.denied.page;
+    await login(p, 'raka@contoh.test');
+    try {
+      await loadRules(DENY_ALBUMS);
+      await p.goto(`${bangkok}/album`);
+      const notice = p.getByText('Kamu tidak punya akses ke bagian ini.', { exact: true });
+      await notice.waitFor();
+      const block = p.locator('.empty.is-failed', { has: notice });
+      assert.equal(await block.locator('svg.art').count(), 0, 'the denied section shows a drawing');
+    } finally {
+      await loadRules(RULES);
+    }
+    await phones.denied.ctx.close();
+    delete phones.denied;
+  });
+
   await step('receipt: while OCR runs a line sweeps the receipt on Cek hasil scan with the real percentage; the lines fade in once', async () => {
     phones.scan = await newPhone();
     const { ctx, page: p } = phones.scan;
@@ -1833,7 +2035,7 @@ try {
     const pcts = texts.map((t) => Number(t.match(/(\d+)%$/)[1]));
     for (let i = 1; i < pcts.length; i++) assert.ok(pcts[i] - pcts[i - 1] >= 10, `the status line moved from ${pcts[i - 1]}% to ${pcts[i]}%: ${pcts.join(', ')}`);
     console.log(`  status line showed ${pcts.join('%, ')}%`);
-    await p.waitForFunction(() => window.__anim.some((a) => a.name === 'result-in'), null, { timeout: 2000 });
+    await p.waitForFunction(() => window.__anim.some((a) => a.name === 'fade-in' && a.cls.split(' ').includes('result-in')), null, { timeout: 2000 });
     assert.equal((await starts(p, 'result-in')).length, 1, 'the scanned lines did not fade in exactly once');
 
     // Edits, a step back and forth, and Bagi menu replay nothing and bring no sweep back.

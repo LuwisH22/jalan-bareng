@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useMatch, useParams } from 'react-router-dom';
 import type { User } from 'firebase/auth';
 import { useIsAppAdmin, useMembers, useTrip } from '../data/hooks';
 import { useTripDeletion } from '../data/admin';
+import type { SnapStatus } from '../data/store';
 import { isManager, type Member, type Trip, type WithId } from '../data/types';
 import type { Actor } from '../data/items';
 import { switchAccount, signOutClean } from '../firebase/session';
@@ -11,6 +12,7 @@ import { Avatar } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
 import { useFirstAppearance, useSlidingMark } from '../ui/motion';
 import { NetworkLine } from '../ui/NetworkLine';
+import { HomeSkeleton, Skeleton } from '../ui/Skeleton';
 import { TripDeleting, TripGone } from './DeleteTrip';
 
 export type TripCtx = {
@@ -147,11 +149,15 @@ export function TripShell({ user }: { user: User }) {
     return <NoAccess user={user} />;
   }
   if ((!trip.data && trip.status === 'error') || (!members.data && members.status === 'error')) return <LoadError />;
+  // Until the trip and its members arrive, the shell (topbar, bottom nav) is already there, around a skeleton
+  // shaped like the page being opened. Same tree as below, so the shell stays put when the data comes in.
   if (!trip.data || !members.data) {
     return (
-      <main className="auth-page">
-        <p className="loading-line">Memuat trip…</p>
-      </main>
+      <Ctx.Provider value={null}>
+        <TripFrame tripId={tripId} user={user} status={trip.status}>
+          <TripSkeleton tripId={tripId} />
+        </TripFrame>
+      </Ctx.Provider>
     );
   }
   const me = members.data.find((m) => m.uid === user.uid);
@@ -174,31 +180,73 @@ export function TripShell({ user }: { user: User }) {
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="with-rail">
-        <header className="topbar">
-          <Link className="trip-switch" to="/?pilih=1" aria-label={`Trip aktif: ${trip.data.name}. Ganti trip`}>
-            <span>{trip.data.name}</span>
+      <TripFrame
+        tripId={tripId}
+        user={user}
+        status={trip.status}
+        name={trip.data.name}
+        extra={
+          <>
+            <Link role="menuitem" to={`/t/${tripId}/persiapan`}>{ctx.isManager ? 'Kelola persiapan' : 'Persiapan'}</Link>
+            <Link role="menuitem" to={`/t/${tripId}/orang`}>Orang & undangan</Link>
+            <Link role="menuitem" to={`/t/${tripId}/daftar`}>Tugas & voting</Link>
+            <Link role="menuitem" to={`/t/${tripId}/album`}>Album & rekap</Link>
+            {ctx.canEdit && <Link role="menuitem" to={`/t/${tripId}/atur`}>Atur trip</Link>}
+          </>
+        }
+      >
+        <Outlet />
+      </TripFrame>
+    </Ctx.Provider>
+  );
+}
+
+/** The trip's topbar (trip switch once the name is known, account menu) and bottom nav around the page. */
+function TripFrame({
+  tripId,
+  user,
+  status,
+  name,
+  extra,
+  children,
+}: {
+  tripId: string;
+  user: User;
+  status: SnapStatus;
+  name?: string;
+  extra?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="with-rail">
+      <header className="topbar">
+        {name !== undefined && (
+          <Link className="trip-switch" to="/?pilih=1" aria-label={`Trip aktif: ${name}. Ganti trip`}>
+            <span>{name}</span>
             <Icon name="chevronDown" size={20} />
           </Link>
-          <div className="spacer" />
-          <AccountMenu
-            user={user}
-            extra={
-              <>
-                <Link role="menuitem" to={`/t/${tripId}/persiapan`}>{ctx.isManager ? 'Kelola persiapan' : 'Persiapan'}</Link>
-                <Link role="menuitem" to={`/t/${tripId}/orang`}>Orang & undangan</Link>
-                <Link role="menuitem" to={`/t/${tripId}/daftar`}>Tugas & voting</Link>
-                <Link role="menuitem" to={`/t/${tripId}/album`}>Album & rekap</Link>
-                {ctx.canEdit && <Link role="menuitem" to={`/t/${tripId}/atur`}>Atur trip</Link>}
-              </>
-            }
-          />
-        </header>
-        <NetworkLine status={trip.status} />
-        <Outlet />
-        <BottomNav tripId={tripId} />
-      </div>
-    </Ctx.Provider>
+        )}
+        <div className="spacer" />
+        <AccountMenu user={user} extra={extra} />
+      </header>
+      <NetworkLine status={status} />
+      {children}
+      <BottomNav tripId={tripId} />
+    </div>
+  );
+}
+
+/** What the trip waits on: Home's cover and cards on Home, a list on the other pages. */
+function TripSkeleton({ tripId }: { tripId: string }) {
+  const home = useMatch('/t/:tripId') !== null;
+  return home ? (
+    <main className="app-main" style={{ paddingTop: 0 }} data-trip-loading="">
+      <HomeSkeleton tripId={tripId} />
+    </main>
+  ) : (
+    <main className="app-main" data-trip-loading="">
+      <Skeleton variant="list" rows={4} />
+    </main>
   );
 }
 
